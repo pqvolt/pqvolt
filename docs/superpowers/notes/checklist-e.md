@@ -35,6 +35,10 @@ alias nv=~/dev/work/out/nvolt
 mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
 ```
 
+The `go build` overwrites `~/dev/work/out/nvolt` (a scratch binary, harmless). Keep this Terminal open: steps 6,
+7.6, 10.4 and the cleanup use its `NVOLT_CONFIG` and `nv` alias. In a new Terminal, run the `source`, `export`,
+`alias` and `cd` lines again first.
+
 If checklist D already created the vault, `vanlid/nvolt-test-vault` already has project `phonetest` with
 `GREETING`. Only run the `export` / `alias` / `cd` lines, then go to step 4.
 Otherwise:
@@ -55,7 +59,7 @@ Expected: init reports the repo cloned and this Mac's machine added. The push re
    Enter the Apple ID password / 2FA code when Sideloadly asks.
    Expected: "Done." The Home Screen shows **Nvolt**.
 4. On the iPhone: Settings > General > **VPN & Device Management** > under Developer App, tap your Apple ID > **Trust "<your Apple ID>"** > **Trust**.
-5. Open **Nvolt**. Expected: the **nvolt** screen titled "Vault repos" says "No repo yet". The footer says
+5. Open **Nvolt**. Expected: the screen titled **nvolt**, whose section "Vault repos" says "No repo yet". The footer says
    "No GitHub token yet".
 6. Free Apple ID: the signature expires after **7 days**. Refresh it in Sideloadly before then: same IPA, same
    Apple ID, **Start**, or enable Sideloadly's auto-refresh. Step 11 checks that a refresh keeps your data.
@@ -106,7 +110,7 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-xxxxxxxx" and "Changes com
    It never reaches the Mac (Universal Clipboard is off for it).
 5. Edit: type `hello-from-iphone` in **New value** > **Save**. Expected: "Saved GREETING locally. Push to publish it."
    Tap **Push now**. Expected: "Pushed".
-6. Mac:
+6. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and `nv` set):
    ```sh
    nv pull -p phonetest -e default
    ```
@@ -151,7 +155,9 @@ The Secure Enclave key is `biometryCurrentSet`: changing the enrolled face inval
    **Note what the message says exactly**: this mapping is not confirmed on hardware yet (task 2 concern).
    If you see a different error instead, copy its text into the report.
 3. Tap **Re-join this iPhone** > **Join**. Expected: a **new** machine ID.
-4. Mac: `nv machine rm wvanl-iphone-<old>` and `nv machine grant wvanl-iphone-<new> -p phonetest -e default`.
+4. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and `nv` set): `nv machine rm wvanl-iphone-<old>`. It asks
+   "(yes/no)": type the full word `yes` (a plain `y` cancels). Then
+   `nv machine grant wvanl-iphone-<new> -p phonetest -e default` and answer `y`.
 5. Phone: **Sync**, then **Reveal** works again.
 
 ## 11. Seven-day re-sign keeps the Keychain items
@@ -182,4 +188,5 @@ hardware. The simulator cannot run it. It needs a development-signed build from 
 Cleanup when done:
 - `rm -rf ~/nvolt-phone-test ~/.nvolt-phone-test`.
 - Revoke the test tokens on GitHub.
-- On the Mac, run `nv machine rm` for each `wvanl-iphone-…` you no longer use.
+- On the Mac, in the step 3 Terminal, run `nv machine rm <id>` for each `wvanl-iphone-…` you no longer use.
+  Type the full word `yes` at the prompt.
