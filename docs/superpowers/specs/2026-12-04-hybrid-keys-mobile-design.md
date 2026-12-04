@@ -148,8 +148,8 @@ RSA v1 on push/grant and choke on non-RSA `public_key`s. So a vault that contain
 marker file in `machines/` (e.g. `machines/~requires-nvolt-hybrid.json`) that old binaries fail to
 parse as a machine, with a readable message in it. New binaries skip it. Consequence: every machine
 that *writes* to such a vault needs the new build. Work-repo vaults (colleagues on upstream) are never
-given v2 machines (non-goal), so they are unaffected. Vault policy (org vault root `config.json` or project
-`.nvolt/config.json`): `"min_scheme": "v1" | "hybrid"` (absent = v1).
+given v2 machines (non-goal), so they are unaffected. Vault policy: `policy.json` next to `machines/` (org vault: repo root; project vault: `.nvolt/`):
+`{"min_scheme": "v1" | "hybrid"}` (absent = v1). *(Plan A ruling: separate file instead of `config.json`, so old binaries never misread it.)*
 
 Golden test vectors in `testdata/vectors/` (deterministic seeds/randomness via test hooks): wrap
 v1/v2 for rsa and p256, sealed-blob headers, policy cases. Go tests run them; apps' unit tests run
@@ -163,9 +163,8 @@ Move format/crypto/vault logic into an importable package (e.g. `pkg/core`) with
 ```go
 type ClassicalKey interface { Type() string; PublicSPKI() []byte; Recover(classicalCT []byte) ([]byte, error) } // RSA decrypt or ECDH
 type Sealer interface { Name() string; Seal(seed []byte) ([]byte, error); Unseal(blob []byte) ([]byte, error) }
-type Storage interface { /* read/write/list files of a vault working copy */ }
 ```
-gomobile restrictions → the mobile-facing API (`pkg/mobile`) uses only strings, `[]byte`, simple
+(Plan ruling: no `Storage` interface — apps clone into app-private directories, so the core uses the real filesystem.) gomobile restrictions → the mobile-facing API (`pkg/mobile`) uses only strings, `[]byte`, simple
 structs and these interfaces (implemented in Kotlin/Swift).
 
 Git for apps: `go-git` (pure Go) with HTTPS + GitHub token; clone into app-private storage; pull
