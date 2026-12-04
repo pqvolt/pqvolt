@@ -5,6 +5,8 @@ PC is Windows 11; binary from the PR's release artifact; YubiKey PIV slot 9D is 
 1. **TPM sealer: AES / AES-GCM support on the wolfPKCS11 TPM token.**
    Needs Task 3's `machine upgrade --sealer tpm` wiring; use the release build
    (`-tags "pkcs11 tpm_embed"`) on a machine already enrolled with the built-in TPM module.
+   If `nvolt` is not on PATH, run the commands from the folder holding the unzipped artifact
+   and use `.\nvolt.exe` in place of `nvolt`.
 
    ```powershell
    nvolt machine upgrade --sealer tpm
@@ -72,6 +74,9 @@ PC is Windows 11; binary from the PR's release artifact; YubiKey PIV slot 9D is 
    re-grants access". The error may instead be "cancelled or timed out … if Windows said this
    security key is not recognised …" after you close the "not recognised" dialog. Report
    which one, and the HRESULT shown. Plug the main key back in afterwards; `pull` works again.
+   (Recovery after a real reset, `nvolt machine upgrade --force`, never reuses the old
+   credential ID: it creates a fresh non-discoverable credential, so expect the two prompts
+   of a first upgrade again.)
 
    Report: the two prompt counts, whether pull worked twice, the before/after ykman outputs,
    and the negative-check message if you ran it.

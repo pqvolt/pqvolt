@@ -55,6 +55,18 @@ nvolt uses **PRF mode** (the flag is not set):
   `SHA-256("WebAuthn PRF" || 0x00 || salt)` as the hmac-secret salt to reproduce the same
   output. A raw salt gives a different key and the blob will not open.
 
+## Credential lifecycle
+
+- `NewFIDO2Sealer` creates exactly one non-discoverable credential on its first Seal (no slot
+  used on the key; the credential ID lives only in the sealed payload).
+- `NewFIDO2SealerWithCredential` + `FIDO2CredentialID` reuse a credential ID read from an
+  existing payload. They are only for re-sealing when that same blob has just unsealed
+  successfully in the same run (the credential is proven present).
+- `nvolt machine upgrade --force` recovery (e.g. after a YubiKey FIDO reset) must use
+  `NewFIDO2Sealer` and get a fresh credential. If a caller does pass a credential the key no
+  longer holds, Seal fails with an error saying to seal with a fresh credential; it never falls
+  back to creating one silently.
+
 ## Error mapping (HRESULT)
 
 - `NTE_NOT_FOUND` (0x80090011) means the credential is missing (`errFIDO2CredentialMissing`).
@@ -63,9 +75,10 @@ nvolt uses **PRF mode** (the flag is not set):
 - `NTE_USER_CANCELLED`, `ERROR_CANCELLED` and `ERROR_TIMEOUT` mean cancelled or timed out.
   These are **not** classified as unrecoverable, but the message says that if Windows called
   the key unrecognised, the credential is gone.
-- `NTE_DEVICE_NOT_FOUND` means no key is inserted. `NTE_INVALID_PARAMETER`,
-  `NTE_NOT_SUPPORTED` and `ERROR_NOT_SUPPORTED` mean unsupported. All other values give a
-  generic error with the hex HRESULT.
+- `NTE_DEVICE_NOT_FOUND` means no key is inserted. `NTE_INVALID_PARAMETER` reads "rejected
+  the request (unsupported by this key/Windows, or an nvolt bug)". `NTE_NOT_SUPPORTED` and
+  `ERROR_NOT_SUPPORTED` mean unsupported. All other values give a generic error with the hex
+  HRESULT.
 
 ## Expected on the PC
 
