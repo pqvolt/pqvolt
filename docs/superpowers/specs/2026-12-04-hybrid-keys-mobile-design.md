@@ -145,8 +145,12 @@ PQ KEM) are new `alg` values in v2; v3 only if the structure changes (e.g. a thi
 **Old binaries fail closed (decided 2026-12-04).** Current release and upstream rewrite *all* wraps as
 RSA v1 on push/grant and choke on non-RSA `public_key`s. So a vault that contains any v2-era machine
 (P-256, or a `pq` block) must make old binaries **error, not downgrade**: the first v2 write adds a
-marker file in `machines/` (e.g. `machines/~requires-nvolt-hybrid.json`) that old binaries fail to
-parse as a machine, with a readable message in it. New binaries skip it. Consequence: every machine
+marker file in `machines/` (`machines/!requires-nvolt-hybrid.json`) that old binaries cannot wrap
+for, with a readable message in it. New binaries skip it. *(Plan A fix-wave: old binaries skip
+unparsable machine files silently, so the marker parses as a machine whose `id` points from
+`wrapped_keys/<env>/` back to the marker itself and whose `public_key` is a foreign PEM block: old
+push/sync meet it first and error before writing any wrap. Old `machine grant` of a single RSA
+machine is not blocked; new binaries' `Vault.Audit` reports such v1 wraps.)* Consequence: every machine
 that *writes* to such a vault needs the new build. Work-repo vaults (colleagues on upstream) are never
 given v2 machines (non-goal), so they are unaffected. Vault policy: `policy.json` next to `machines/` (org vault: repo root; project vault: `.nvolt/`):
 `{"min_scheme": "v1" | "hybrid"}` (absent = v1). *(Plan A ruling: separate file instead of `config.json`, so old binaries never misread it.)*
