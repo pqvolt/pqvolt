@@ -168,6 +168,9 @@ Move format/crypto/vault logic into an importable package (e.g. `pkg/core`) with
 type ClassicalKey interface { Type() string; PublicSPKI() []byte; Recover(classicalCT []byte) ([]byte, error) } // RSA decrypt or ECDH
 type Sealer interface { Name() string; Seal(seed []byte) ([]byte, error); Unseal(blob []byte) ([]byte, error) }
 ```
+*(Plan A fix-wave ruling: sealers take/return only their payload; the core adds and checks the
+`NVPQ1`|name header with `seal.SealSeed`/`seal.UnsealSeed`. Anything a sealer binds (machine ID,
+key handle) is fixed at construction; there is no AAD parameter.)*
 (Plan ruling: no `Storage` interface — apps clone into app-private directories, so the core uses the real filesystem.) gomobile restrictions → the mobile-facing API (`pkg/mobile`) uses only strings, `[]byte`, simple
 structs and these interfaces (implemented in Kotlin/Swift).
 
