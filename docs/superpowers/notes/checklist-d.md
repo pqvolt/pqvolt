@@ -1,0 +1,149 @@
+# Checklist D: nvolt on the Pixel 10 (Android app)
+
+Steps only you can do with the phone in hand. Run the Mac commands in Terminal on the Mac mini.
+Use only the test vault `vanlid/nvolt-test-vault`. Never use `vanlid/secrets` for any of this.
+
+Mac environment for every block below:
+
+```sh
+source ~/.zprofile
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+export PATH=$PATH:$ANDROID_HOME/platform-tools:~/go/bin
+```
+
+## 1. Pixel prerequisites
+
+1. Settings > About phone > tap **Build number** 7 times, then enter the PIN.
+   Expected: "You are now a developer!"
+2. Settings > System > Developer options > turn on **Wireless debugging**, on the same Wi-Fi as the Mac.
+   Allow it on this network when asked.
+3. Make sure a fingerprint is enrolled (Settings > Security & privacy > Device unlock > Fingerprint Unlock).
+
+## 2. Pair adb over Wi-Fi
+
+adb is `$ANDROID_HOME/platform-tools/adb` (already installed). If it is ever missing:
+`sdkmanager --sdk_root=$ANDROID_HOME "platform-tools"` (or run `scripts/android-env.sh` from the repo).
+
+1. On the phone: Wireless debugging > **Pair device with pairing code**. It shows an IP:port and a 6-digit code.
+2. On the Mac:
+   ```sh
+   adb pair <ip>:<pairing-port>
+   ```
+   Type the 6-digit code. Expected: `Successfully paired to <ip>:<pairing-port>`.
+3. Close the pairing dialog. The Wireless debugging screen shows **IP address & Port** (a different port). Then:
+   ```sh
+   adb connect <ip>:<port>
+   adb devices
+   ```
+   Expected: `connected to <ip>:<port>`, then `<ip>:<port>   device` in the list.
+   If it shows `unauthorized`, accept the prompt on the phone and run `adb devices` again.
+
+## 3. Hardware test on the phone (StrongBox + fingerprint)
+
+Do this before installing the release build (step 4). This step installs the **debug** build and the test APK,
+which are signed with a different key. Gradle removes them after the run. If a release build is already installed,
+run `adb uninstall dev.vanlid.nvolt` first. That deletes the app's data, so the phone has to join again.
+
+```sh
+cd ~/dev/work/nvolt-d/mobile/android
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.vanlid.nvolt.hw.HwTest
+```
+
+- `ecdhMatchesSoftware` runs without a prompt.
+- `sealRoundTrip` shows **2 fingerprint prompts**, one to seal and one to unseal. Touch the sensor for each.
+  You have 120 s per prompt.
+- Expected: `BUILD SUCCESSFUL`, with `Finished 2 tests on <Pixel>` and 0 failed.
+  If only 1 prompt appears, the test still passes; note it in the report.
+  If it fails with "StrongBox", the phone refused a StrongBox key. Note the message: the app does not fall back to weaker storage.
+
+## 4. Install the app
+
+```sh
+adb install -r ~/dev/work/out/nvolt-android.apk
+```
+
+Expected: `Success`. The launcher shows **nvolt**.
+
+- If you get `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, a build signed with a different key is installed (for example
+  the debug build from step 3). Run `adb uninstall dev.vanlid.nvolt` and install again.
+  Uninstalling deletes the app's token, its sealed keys and the phone's keys, so the phone has to join again.
+- The APK is signed with the sideload key `~/dev/work/out/nvolt-android-release.keystore` (keep that file:
+  updates must be signed with the same key).
+- To rebuild: `cd ~/dev/work/nvolt-d/mobile/android && ./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk ~/dev/work/out/nvolt-android.apk`
+
+## 5. App setup
+
+1. On github.com: Settings > Developer settings > Fine-grained tokens > **Generate new token**.
+   - Repository access: **Only select repositories** > `vanlid/nvolt-test-vault` (only this one).
+   - Permissions > Repository > **Contents: Read and write**. Nothing else.
+   - Copy the token (`github_pat_...`).
+2. In the app: **Settings** > paste it into **GitHub token** > **Save token**.
+   Expected: "Token saved" and "A token is stored." (it is encrypted with a StrongBox key).
+   **Back**. Note the line "This phone: wvanl-pixel-xxxxxxxx": that is the phone's machine ID.
+3. **Before adding the repo:** if the test vault on GitHub is still empty (only a README, no `machines/`),
+   do the Mac setup and step 6.1 now, so the CLI creates the vault. Then come back here.
+4. Type `https://github.com/vanlid/nvolt-test-vault` into **GitHub repo URL** > **Add repo**.
+   Expected: the entry `vanlid_nvolt-test-vault` appears with "org vault" (detected from `machines/` in the clone).
+   Tap the repo. Expected: "Not joined: this phone (wvanl-pixel-…) is not in this repo yet." > **Join this phone** > **Join**.
+   Touch the sensor when asked ("Protect this phone's vault key").
+   Expected: "Joined. Ask another machine to grant wvanl-pixel-xxxxxxxx:" with the `nvolt machine grant …` command.
+   On GitHub the repo now has `machines/wvanl-pixel-xxxxxxxx.json`.
+
+## 6. End to end with the CLI on the Mac
+
+Use a separate nvolt home so nothing touches your real `~/.nvolt`, and build the CLI from this branch:
+
+```sh
+cd ~/dev/work/nvolt-d && go build -o ~/dev/work/out/nvolt ./cmd/nvolt
+export NVOLT_CONFIG=$HOME/.nvolt-phone-test
+alias nv=~/dev/work/out/nvolt
+mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
+```
+
+(The org vault clones over SSH as `git@github.com:vanlid/nvolt-test-vault.git`. `ssh -T git@github.com` must greet you.)
+
+1. Create the vault and a secret (skip this if you already did it during step 5.3):
+   ```sh
+   nv init --repo vanlid/nvolt-test-vault
+   nv push -p phonetest -e default -k GREETING=hello-from-mac
+   ```
+   Expected: init reports the repo cloned and this Mac's machine added. The push reports the secret encrypted, committed and pushed.
+2. Grant the phone. Use the ID from the app:
+   ```sh
+   nv machine grant wvanl-pixel-xxxxxxxx -p phonetest -e default
+   ```
+   Answer `y`. Expected: "Access granted to wvanl-pixel-xxxxxxxx" and "Changes committed and pushed".
+3. Phone: open the repo (opening it syncs) or tap **Sync**. Expected: "Joined as wvanl-pixel-…", project **phonetest**.
+   Tap phonetest > **default** > **GREETING** > **Reveal** > touch the sensor.
+   Expected: `hello-from-mac`, with "Hidden again in 30 s." It disappears after 30 s.
+4. Phone: in **New value** type `hello-from-pixel` > **Save** (fingerprint if the env was locked).
+   Expected: "Saved GREETING locally: Push on the repo screen to publish". **Back** to the repo screen > **Push**.
+   Expected: "Pushed".
+5. Mac:
+   ```sh
+   nv pull -p phonetest -e default
+   ```
+   Expected: `GREETING=hello-from-pixel`.
+
+## 7. Negative checks
+
+1. **Cancel the fingerprint:** GREETING > **Reveal** > **Cancel** on the prompt.
+   Expected: "Fingerprint: cancelled. Nothing was unlocked." No value is shown, and the app keeps working.
+2. **Read-only token:** make a second fine-grained token for `vanlid/nvolt-test-vault` with **Contents: Read-only**.
+   Save it in Settings, change a value, then **Push**.
+   Expected: an error containing "the GitHub token needs contents: write on this repo". Then put the read/write token back.
+3. **Background locks:** reveal a value, press Home, then come back.
+   Expected: the value is gone. **Reveal** asks for the fingerprint again, because the keys were zeroed when the app stopped.
+4. **Screenshots blocked:** take a screenshot (Power + Volume down) in the app.
+   Expected: "Can't take screenshot due to security policy" (or a black image). The app also shows blank in Recents.
+5. **Rotate during the prompt:** GREETING > **Reveal**, and rotate the phone while the fingerprint prompt is showing.
+   Expected: the prompt closes or stays, and either way you get a clean result: the value, or a "Fingerprint: …"
+   message such as cancelled or sensor unavailable, or "environment is locked" (the rotation locked the vault while it was unlocking). The app never hangs longer than the prompt itself (at most 120 s).
+   Rotating also locks the vault, so the next **Reveal** asks for the fingerprint again.
+6. Optional, **sync conflict:** change GREETING on the phone (Save, no Push). On the Mac run
+   `nv push -p phonetest -e default -k GREETING=from-mac-again`. On the phone tap **Push**.
+   Expected: a message starting "sync conflict …" and a **Discard local changes** button. Nothing is force-pushed.
+   **Discard local changes** > **Yes, discard** keeps the remote value.
+
+Cleanup when done: `rm -rf ~/nvolt-phone-test ~/.nvolt-phone-test`. Revoke the test tokens on GitHub.
