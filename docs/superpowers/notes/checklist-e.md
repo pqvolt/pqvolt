@@ -1,0 +1,185 @@
+# Checklist E: nvolt on the iPhone (iOS app)
+
+These are steps only you can do with the iPhone in hand. Run the Mac commands in Terminal on the Mac mini.
+Use only the test vault `vanlid/nvolt-test-vault`. Never use `vanlid/secrets` for any of this.
+Sideloadly and the Apple ID are yours to drive: the agent never touches them.
+
+The app is `~/dev/work/out/nvolt-ios.ipa`:
+- Bundle ID `com.vanlid.nvolt`, version 1.0.25.2 (1002502), unsigned.
+- Sideloadly signs it with your free Apple ID.
+- To rebuild it: `cd ~/dev/work/nvolt-e && scripts/ios-build.sh ipa`.
+
+## 1. iPhone prerequisites
+
+1. Make sure Face ID is set up: Settings > Face ID & Passcode.
+2. Turn on Developer Mode: Settings > Privacy & Security > **Developer Mode** > on, then restart and confirm.
+   This is needed for any sideloaded, development-signed app. The switch only appears after the iPhone has been
+   connected to a Mac running Xcode or Sideloadly once. If it is missing, do step 4 first and come back.
+3. Connect the iPhone to the Mac mini by USB (or the same Wi-Fi once paired). When asked, tap **Trust This Computer**.
+
+## 2. GitHub token (on github.com)
+
+1. On github.com: Settings > Developer settings > Fine-grained tokens > **Generate new token**.
+   - Repository access: **Only select repositories** > `vanlid/nvolt-test-vault` (only this one).
+   - Permissions > Repository > **Contents: Read and write**. Nothing else.
+   - Copy the token (`github_pat_...`).
+## 3. Test vault on the Mac (skip if checklist D already did it)
+
+Use a separate nvolt home so nothing touches your real `~/.nvolt`, and build the CLI from this branch:
+
+```sh
+source ~/.zprofile
+cd ~/dev/work/nvolt-e && go build -o ~/dev/work/out/nvolt ./cmd/nvolt
+export NVOLT_CONFIG=$HOME/.nvolt-phone-test
+alias nv=~/dev/work/out/nvolt
+mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
+```
+
+If checklist D already created the vault, `vanlid/nvolt-test-vault` already has project `phonetest` with
+`GREETING`. Only run the `export` / `alias` / `cd` lines, then go to step 4.
+Otherwise:
+
+```sh
+nv init --repo vanlid/nvolt-test-vault
+nv push -p phonetest -e default -k GREETING=hello-from-mac
+```
+
+Expected: init reports the repo cloned and this Mac's machine added. The push reports the secret encrypted, committed and pushed.
+
+## 4. Install with Sideloadly (you, not the agent)
+
+1. Open **Sideloadly** on the Mac. Drag `~/dev/work/out/nvolt-ios.ipa` onto it, or click the IPA icon and choose that file.
+2. Pick your iPhone in the device list.
+3. Enter **your Apple ID** in Sideloadly yourself and click **Start**. Leave the bundle ID as it is (`com.vanlid.nvolt`):
+   the Keychain items are tied to it (see step 11).
+   Enter the Apple ID password / 2FA code when Sideloadly asks.
+   Expected: "Done." The Home Screen shows **Nvolt**.
+4. On the iPhone: Settings > General > **VPN & Device Management** > under Developer App, tap your Apple ID > **Trust "<your Apple ID>"** > **Trust**.
+5. Open **Nvolt**. Expected: the **nvolt** screen titled "Vault repos" says "No repo yet". The footer says
+   "No GitHub token yet".
+6. Free Apple ID: the signature expires after **7 days**. Refresh it in Sideloadly before then: same IPA, same
+   Apple ID, **Start**, or enable Sideloadly's auto-refresh. Step 11 checks that a refresh keeps your data.
+
+## 5. App setup: token, repo, join
+
+1. In the app: the gear icon (top right) opens **Settings**. Paste the token into **GitHub token** and tap **Save token**.
+   Expected: "Token saved". The footer says "A token is stored on this iPhone." The token itself is never shown again.
+   It is a Keychain item of this iPhone only (no Face ID needed to sync).
+2. Tap **Back**.
+3. App: in **Add repo**, type `https://github.com/vanlid/nvolt-test-vault` > **Add repo**.
+   Expected: the entry `vanlid_nvolt-test-vault` appears, labelled "org vault".
+4. Tap it. The screen syncs.
+   Expected: "This iPhone" says "Not joined: this iPhone has no identity in this repo yet." Projects shows **phonetest**.
+5. Tap **Join this iPhone** > **Join**. There is no Face ID prompt: Join only creates the Secure Enclave key and seals.
+   Expected:
+   - The screen shows **This iPhone's machine ID** `wvanl-iphone-xxxxxxxx`.
+   - It says "Ask another machine to grant wvanl-iphone-xxxxxxxx access to an environment:" with the
+     `nvolt machine grant …` command.
+   - On GitHub the repo now has `machines/wvanl-iphone-xxxxxxxx.json`.
+   - The iPhone has one machine ID per repo it joins.
+
+## 6. Grant from the Mac CLI
+
+In the same Terminal as step 3, using the ID shown on the iPhone:
+
+```sh
+nv machine grant wvanl-iphone-xxxxxxxx -p phonetest -e default
+```
+
+Answer `y`. Expected: "Access granted to wvanl-iphone-xxxxxxxx" and "Changes committed and pushed".
+
+## 7. Reveal with Face ID (first use)
+
+1. App: **Back** to the repo screen (it syncs again) or tap **Sync**.
+   Expected: "Joined as wvanl-iphone-xxxxxxxx".
+2. Tap **phonetest** > **default**. Expected: the key list shows `GREETING` (names only) and a row **Locked** with **Unlock**.
+3. Tap **GREETING** > **Reveal**.
+   - The **first time**, iOS asks "Do you want to allow "Nvolt" to use Face ID?". The text is "Face ID unlocks your
+     nvolt vault keys." Tap **OK**.
+   - Then Face ID runs.
+   Expected:
+   - **Exactly one** Face ID. No second prompt and no passcode sheet: the Keychain presence probe and the sealed
+     seed read reuse the same authentication.
+   - The value `hello-from-mac` is shown, with **Copy** / **Hide** and "Hidden again in 30 s.". The row says **Unlocked**.
+   - After 30 s the value disappears.
+4. **Copy**: paste it somewhere on the iPhone within 60 s. Expected: it pastes. After 60 s the clipboard is empty.
+   It never reaches the Mac (Universal Clipboard is off for it).
+5. Edit: type `hello-from-iphone` in **New value** > **Save**. Expected: "Saved GREETING locally. Push to publish it."
+   Tap **Push now**. Expected: "Pushed".
+6. Mac:
+   ```sh
+   nv pull -p phonetest -e default
+   ```
+   Expected: `GREETING=hello-from-iphone`.
+7. Optional, **grant from the phone**: on the key list > **Grant another machine…** > tap the Mac's machine >
+   **Grant phonetest/default and push**.
+   Expected: "Granted … and pushed". The Mac already has access, so this is a no-op grant.
+
+## 8. Background re-locks
+
+1. Reveal `GREETING` again (Face ID).
+2. Swipe up to the app switcher. Expected: the Nvolt card shows only the lock cover, with no value.
+3. Go to the Home Screen, then open Nvolt again.
+   Expected: the value is gone and the row says **Locked**. **Reveal** asks for Face ID again, because the master keys were zeroed.
+
+## 9. Negative checks
+
+1. **Cancel Face ID:** **Reveal**, then cancel the prompt (look away, then tap **Cancel**).
+   Expected: "Face ID cancelled. Nothing was unlocked." No value is shown and nothing scary appears.
+2. **Bad token:** Settings > paste `github_pat_invalid` > **Replace token**. Then go to the repo and tap **Sync**.
+   Expected:
+   - A message with "GitHub token missing or invalid" (or "has no access").
+   - An **Open Settings** button that opens Settings. The app does not crash.
+   Put the real token back.
+3. **Read-only token:** make a second fine-grained token for `vanlid/nvolt-test-vault` with **Contents: Read-only**.
+   Save it, change a value, then **Push**.
+   Expected: an error containing "the GitHub token needs contents: write on this repo", plus **Open Settings**.
+   Put the read/write token back.
+4. Optional, **sync conflict:** change GREETING on the phone (**Save**, no Push). On the Mac run
+   `nv push -p phonetest -e default -k GREETING=from-mac-again`. On the phone, tap **Push**.
+   Expected: a message starting "sync conflict …" with **Discard local changes** and **Retry**. Nothing is force-pushed.
+   **Discard local changes** > confirm keeps the remote value.
+
+## 10. Face ID re-enrolment (needs confirming on a device)
+
+The Secure Enclave key is `biometryCurrentSet`: changing the enrolled face invalidates it.
+
+1. Settings > Face ID & Passcode > **Reset Face ID**, then **Set Up Face ID** again.
+2. App: phonetest > default > GREETING > **Reveal** (Face ID).
+   Expected: no cryptic error, but a message like "The device key for wvanl-iphone-xxxxxxxx is gone (Face ID was changed,
+   …)". It includes "Afterwards, on another machine: nvolt machine rm wvanl-iphone-xxxxxxxx" and a **Re-join this iPhone** button.
+   **Note what the message says exactly**: this mapping is not confirmed on hardware yet (task 2 concern).
+   If you see a different error instead, copy its text into the report.
+3. Tap **Re-join this iPhone** > **Join**. Expected: a **new** machine ID.
+4. Mac: `nv machine rm wvanl-iphone-<old>` and `nv machine grant wvanl-iphone-<new> -p phonetest -e default`.
+5. Phone: **Sync**, then **Reveal** works again.
+
+## 11. Seven-day re-sign keeps the Keychain items
+
+1. When Sideloadly refreshes the app (step 4.6, same Apple ID, same bundle ID `com.vanlid.nvolt`), open Nvolt.
+2. Expected: the repo is still there and still "Joined as …". **Reveal** works with one Face ID, with no re-join.
+   The Keychain items `nvolt-se-<id>` / `nvolt-pq-<id>` and the token survived, because the team and bundle ID are the same.
+3. If you ever install it under another bundle ID or Apple ID, it is a different app with its own empty Keychain.
+   The repo would also be missing (its data is app-private), so you would join again from scratch.
+   The old `com.vanlid.nvolt` install keeps its items until it is deleted.
+
+## 12. Device-only hardware tests (optional, needs Xcode signing)
+
+`NvoltDeviceTests` checks the Secure Enclave ECDH against software and the Keychain seal round trip on the real
+hardware. The simulator cannot run it. It needs a development-signed build from Xcode with **your own** free team.
+
+1. Xcode > Settings > **Accounts** > add your Apple ID (you, not the agent). Note your Personal Team.
+2. `cd ~/dev/work/nvolt-e && scripts/ios-build.sh project`, then `open mobile/ios/Nvolt.xcodeproj`.
+3. For the targets **Nvolt** and **NvoltDeviceTests**: Signing & Capabilities > **Automatically manage signing** on >
+   Team = your Personal Team. Do not commit these changes: the project is generated and git-ignored anyway.
+4. Pick the scheme **NvoltDevice** and your iPhone as the destination, then **Product > Test** (⌘U).
+   - `testSEECDHMatchesSoftware` and `testKeychainSealRoundTrip` each ask for **one** Face ID.
+   - Expected: both pass. The second test also asserts that the presence probe shows no prompt.
+5. This replaces the Sideloadly install with the Xcode build: same bundle ID and team, so the app data stays.
+   Reinstall the IPA with Sideloadly afterwards (step 4).
+   A free account allows only a few app IDs per week; the test bundle uses one more.
+
+Cleanup when done:
+- `rm -rf ~/nvolt-phone-test ~/.nvolt-phone-test`.
+- Revoke the test tokens on GitHub.
+- On the Mac, run `nv machine rm` for each `wvanl-iphone-…` you no longer use.
