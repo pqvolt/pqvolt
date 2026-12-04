@@ -4,8 +4,8 @@ Live end-to-end run of the plan B CLI against the throwaway org vault
 `vanlid/nvolt-test-vault`, branch `feat/hybrid-mobile-b` at `a59765a`.
 The real `~/.nvolt`, `vanlid/secrets`, work repos and the YubiKey were not touched.
 
-**Result: all plan B steps passed.** Three pre-existing (non plan B) issues
-were found. See "Findings" at the end.
+**Result: all plan B steps passed.** Six pre-existing (non plan B) issues
+(F1-F6) were found. See "Findings" at the end.
 
 ## Setup
 
@@ -318,6 +318,8 @@ vault must be hybrid to be granted.
   therefore leaves the machine's wraps under `<project>/wrapped_keys/` in place.
   A fix should add `machines` plus each project's `wrapped_keys` (or `-A`) and
   walk the projects.
+  *Fixed later in the plan B fix wave:* add/rm commit `machines/`, and rm also
+  deletes the machine's wraps in every org project and commits them.
 - **F2 (UX): confirmations exit 0 on abort.** `machine grant`/`machine rm`
   print `WARNING: Aborted` and exit 0 when stdin is empty or not `y`/`yes`. In
   scripts this hides that nothing happened.

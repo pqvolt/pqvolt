@@ -101,7 +101,33 @@ The test vault `vanlid/nvolt-test-vault` now holds test data: policy hybrid,
 marker, 2 test machines, project `demo`. Reset it by removing everything
 except README.md if you want a clean slate.
 
-Pre-existing issues found (not plan B, not fixed): `nvolt machine rm`/`machine
-add` in an org vault fail at `git add .nvolt`, and rm leaves project wraps in
-place; `vault verify` does not understand org vaults; aborted confirmations
-exit 0. Details are in F1-F6 of the live-check notes.
+Pre-existing issues found (not plan B): `nvolt machine rm`/`machine add` in an
+org vault failed at `git add .nvolt`, and rm left project wraps in place (both
+fixed in the plan B fix wave); `vault verify` does not understand org vaults;
+aborted confirmations exit 0 (not fixed). Details are in F1-F6 of the
+live-check notes.
+
+## 6. Recovery limits you should know
+
+- **Secure Enclave machine that lost its keychain seed** (login keychain
+  reset, item `nvolt-pq`/<machine-id> deleted, or a new macOS user profile):
+  the machine cannot open its v2 wraps any more, and `nvolt machine upgrade
+  --force` cannot help. Upgrade is for RSA machines only; it refuses a p256
+  machine, so it can never replace a keychain seed. Re-initialise instead:
+  move `~/.nvolt/machine-info.json`, `~/.nvolt/se/<id>.key` and
+  `~/.nvolt/pq/<id>.sealed` aside, run
+  `nvolt machine init --key-type p256 --secure-enclave`, join the vaults again
+  (`nvolt init` / `nvolt join`) and have a machine with access grant the new
+  id. Remove the old machine id from each vault with `nvolt machine rm` and
+  run `nvolt rotate` there.
+- **RSA machine with `pq_sealer: software`**: `~/.nvolt/private_key.pem` keys
+  the sealer of the ML-KEM seed. Keep it even after `nvolt rebind --pkcs11`
+  (rebind now says so); without it the v2 wraps are lost.
+- **Project vaults in other directories**: `nvolt machine upgrade` only sees
+  `./.nvolt` and the org vaults. In any other project directory, run it again
+  there; until then push/grant/sync/rotate in that vault refuse with
+  "run `nvolt machine upgrade` in this directory first".
+- **A failed `nvolt machine upgrade --force`** (no vault took the new key)
+  restores the old seed and keeps the new one as `~/.nvolt/pq/<id>.sealed.new`.
+  If no vault lists its key, delete it; the next `--force` refuses until you do.
+
