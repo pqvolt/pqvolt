@@ -1,21 +1,56 @@
 # Plan C — Windows sealers: steps only the user can do
 
-PC is Windows 11; binary from the PR's release artifact; YubiKey PIV slot 9D is never touched.
+PC is Windows 11; YubiKey PIV slot 9D is never touched.
+
+## Setup (once, PowerShell)
+
+**Binary:** take `nvolt-windows-amd64.exe` from the PR's CI run of the
+"Build and Release Binaries" workflow (run it on the PR branch from the Actions
+tab or `gh workflow run release.yml --ref feat/hybrid-mobile`; the artifact is kept
+1 day), or from the release built from that PR. That build has `-tags "pkcs11
+tpm_embed"`, i.e. the built-in TPM module and both sealers. Rename it to `nvolt.exe`
+in a folder of its own and run the commands from there as `.\nvolt.exe` (shown as
+`nvolt` below).
+
+**Scratch identity:** everything below runs in a separate nvolt home, so the real
+`~\.nvolt` (and any real vault) is never touched. The built-in TPM module keeps its
+token store under that home too (`<home>\pkcs11`), so it starts as a blank token.
+Use only the test vault `vanlid/nvolt-test-vault` (clones over SSH: `ssh -T git@github.com`
+must greet you).
+
+```powershell
+$env:NVOLT_CONFIG = "$env:USERPROFILE\.nvolt-c-test"
+$env:NVOLT_PKCS11_PIN = $null      # let nvolt prompt for the token PIN
+```
+
+nvolt commits to the vault, so git needs an identity (`git config --global user.email`
+must print something; otherwise set `GIT_AUTHOR_NAME/EMAIL` and `GIT_COMMITTER_NAME/EMAIL`).
+
+Delete `$env:USERPROFILE\.nvolt-c-test` and `$env:USERPROFILE\.nvolt-c-test2` when you are
+done (they only hold test keys; the test vault keeps two test machines and the projects
+`wintest` and `wintest-fido`, which you may remove).
 
 1. **TPM sealer: AES / AES-GCM support on the wolfPKCS11 TPM token.**
-   Needs Task 3's `machine upgrade --sealer tpm` wiring; use the release build
-   (`-tags "pkcs11 tpm_embed"`) on a machine already enrolled with the built-in TPM module.
-   If `nvolt` is not on PATH, run the commands from the folder holding the unzipped artifact
-   and use `.\nvolt.exe` in place of `nvolt`.
+   Enroll a TPM-backed test machine in the test vault, then upgrade it:
 
    ```powershell
+   nvolt pkcs11 generate --pkcs11-module embedded --token wolfPKCS11
+   nvolt init --repo vanlid/nvolt-test-vault --pkcs11 --pkcs11-module embedded --pkcs11-uri 'pkcs11:token=wolfPKCS11;id=%01;type=private'
    nvolt machine upgrade --sealer tpm
-   nvolt pull            # any vault/project: unseals the seed
+   nvolt push -p wintest -e default -k GREETING=hello-from-tpm
+   nvolt pull -p wintest -e default     # new process: unseals the seed on the TPM
    ```
 
+   (Upgrade before the first push: the test vault's policy is hybrid, so a machine without
+   an ML-KEM key may not write to it. `nvolt machine upgrade` with no flag picks `tpm` for
+   this machine as well, since its key is on the built-in TPM module.)
+
    Expected, one of:
-   - **AES-256 (best):** upgrade succeeds with no warning; `pull` works and asks for the
-     PIN at most once (no second prompt for the sealer).
+   - **AES-256 (best):** upgrade succeeds with no warning, ends with
+     `Machine <id> upgraded: pq <fingerprint> (sealer tpm), 0 wrap(s) rewritten as v2` and
+     asks for the token PIN once. `pull` prints `GREETING=hello-from-tpm` and asks for the
+     PIN **once** although it uses both the RSA key and the sealer (they share one token
+     session); a second PIN prompt in one command is a bug, report it.
    - **AES-128 fallback:** upgrade succeeds and prints exactly
      `TPM supports only AES-128 for sealing (≈64-bit post-quantum margin)`; `pull` as above.
    - **Unsupported:** upgrade fails with an error ending in
@@ -31,11 +66,13 @@ PC is Windows 11; binary from the PR's release artifact; YubiKey PIV slot 9D is 
    to delete it; leave it in place (it is removed if the TPM token is ever re-initialised).
 
 2. **FIDO2 sealer: YubiKey hmac-secret through webauthn.dll.**
-   This needs Task 3's `machine upgrade --sealer fido2` wiring, which **does not exist yet**.
-   Run the step once a PR that contains it has a Windows release artifact. Use a normal
-   (non-admin) PowerShell window with the YubiKey plugged in. If `nvolt` is not on PATH, run
-   the commands from the folder holding the unzipped artifact and use `.\nvolt.exe` in place
-   of `nvolt`. Background: `docs/superpowers/notes/2026-12-C-webauthn-notes.md`.
+   Uses a **software** test identity, so only the YubiKey's FIDO2 application is used
+   (PIV is not involved at all). Use a normal (non-admin) PowerShell window with the
+   YubiKey plugged in, the setup above, and a fresh scratch home:
+   `$env:NVOLT_CONFIG = "$env:USERPROFILE\.nvolt-c-test2"`.
+   Background: `docs/superpowers/notes/2026-12-C-webauthn-notes.md`.
+   (`--sealer auto` picks `fido2` only for a machine whose RSA key is on the YubiKey via
+   OpenSC; that rule is unit-tested, so it is not part of this check.)
 
    Before (record the output):
 
@@ -47,35 +84,38 @@ PC is Windows 11; binary from the PR's release artifact; YubiKey PIV slot 9D is 
    Then:
 
    ```powershell
+   nvolt init --repo vanlid/nvolt-test-vault
    nvolt machine upgrade --sealer fido2
-   nvolt pull            # any vault/project: unseals the seed in a new process
-   nvolt pull            # again: same result, so the derived key is stable
+   nvolt push -p wintest-fido -e default -k GREETING=hello-from-fido2
+   nvolt pull -p wintest-fido -e default    # new process: unseals the seed
+   nvolt pull -p wintest-fido -e default    # again: same result, so the derived key is stable
    ```
 
    Expected:
-   - `upgrade`: **two** Windows Security prompts, each asking for touch + the FIDO2 PIN
-     (first creates the credential, second derives the key). It must not offer Windows
+   - `upgrade`: **three** Windows Security prompts, each asking for touch + the FIDO2 PIN
+     (1: create the credential, 2: derive the key to seal, 3: derive again for the
+     round-trip check `machine upgrade` does before it writes anything). It must not offer Windows
      Hello/face/fingerprint as the choice; if it does, report it. It succeeds with no gate error.
      A gate error would read "needs Windows WebAuthn API version 4 or later … this Windows
      reports version N"; report N if you see it.
-   - each `pull`: **one** prompt (touch + PIN) and decryption works.
+   - each `pull`: **one** prompt (touch + PIN) and it prints `GREETING=hello-from-fido2`.
    - Exactly one credential, RP ID `nvolt.local`, user = this machine's ID. It is a
      *non-discoverable* credential, so it is stored only as the credential ID inside
-     `~\.nvolt\pq\<machineID>.sealed` and takes no slot on the key. **`ykman fido credentials
+     `$env:NVOLT_CONFIG\pq\<machineID>.sealed` and takes no slot on the key. **`ykman fido credentials
      list` shows only discoverable credentials, so its list must be the same as before**
      (no `nvolt.local` entry). If an `nvolt.local` entry does appear, report it: that would
      mean Windows made it resident.
    - `ykman piv info` after: the slot 9D certificate is the same as before (PIV is never touched).
 
    Optional negative check (only if you have a **second** YubiKey; never reset the FIDO
-   application of your main key): plug in only the other key and run `nvolt pull`. Expected:
+   application of your main key): plug in only the other key and run `nvolt pull -p wintest-fido -e default`. Expected:
    an error saying the FIDO2 credential is no longer on this security key and the sealed seed
    is unrecoverable, with "re-run `nvolt machine upgrade --force` after another machine
    re-grants access". The error may instead be "cancelled or timed out … if Windows said this
    security key is not recognised …" after you close the "not recognised" dialog. Report
    which one, and the HRESULT shown. Plug the main key back in afterwards; `pull` works again.
    (Recovery after a real reset, `nvolt machine upgrade --force`, never reuses the old
-   credential ID: it creates a fresh non-discoverable credential, so expect the two prompts
+   credential ID: it creates a fresh non-discoverable credential, so expect the three prompts
    of a first upgrade again.)
 
    Report: the two prompt counts, whether pull worked twice, the before/after ykman outputs,
