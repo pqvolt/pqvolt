@@ -1,6 +1,6 @@
 # Hybrid (post-quantum) machine keys + Android/iOS apps — design
 
-Status: draft for approval · 2026-12-04 · branch `feat/hybrid-mobile`
+Status: **approved 2026-12-04** · 2026-12-04 · branch `feat/hybrid-mobile`
 
 ## 1. Intent and why
 
@@ -57,8 +57,12 @@ and project vaults; (4) everything still reads existing v1 vaults.
 
 ## 5. Constraints
 
-- Go module `github.com/iluxav/nvolt`, `go 1.24.3` in go.mod (`crypto/mlkem`, `crypto/hkdf`,
-  `crypto/ecdh` are stdlib). Mac has Go 1.27.4.
+- Go module `github.com/iluxav/nvolt`, `go 1.24.3` in go.mod is a **minimum** and stays unless a
+  dependency (go-git, gomobile) requires more — then raise it to exactly that. Everything needed is
+  stdlib in 1.24: `crypto/ecdh` (1.20), `crypto/mlkem`, `crypto/hkdf` (1.24). **Build** toolchain is
+  separate: CI (`ci.yml`) and releases (`release.yml` `GO_VERSION`) are pinned to 1.24.3, which no
+  longer gets security fixes → build with a current supported Go (1.27.x; Mac has 1.27.4), keep the
+  go.mod minimum (decided 2026-12-04).
 - Existing types: `MachineInfo{id, public_key(PEM), fingerprint, hostname, description, created_at, key_source}`,
   `WrappedKey{machine_id, public_key_fingerprint, wrapped_key(b64), granted_by, granted_at}`,
   `EncryptedSecret{version, data, nonce, tag}` (AES-256-GCM, 12-byte random nonce, no AAD).
@@ -130,6 +134,13 @@ are noted as possible future improvements only.
   "nonce": "<b64>", "wrapped_key": "<b64>", "granted_by": "…", "granted_at": "…" }
 ```
 v1 files have no `version` → treated as v1.
+
+**Versioning rule (decided 2026-12-04):** the version number describes the *file structure*; the
+algorithms are named inside it. There is exactly one new version, **v2 = hybrid**: classical `alg`
+`rsa-oaep-sha256` or `p256-ecdh`, plus `pq` `alg` `ml-kem-768`. P-256 has no version of its own and
+no non-hybrid variant (v1's direct RSA-OAEP of the master key can't work with EC, and a P-256-only
+wrap would only add a weaker option). Later algorithm changes (ML-KEM in the Secure Enclave, another
+PQ KEM) are new `alg` values in v2; v3 only if the structure changes (e.g. a third lock).
 
 **Old binaries fail closed (decided 2026-12-04).** Current release and upstream rewrite *all* wraps as
 RSA v1 on push/grant and choke on non-RSA `public_key`s. So a vault that contains any v2-era machine
