@@ -76,3 +76,32 @@ Error: login keychain is locked (ssh session?) — run: security unlock-keychain
 
 A pull of an environment where this machine only holds a v1 wrap must still
 work (the keychain is only read for v2 wraps).
+
+## 5. Org-vault live check (ran unattended 2026-12-05, all plan B steps green)
+
+Full log: `docs/superpowers/notes/2026-12-B-live-check.md`. Nothing for you to
+do unless you want to re-run it. Two setup facts you need for any temp-HOME
+run against GitHub:
+
+- `nvolt init --repo` / `nvolt join` accept only `org/repo` and clone over SSH
+  (`git@github.com:`). A full `https://` URL is rejected. With a temp HOME, use
+  HTTPS via gh credentials:
+  `GIT_CONFIG_GLOBAL=~/.gitconfig GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=git@github.com:`
+- `~/.gitconfig` has no `user.name`/`user.email`, so nvolt's auto-commit fails
+  with `Author identity unknown`. Set `GIT_AUTHOR_NAME/EMAIL` and
+  `GIT_COMMITTER_NAME/EMAIL` for the run (or add an identity to ~/.gitconfig).
+
+To confirm the run left nothing in the keychain:
+`security dump-keychain ~/Library/Keychains/login.keychain-db | grep -c '"svce"<blob>="nvolt-pq"'` → `0`.
+(Only true while the real `~/.nvolt` machine has no keychain sealer. Once you
+run `nvolt machine upgrade` on your real identity with the keychain sealer,
+expect exactly your own machine id.)
+
+The test vault `vanlid/nvolt-test-vault` now holds test data: policy hybrid,
+marker, 2 test machines, project `demo`. Reset it by removing everything
+except README.md if you want a clean slate.
+
+Pre-existing issues found (not plan B, not fixed): `nvolt machine rm`/`machine
+add` in an org vault fail at `git add .nvolt`, and rm leaves project wraps in
+place; `vault verify` does not understand org vaults; aborted confirmations
+exit 0. Details are in F1-F6 of the live-check notes.
