@@ -206,7 +206,10 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    Expected: `GREETING=hello-from-pixel`.
 6. **Grant screen:** phonetest > default > **Grant access**. Each machine shows its access to `default`:
    machines without access come first and are tappable ("no access · tap to grant"); granted ones are greyed with
-   "has access (v1)" or "has access (hybrid v2)" and tapping them does nothing; a machine the vault policy refuses
+   "has access (v1, rsa-oaep-sha256)", "has access (hybrid v2, p256-ecdh)" or "has access (classical-v1, x25519)" (wrap
+   scheme, then the machine's classical algorithm); tappable machines show what a grant will write ("host · p384 ·
+   p384-ecdh · no access · will get a hybrid v2 wrap · tap to grant", or "will get a classical-v1 wrap" when the machine
+   has no ML-KEM key); tapping granted ones does nothing; a machine the vault policy refuses
    (e.g. no ML-KEM under a hybrid policy) is greyed with the reason (e.g. "machine … needs `pqvolt machine upgrade`
    (vault policy: hybrid)"). This phone itself is not listed. A machine with a v1 wrap that can take hybrid shows
    **Re-wrap as v2**: tap it > fingerprint (if locked) > "Re-wrapped … as hybrid v2 on default locally, not pushed yet"

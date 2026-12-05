@@ -544,6 +544,10 @@ Merge of feat/hybrid-mobile-p (PKCS#11 EC provider) into feat/hybrid-mobile (whi
   - cli: software opt-in publish/unpublish/idempotence/pull from each source, keychain refusal, fresh home with the same fake authenticator (adopts and pulls; another authenticator cannot), tampered vault copy, vault verify.
   - Not run: the real webauthn/TPM paths. The swtpm tpm-sealer harness was not extended (the tpm AAD change is covered by the seam tests).
 
+## rc2 item 20 D (Android scheme display)
+
+- Grant screen shows the classical scheme like iOS: "has access (hybrid v2, p256-ecdh)", "(classical-v1, x25519)", "(v1, rsa-oaep-sha256)"; `wrap_scheme` "classical" understood, `classical_alg` absent (older core) shows the wrap scheme alone. Grantable machines show "host · key_type · classical_alg · no access · will get a hybrid v2 | classical-v1 wrap · tap to grant" (hybrid when has_pq). Refused machines keep their reason line. BiometricPrompt text ("fingerprint") unchanged on purpose.
+- Fake client: ListAccess gains an x25519 classical machine (`x-srv`, classical-v1 wrap) and a p384 hybrid machine (`p384-box`). Tests: testDebugUnitTest 80 passed, 0 failed; assembleDebug OK (no release APK).
 ## rc2 stage F (verification + test builds)
 
 Head verified: 2e40d2a (item 20G merge) + 92525b7 + 9233de7 (the two fixes below). Logs: `~/dev/work/out/rc2/tpm2/logs/` (`at-92525b7/` = the full Docker suites at 92525b7; the top level = the re-runs at the final head).
