@@ -183,8 +183,10 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    Tap phonetest > **default** > **GREETING** > **Reveal** > touch the sensor.
    Expected: `hello-from-mac`, with "Hidden again in 30 s." It disappears after 30 s.
 4. Phone: in **New value** type `hello-from-pixel` > **Save** (fingerprint if the env was locked).
-   Expected: "Saved GREETING locally: Push on the repo screen to publish". **Back** to the repo screen > **Push**.
-   Expected: "Pushed".
+   Expected: "Saved GREETING locally, not pushed yet" with a **Push now** button in the message. Tap **Push now**.
+   Expected: "Pushed" (no Push now button any more). (The repo screen's **Push** still works the same way.)
+   Delete shows the same "Deleted … locally, not pushed yet" + **Push now**; messages without a pending change
+   ("Up to date", "Token saved", "Pushed") never show it.
 5. Mac:
    ```sh
    nv pull -p phonetest -e default
@@ -198,15 +200,19 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
 2. **Read-only token:** make a second fine-grained token for `vanlid/nvolt-test-vault` with **Contents: Read-only**.
    Save it in Settings, change a value, then **Push**.
    Expected: an error containing "the GitHub token needs contents: write on this repo". Then put the read/write token back.
-3. **Background locks:** reveal a value, press Home, then come back.
-   Expected: the value is gone. **Reveal** asks for the fingerprint again, because the keys were zeroed when the app stopped.
-4. **Screenshots blocked:** take a screenshot (Power + Volume down) in the app.
+3. **Lock state:** the keys screen (phonetest > default) shows **Locked** and a disabled **Lock** button before the
+   first Reveal. After a Reveal (fingerprint) go **Back** to the keys screen: **Unlocked**, Lock enabled. Tap **Lock**:
+   **Locked**; the next **Reveal** asks for the fingerprint again.
+4. **Background locks:** reveal a value, press Home, then come back.
+   Expected: the value is gone and the keys screen shows **Locked**. **Reveal** asks for the fingerprint again,
+   because the keys were zeroed when the app stopped.
+5. **Screenshots blocked:** take a screenshot (Power + Volume down) in the app.
    Expected: "Can't take screenshot due to security policy" (or a black image). The app also shows blank in Recents.
-5. **Rotate during the prompt:** GREETING > **Reveal**, and rotate the phone while the fingerprint prompt is showing.
+6. **Rotate during the prompt:** GREETING > **Reveal**, and rotate the phone while the fingerprint prompt is showing.
    Expected: the prompt closes or stays, and either way you get a clean result: the value, or a "Fingerprint: …"
    message such as cancelled or sensor unavailable, or "environment is locked" (the rotation locked the vault while it was unlocking). The app never hangs longer than the prompt itself (at most 120 s).
    Rotating also locks the vault, so the next **Reveal** asks for the fingerprint again.
-6. Optional, **sync conflict:** change GREETING on the phone (Save, no Push). On the Mac run
+7. Optional, **sync conflict:** change GREETING on the phone (Save, no Push). On the Mac run
    `nv push -p phonetest -e default -k GREETING=from-mac-again`. On the phone tap **Push**.
    Expected: a message starting "sync conflict …" and a **Discard local changes** button. Nothing is force-pushed.
    **Discard local changes** > **Yes, discard** keeps the remote value.
