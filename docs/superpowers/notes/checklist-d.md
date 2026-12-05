@@ -1,4 +1,4 @@
-# Checklist D: nvolt on the Pixel 10 (Android app)
+# Checklist D: pqvolt on the Pixel 10 (Android app)
 
 Steps only you can do with the phone in hand. Run the Mac commands in Terminal on the Mac mini.
 Use only the test vault `vanlid/nvolt-test-vault`. Never use `vanlid/secrets` for any of this.
@@ -43,11 +43,11 @@ adb is `$ANDROID_HOME/platform-tools/adb` (already installed). If it is ever mis
 
 Do this before installing the release build (step 4). This step installs the **debug** build and the test APK,
 which are signed with a different key. Gradle removes them after the run. If a release build is already installed,
-run `adb uninstall dev.vanlid.nvolt` first. That deletes the app's data, so the phone has to join again.
+run `adb uninstall dev.vanlid.pqvolt` first. That deletes the app's data, so the phone has to join again.
 
 ```sh
 cd ~/dev/work/nvolt-pkcs11/mobile/android
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.vanlid.nvolt.hw.HwTest
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.vanlid.pqvolt.hw.HwTest
 ```
 
 - `ecdhMatchesSoftware` runs without a prompt.
@@ -59,46 +59,47 @@ cd ~/dev/work/nvolt-pkcs11/mobile/android
 
 ## 4. Install the app
 
-**rc2 (1.0.25.2, versionCode 1002503)** is built at `~/dev/work/out/rc2/nvolt-android.apk` (same nvolt signing
-key, so it installs as an update over rc1: `adb install -r ~/dev/work/out/rc2/nvolt-android.apk`, or from the rc2
-release once it is cut). **An rc1 install keeps working after the update; it does NOT need to rejoin**: see 4a.
-The rc1 instructions below stay valid for a fresh install.
+**rc2 renames the app to pqvolt** (1.0.25.2, versionCode 1002503, application ID `dev.vanlid.pqvolt`, own icon: a
+shield with a lattice and a bolt). The application ID changed, so Android treats it as a **new app** with fresh,
+empty storage: it does NOT update the rc1 "nvolt" app (`dev.vanlid.nvolt`) and cannot read its keys.
 
-**Without adb (simplest):** on the Pixel, open the GitHub release `v1.0.25.2-rc1` of `vanlid/nvolt-pkcs11` in the
-browser (logged in to GitHub; the repo is private), download `nvolt-android.apk`, open it, allow
-"Install unknown apps" for the browser once, and confirm Play Protect's warning ("Install anyway").
-Optional check: its SHA-256 is listed in the release's `SHA256SUMS`.
+1. **Uninstall the old nvolt app first**: long-press **nvolt** > App info > Uninstall, or
+   `adb uninstall dev.vanlid.nvolt`. That deletes its token, sealed keys and the phone's keys.
+2. Install pqvolt (below). The launcher shows **pqvolt** with the new icon.
+3. The phone must **rejoin once**: rc1's machine (e.g. `wvanl-pixel-1dc14f18`) cannot be adopted any more (its
+   keys belonged to the old app and are gone). On another machine remove it: `nvolt machine rm wvanl-pixel-1dc14f18`
+   (the CLI name `nvolt` still works as an alias of `pqvolt`), then do step 5 (token, add repo, Join) and step 6.2
+   (grant the new ID).
+
+**Without adb (simplest):** on the Pixel, open the rc2 GitHub release (once it is cut) in the browser (logged in to
+GitHub; the repo is private), download `pqvolt-android.apk`, open it, allow "Install unknown apps" for the browser
+once, and confirm Play Protect's warning ("Install anyway"). Optional check: its SHA-256 is listed in the
+release's `SHA256SUMS`.
 
 **With adb** (after step 2):
 
 ```sh
-adb install -r ~/dev/work/out/nvolt-android.apk
+adb install -r ~/dev/work/out/rc2/pqvolt-android.apk
 ```
 
-Expected: `Success`. The launcher shows **nvolt**. Either way the APK is signed with the nvolt key
-(cert `C5:B2:C9:63:…:2B:9F:F6:5A`), so later releases install as updates.
+Expected: `Success`. The launcher shows **pqvolt**. The APK is signed with the same release key as rc1
+(cert `C5:B2:C9:63:…:2B:9F:F6:5A`; CN still says "vanlid nvolt", that is fine), so later pqvolt releases install
+as updates.
 
 - If you get `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, a build signed with a different key is installed (for example
-  the debug build from step 3). Run `adb uninstall dev.vanlid.nvolt` and install again.
+  the debug build from step 3). Run `adb uninstall dev.vanlid.pqvolt` and install again.
   Uninstalling deletes the app's token, its sealed keys and the phone's keys, so the phone has to join again.
 - The APK is signed with the key from nvolt project `nvolt-android-signing` (cert SHA-256
   `C5:B2:C9:63:…:2B:9F:F6:5A`); updates must be signed with the same key.
-- To rebuild: `scripts/android-release.sh` (decodes the key from nvolt to a temp file, builds, verifies the
-  certificate, copies to `~/dev/work/out/nvolt-android.apk`).
+- To rebuild: `OUT=~/dev/work/out/rc2 scripts/android-release.sh` (decodes the key from nvolt to a temp file,
+  builds, verifies the certificate, copies to `$OUT/pqvolt-android.apk`; `APK_NAME=nvolt-android.apk` gives the old
+  file name).
 
-## 4a. Updating an rc1 install to rc2 (no rejoin)
+## 4a. rc1 installs (no longer adopted)
 
-rc1 named the phone `wvanl-pixel-<8 hex>` (e.g. `wvanl-pixel-1dc14f18`) and stored no name. rc2 recognises that
-machine by its key: a repo machine whose ID ends in this phone's 8-hex key suffix AND whose sealing key exists on
-this phone is adopted and kept unchanged.
-
-1. Install rc2 over rc1 (do **not** uninstall: that deletes the keys).
-2. Open the app > tap `vanlid_nvolt-test-vault`.
-   Expected: "Joined as wvanl-pixel-1dc14f18" (the old ID). GREETING > **Reveal** > fingerprint > the value.
-   No Join screen, no `nvolt machine grant` needed.
-3. Rejoin is needed **only** if the repo screen says "not registered in this repo any more" (the rc1 machine was
-   removed with `nvolt machine rm`) or after an uninstall. Then the Join screen asks for a name (step 5.4) and the
-   new machine must be granted again (step 6.2). Note it in the report if this happens without either cause.
+rc1's in-place update path (adopting `wvanl-pixel-<8 hex>` by its key) does not apply across the application ID
+change: the pqvolt app starts with no keys, so there is nothing to adopt. Uninstall nvolt, install pqvolt and
+rejoin once (step 4). The adoption code stays for pqvolt-to-pqvolt updates and does no harm.
 
 ## 5. App setup
 
@@ -125,7 +126,7 @@ this phone is adopted and kept unchanged.
    **Join**. Touch the sensor when asked ("Protect this phone's vault key").
    Expected: "Joined. Ask another machine to grant <machine-id>:" with the `nvolt machine grant …` command.
    On GitHub the repo now has `machines/<machine-id>.json`. Use this ID as `<machine-id>` below
-   (an rc1 install updated per 4a keeps `wvanl-pixel-1dc14f18`).
+   (pqvolt always joins with a new ID; the rc1 ID is not kept, see 4a).
 
 ## 5a. QR onboarding (rc2)
 
@@ -151,14 +152,14 @@ On the Mac (CLI from this branch, see step 6 for `nv`):
    **Add**. Expected: "Added https://github.com/vanlid/nvolt-test-vault; token saved", Settings shows "A token is stored."
    Clear the terminal afterwards (`clear`), the QR stays on screen otherwise.
 3. Negative: scan any other QR (e.g. a website QR) or an `http://` variant.
-   Expected: "Not an nvolt link: …" (no token text in it); no dialog, nothing added, the stored token unchanged.
-4. Camera denied: Settings > Apps > nvolt > Permissions > Camera > Don't allow, then **Scan QR** > **Allow camera** >
+   Expected: "Not a pqvolt link: …" (no token text in it); no dialog, nothing added, the stored token unchanged.
+4. Camera denied: Settings > Apps > pqvolt > Permissions > Camera > Don't allow, then **Scan QR** > **Allow camera** >
    deny. Expected: a message saying how to allow it or type the URL instead; **Cancel** returns. The app keeps working.
 
 ## 5b. Settings > About (rc2)
 
-**Settings**, scroll down. Expected, under **About**: exactly "Made by vanlid. Unofficial — based on nvolt by iluxav
-(nvolt.io). Not affiliated with nvolt.io.", "Version 1.0.25.2 (1002503)", a link
+**Settings**, scroll down. Expected, under **About**: exactly "pqvolt — made by vanlid. Unofficial — based on nvolt by
+iluxav (nvolt.io). Not affiliated with nvolt.io.", "Version 1.0.25.2 (1002503)", a link
 `https://github.com/vanlid/nvolt-pkcs11` (opens the browser; issues go there) and **License**. **License** shows the
 full LICENSE (MIT License with Commons Clause) with both lines "Copyright (c) 2025 nvolt.io" and "Portions Copyright
 (c) 2025-2026 vanlid (nvolt-pkcs11 fork changes)".
