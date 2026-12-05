@@ -1435,11 +1435,11 @@ Report: which prompts appeared, 29.1b/29.2b output, the two ykman comparisons, a
 
 | # | Area | Result (pass / fail / skipped) | Notes (error text, counts, TPM AES-256 or -128, prompt counts) |
 |---|---|---|---|
-| 0 | Prerequisites, hashes, version | | |
-| 1.2-1.5 | Mac SSH import, passphrase, classical grants | | |
-| 1.6-1.7 | Mac Secure Enclave, keychain sealer | | |
-| 1.8 | status / rm / --no-rotate / rotate | | |
-| 1.9 | tampered sealed seed (optional) | | |
+| 0 | Prerequisites, hashes, version | pass (Mac) | SHA256SUMS all OK; v1.0.25.2-dev.352.gb57d876 |
+| 1.2-1.5 | Mac SSH import, passphrase, classical grants | pass (1.4a/1.4c need human) | see 10.M |
+| 1.6-1.7 | Mac Secure Enclave, keychain sealer | pass, no dialogs; 1.6c wording differs | see 10.M |
+| 1.8 | status / rm / --no-rotate / rotate | pass | see 10.M |
+| 1.9 | tampered sealed seed (optional) | pass | see 10.M |
 | T1 | TPM RSA: backup line, 3x20 | | failures: /60 |
 | T2 | TPM P-256 classical, 3x20 | | failures: /60 |
 | T4-T5 | TPM sealer, publish, fresh home, lost cache, 3x20 | | failures: /60 |
@@ -1459,10 +1459,33 @@ Report: which prompts appeared, 29.1b/29.2b output, the two ykman comparisons, a
 | 8.1 | rc1 fail-closed | | error text: |
 | 8.2 | hybrid policy refusals | | final policy: |
 | 9 | signer (optional) | | |
-| I25 | item 25: B1-B3, D1-D2, F1-F4, A1 | | |
+| I25 | item 25: B1-B3, D1-D2, F1-F4, A1 | B1-B3, D1-D2, F1-F3 pass (Mac); F4, A1 not run | see 10.M |
 | I27 | item 27: smoke summaries, Windows TPM probe | | TPM on hosted Windows: yes / no |
 | 26 | machine forget: M1-M4, K1-K3, T1-T4, Y1-Y2, S1, 10.C forget | | |
 | 28 | docs read-through: 28.1-28.7 | | nvolt left in: |
+
+### 10.M Mac run (automated, 2026-12-05, binary tpm2/mac/pqvolt dev.352.gb57d876)
+
+All via `pq()` with scratch homes `~/.pq/m-*`, test vault `vanlid/nvolt-test-vault`, HTTPS rewrite for git. Helper env: `~/pqtest/pqtest-env.sh`.
+
+- 0: `shasum -a 256 -c SHA256SUMS` all OK; version v1.0.25.2-dev.352.gb57d876. PASS.
+- 1.1 PASS (15 private + 15 `.pub`).
+- 1.2a-d PASS: 7 machines init (messages as documented, `private_key.pem` is a directory with README-pqvolt.txt), 7 joins OK, `machine list` shows all 7. grantees.txt: mac-ed-FpZIthQ, mac-rsa2k-Pw0UAWG, mac-rsa3k-Y_PbQTi, mac-rsa4k-U+fYqHQ, mac-p256-acQEiP5, mac-p384-PyR59Jg, mac-p521-+RIpxXg. Vault copy `has(key_source)` true, `.key_source.path` null. (Note: joins ran while policy was still hybrid and worked.)
+- 1.3 PASS: hybrid -> v1, committed and pushed, reads back `min_scheme: v1`.
+- 1.4b PASS: no variable, no tty -> "Error: key file ...ecpp: a passphrase is needed but stdin is not a terminal (set NVOLT_SSH_KEY_PASSPHRASE for non-interactive use)", exit 1, home not created. With variable and `</dev/null` -> initialized. The edpp/rsapp/ecpp homes were created and joined with the variable (not typed).
+- 1.4a, 1.4c SKIPPED (need a typed passphrase at a terminal, see human list).
+- 1.5a PASS: 9 grants, 9 pulls print `WHO=by-mac` (incl. the 3 passphrase homes via the variable). 1.5b PASS: `by-mac scrubbed`. 1.5c PASS: rsa*/rsapp `1 v1 -`; p256/p384/p521/ecpp `2 classical-v1 p*-ecdh`; ed/edpp `2 classical-v1 x25519`. 1.5d PASS (keys.sha256 all OK).
+- 1.6a PASS (`Machine initialized (Secure Enclave, hybrid)`, p256 Secure Enclave, sealer keychain; no dialog). 1.6b PASS (`unknown --key-type "p384" (rsa or p256)`). 1.6c PASS with wording difference: `machine upgrade` -> "machine mac-se-... is a p256 machine that already has its ML-KEM key (created by `pqvolt machine init`); nothing to upgrade"; `--publish-sealed` gives the SAME message, not a "keychain seed not exportable" refusal. 1.6d PASS: join OK, push, 7x "Access granted". Reading not checked here (section 7).
+- 1.7 PASS: `upgraded ... (sealer keychain)`; `--publish-sealed`: "Error: --publish-sealed: the keychain sealer keeps the seed in the login keychain (not exportable), so it cannot be published". No dialog. Keychain `nvolt-pq` items now: 2 (mac-se, mac-kc), cleanup in 10.C.
+- 1.8 PASS: t1/t2/t3/spare init+join, grants; `machine rm T1 T2` -> "(yes/no)", "Master key rotated once in: schemes/by-mac", one commit; `--no-rotate T3` -> "WARNING: Key rotation pending ..."; (first status view was truncated, repeated with spare) status shows "Rotation pending: schemes/by-mac: removed mac-spare-fteNc7r (2026-12-05 by mac-ed-FpZIthQ) can still decrypt with the old key; run `pqvolt rotate -p schemes -e by-mac`"; after `rotate` 0 pending lines; mac-p384 pull prints WHO=by-mac; self-rm refused: "refusing to remove the current machine (mac-ed-FpZIthQ): run 'pqvolt machine rm' from another machine". Note: status "Access" cells show `classical` for classical-v1 wraps (doc 1.8a says `v2`); mac-spare was re-joined afterwards (registered again, no access).
+- 1.9 PASS: "... published copy: seal: sealed seed belongs to machine "tb-WwuPhgq", not "ta-0lsmVlH"".
+- I25.B1-B3 PASS (exit 1, message as documented, A=1 not printed; status "Policy: min_scheme hybrid" + "1 v1 wraps remain (policy hybrid)"; upgrade "1 wrap(s) rewritten as v2", then A=1).
+- I25.D1-D2 PASS (exit 1 without --force; with --force the WARNING, "Removed", `wrapped_keys/solo/` empty, machines/ = i25a + marker).
+- I25.F1 PASS ("Aborted", "aborted at the confirmation prompt: access not granted", exit 1; machine rm: "... nothing removed", exit 1). F2 PASS ("Vault is functional but has warnings"). F3 PASS (org vault: "Can access 'schemes/by-mac'", "Vault structure is valid"; warnings: .gitignore missing, no access to demo/default and wintest/default). F4 not run (needs section 8.2). A1 not run (release gate).
+- 26.M1-M4 PASS, but NOTE: the confirmation needs a real terminal. `echo yes | ... machine forget` is refused ("refusing to delete without confirmation: stdin is not a terminal; pass --yes (nothing deleted)", exit 1), so the doc's `echo yes | q a machine rm` works for `machine rm` but the `forget` prompts were driven through a pty (python pty helper `~/pqtest/ptyrun.py`): `y` -> Aborted, exit 1; `yes` -> both files deleted, message as documented; again -> "Nothing to forget: this computer holds no key material of machine ...", exit 0.
+- 26.K1-K3 PASS (also via pty): rebind output as documented, `n` -> "Kept. Remove it later with: pqvolt machine forget --retired"; `forget --retired` deleted private_key.pem, `ls -ld` shows a directory, shasum OK, run A=1; full forget (repeated in home i26-s because the first full forget's output was swallowed): "Not touched: - key file: .../rsa-ossh your key file (referenced in place with --privkey): never touched", sealed seed, key-file reference and machine-info deleted, shasum OK.
+
+Human list (Mac): 1.4a (typed passphrases), 1.4c (variable ignored at a terminal), Item 29 fido2 touches, sections 5/6/9. 1.6/1.7 needed no human here.
 
 ### 10.C Cleanup
 
