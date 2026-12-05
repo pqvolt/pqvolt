@@ -1469,3 +1469,18 @@ PC must re-verify (dev build with this change; Mac and PC share the YubiKey; vau
 3. Negative: with another FIDO2 key inserted (or the YubiKey removed), pull fails with "the vault has a newer post-quantum key … this computer still has … not adopting it (nothing changed)", and the .sealed hash and machine-info.json are unchanged.
 4. On the Mac: `pqvolt machine upgrade --rotate-pq` asks for the FIDO2 PIN once (touches may still be several), and the closing note talks about the old sealed seed / FIDO2 credential, not the token store. Then step 1 on the PC again (rotation number two) adopts again.
 5. Unchanged: `ykman piv info` equals the snapshot.
+
+## fido2 touch test RESULT (pre-rc2, 2026-12-05 ~22:10, PC worker; closes post-rc2 item B)
+
+YubiKey 5C NFC fw 5.4.3, libfido2 1.16, throwaway non-resident credential with hmac-secret: A PIN+touch ok (hash a9bfdd59dbc8b652); B PIN, up=false FIDO_ERR_UP_REQUIRED; C no PIN, up=false FIDO_ERR_UP_REQUIRED; D no PIN + touch ok (hash 42fb8932ab6f0918, differs from A: CredRandomWithUV vs WithoutUV); makeCredential with the uv option -> FIDO_ERR_UNSUPPORTED_OPTION (no built-in UV; the PIN goes via pinUvAuthParam).
+- The YubiKey ENFORCES touch for hmac-secret even when up=false is requested, so "touch required" in the rc2 docs is true on Mac/Linux too. The PIN is cryptographically bound.
+- Ruling: post-rc2 item B (fido2 server mode, no touch) is NOT POSSIBLE with this key: closed. Docs: CI/servers use the TPM sealer (pin_mode env/none) or classical PIV with NVOLT_PKCS11_PIN. Item A (Windows path policy) unaffected.
+- Controller check requested by the result ("make sure no seal is ever made without UV"): the libfido2 sealer refuses a key without a FIDO2 PIN ("always uses user verification"), the uv option is omitted and the PIN goes via pinUvAuthParam (same as Windows). Gap found and fixed: `pinentry.ReadFIDO2PIN` could return an EMPTY PIN (Enter at the prompt), which reaches the key as "no PIN" and a getAssertion with hmac-secret then succeeds without UV and yields the WithoutUV secret (case D). Now an empty PIN is refused before any device call, costing no PIN try. Unseal with an empty PIN would only have failed closed (different secret); seal creates the credential first (makeCredential needs the PIN when one is set), so the exposure was theoretical — defence in depth — cost if wrong: Enter at the PIN prompt now errors instead of being tried.
+
+## Post-rc2 research item: cloud PKCS#11 for CI/servers (user decision 2026-12-05 ~22:20; ~/dev/work/user-idea-cloud-pkcs11.txt; do NOT start before rc2)
+
+User's words: "I think we wuld check against google or ms for PKCS#11 more then the YubiHSM in that case" (context: unattended/CI sealer options after the touch test).
+1) Google Cloud KMS via the official libkmsp11: can pqvolt use an RSA_DECRYPT_OAEP_2048_SHA256 (or 3072/4096, SHA-256) key as a machine identity (rsa-oaep-sha256)? EC P-256 ECDH (expected: no, Cloud KMS has no key agreement)? does libkmsp11 expose raw AES-GCM keys as CKM_AES_GCM secret keys for the token sealer (hybrid)? key creation via PKCS#11 vs the KMS API; auth via ADC / GitHub Actions OIDC (workload identity federation: no stored secret) mapped to pin_mode none; latency per operation.
+2) Microsoft: Azure Cloud HSM PKCS#11 SDK (Azure Key Vault itself has no official PKCS#11): same questions; note which one is practical.
+3) YubiHSM 2: lower priority (user prefers cloud).
+Outcome: a short doc and, if one works end-to-end, a CI example. The TPM sealer stays the documented default for servers.
