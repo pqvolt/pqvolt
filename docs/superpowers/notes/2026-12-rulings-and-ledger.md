@@ -1135,3 +1135,13 @@ Run 47530721778 (Build and Release Binaries, workflow_dispatch, feat/hybrid-mobi
 ## User ruling: standing CI authorization (2026-12-05 ~17:15, via PC session)
 
 Ruling: the user said "yes get it to finish its work without asking the same stuff". Meaning (from ~/dev/work/user-ci-go.txt): (1) run ci.yml on feat/hybrid-mobile now; (2) standing authorization for the rest of rc2 prep: re-run ci.yml and the release.yml dev-channel run as often as needed to get them green, fix failures (tests, CI scripts, real bugs) and re-run without asking, same for artifact rebuilds; (3) small reversible fixes: do them and report afterwards; (4) still ask or stop only for the rc2 tag/cut, merging PR #5, anything destructive or irreversible, and real trade-offs limiting the core purpose (hardware keys + PQ hybrid on every platform), put those first in reports; (5) when CI is green continue with the next ledger items; the PC is off, so the full test that needs it waits — cost if wrong: extra CI minutes only.
+
+## rc2 item 27 I: cut CI wait time (user decision 2026-12-05)
+
+User's words: "yes, I dont want to spend the whole weekend on this task if we can cut the wait times". Full text: ~/dev/work/item27i.txt (also appended to rc2-task.txt).
+- A: ci.yml picks jobs by what changed on draft PRs and pushes (gate outputs go / mobile / ci; Go jobs on go.mod/go.sum/*.go/wolf build files; app jobs on mobile/**, pkg/mobile, iosfixture, what they import; .github/** and scripts/** run only jobs whose workflow or script changed, all if unsure). Full matrix unchanged on ready PRs, tags, workflow_dispatch. No job is a required check.
+- B (work rule): verify locally first (Mac: go test, iOS simulator, Android emulator; PC: native Windows amd64, TPM, YubiKey); batch fixes into one push; CI only for what cannot run locally (windows-11-arm, ubuntu-24.04-arm, clean runners) and as the final check; one workflow_dispatch full run per batch.
+- C: while any run is in progress keep working on the next ledger items; fold results into the next batch.
+- D done when: Go-only change on a draft PR skips the mobile jobs, mobile-only change skips the Go matrix, workflow_dispatch still runs everything; validated inside the next batch's run.
+Ruling: docs-only ledger commits are held until a code push (paths-ignore compares the whole PR diff) — saves a duplicate PR run — cost if wrong: ledger a few minutes stale.
+Ruling: 7e0b941 TestParseECPointVariants was a 1-in-256 test flake per curve (probe byte equal to X's top byte left the point valid), not a platform difference; ecdh on-curve check unchanged — cost if wrong: none, test still asserts refusal.
