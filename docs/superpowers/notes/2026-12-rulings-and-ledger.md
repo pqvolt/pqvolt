@@ -1088,3 +1088,7 @@ Goal: the fido2 sealer (YubiKey FIDO2 hmac-secret) on macOS and Linux, byte-comp
 - Ruling: `internal/compat/-w` (content "bad") came from the old fake curl in `runInstallShCorrupt` reading "$4" as its `-o` file, which with `curl -sSL -o file -w fmt url` was `-w`, written relative to the package dir. Removed; the installer tests now run with `cmd.Dir` = the test temp dir and the fake curl exits 2 on a non-absolute output path.
 - Removed: `seal_fido2_other_test.go` ("Windows-only" refusal); `seal_fido2_other.go` now covers only builds without a binding (static Linux, other OSes).
 - Unverified (needs the real YubiKey): any libfido2 device call (manifest, open, make_cred, get_assert), the real PRF compatibility with webauthn.dll, macOS HID permissions, Linux udev. Manual steps: rc2-full-test.md "Item 29" (Windows seal -> Mac open, Mac `--rotate-pq` seal -> Windows open, Linux optional).
+
+### rc2 item 29 review fixes (review: .superpowers/item29-review.md)
+
+- Ruling (review 1): macOS gets no bare-name libfido2 dlopen (dyld would try the current directory: a cloned repo could plant libfido2.1.dylib); only /opt/homebrew/lib, /usr/local/lib, /opt/local/lib. `LIBFIDO2_PATH` must be absolute on every OS (relative/bare refused with a clear error). Linux keeps the bare soname last (glibc never searches the CWD; only ld.so.cache/LD_LIBRARY_PATH). — Cost if wrong: a Mac libfido2 outside those dirs needs an absolute LIBFIDO2_PATH.
