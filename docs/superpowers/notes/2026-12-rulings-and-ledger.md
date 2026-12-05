@@ -1314,3 +1314,69 @@ Post-rc2: golangci-lint. Not installed here and not run anywhere; `.golangci.yml
 ## Post-rc2 idea (do NOT start; user decision 2026-12-05): shared PIV/FIDO2 PIN as an opt-in
 
 User's question, verbatim: "would it make sense to cache the pkcs11 pin and use it for fido aslso if we save that in machineinfo that they match?" then "yes add it as post-rc2". Approved design (PC worker's proposal): (1) store only a preference in the local machine-info.json key_source, never the PIN: `"fido2_pin": "same-as-pkcs11"`, set only after the user confirms once ("Is your FIDO2 PIN the same as the PIV PIN? [y/N]", e.g. during `machine upgrade --sealer fido2`), never on by default; (2) within ONE command, after the PIV PIN verifies, pass that PIN to FIDO2 once; (3) on a wrong FIDO2 PIN clear the flag at once, say so, and prompt for the FIDO2 PIN normally (at most 1 FIDO2 try is spent, so a changed PIN cannot lock FIDO2; 3 in a row means re-plug, 8 total locks FIDO2 and a reset deletes the credential, so the sealed seed needs a re-grant); (4) no caching between commands (no PIN on disk or in the keychain); a session agent with a timeout (gpg-agent-like) is a separate, larger idea. Benefit: one PIN prompt instead of two per YubiKey command (the touch stays). Not for rc2 — cost if wrong: none now.
+
+## rc2 finding 7: shared hardware identity rotation (2026-12-05)
+
+PC report: ~/dev/work/pc-worker/tasks/full-test-pc-rerun.finding-7.txt. One YubiKey shared by two computers (machine m-Gigabyte-d1weyF8, sealer fido2). The Mac ran `machine upgrade --rotate-pq` (new key TQULi9…, sealed seed published, wraps rewritten). The PC's existing home kept the old key OJN08rp…, a deleted pq/<id>.sealed came back with the OLD content, and the unwrap error called the vault's newer key "previous" and blamed a TPM token migration.
+
+Root causes:
+- (a) Only join (adoptVaultIdentity) ever took a pq block over from the vault. An existing home never compared its pq key with the vault's again.
+- (c) Where the old .sealed came from: machine-info.json `pq.sealed_seed`. join's earlier recovery stored the whole vault pq block, sealed seed included, in the home machine-info. `keyprovider.UnsealSeed` source 2 ("the published copy in machine-info.json") unsealed that copy (bound to the old fingerprint) and wrote it back as the local cache. The vault's newer blob was tried too but correctly refused, because it is bound to the new fingerprint. There is no backup or retired-record source.
+- (b) `vault.staleWrapError` assumed one case only: a wrap made for a key this machine no longer has, meaning this machine rotated.
+- Also: a missing local sealed seed surfaced as "access denied to '<env>' environment". The fs.ErrNotExist of the seed file matched the "no wrap" check in UnwrapMasterKey. That check now only fires when the wrap file itself is missing.
+
+Design:
+- Trigger: an unwrap fails, and all of these hold:
+  - the v2 wrap's pq fingerprint differs from the local one;
+  - the local key does not list the wrap's key in `pq.replaces`;
+  - the vault's machines/<id>.json (the vault holding that wrap) lists exactly the wrap's key.
+  Then `vault.AdoptPublishedPQ` (set by the CLI, internal/cli/pq_adopt.go) runs and the unwrap is retried with the adopted key. All callers get this: pull, run, push, sync, rotate, grant, vault verify. Nothing is adopted proactively: no prompt, PIN or touch unless a wrap actually needs the vault's key.
+- Checks, all before anything is written:
+  - same machine ID and the same classical public key (SPKI);
+  - a published sealed_seed exists;
+  - the vault key is not one the local key replaced (`pq.replaces`). This blocks rollback to a key this computer already rotated away from;
+  - no unfinished local rotation (`<id>.sealed.prev`);
+  - `keyprovider.VerifyPublishedPQKey`: the fingerprint is that of the published public key, the blob names the sealer the record names, and the blob unseals with this machine's own sealer (fido2: this security key, PIN and touch; tpm: this token; software: this machine's private key), bound to this machine ID and the vault's fingerprint. The unsealed seed must derive exactly the published ML-KEM public key.
+  Any failure means "not adopting it (nothing changed)".
+- Sealers: the same as join (the sealer the record names, any of them, as long as it verifies here). A software seed opens only with this machine's private key and a keychain seed only in this Mac's keychain, so a seed from another computer just fails verification.
+- Adoption writes, in order:
+  1. `<id>.sealed.prev` (only when kept, see below);
+  2. pq/<id>.sealed = the vault blob (atomic rename);
+  3. machine-info.json, whose pq block and key_source.pq_sealer become the vault's (atomic).
+  A failure undoes the earlier steps. A crash between 2 and 3 heals itself: the next unwrap finds the same mismatch and verifies and adopts again.
+- Old seed (my choice, following the rotation machinery): the previous sealed seed is kept in `<id>.sealed.prev` only while some vault this computer sees still lists the previous key, for example a vault the other computer never saw. That is the state a partial `--rotate-pq` leaves, and a plain `pqvolt machine upgrade` finishes it: it rewraps own wraps under the previous key, publishes the new key there and deletes .prev (tested). Otherwise the old seed is dropped, as a completed rotation drops it. Old wraps in vault git history are not a reason to keep it, the same as for rotation.
+- In-process: `keyprovider.SetAdoptedPQKey` bumps a generation. Lazy pq keys already handed out (e.g. pull's one key for all projects) switch to the adopted key without unsealing again.
+- (c) fix: `UnsealSeed` no longer restores a published copy (machine-info or vault) when the vault has moved on. That is the case when a visible vault lists another key for this machine that the local key did not replace, and no visible vault lists the local key (`supersededLocally`, using the new `keyprovider.VaultPQKeys` hook). It returns an error instead, and the unwrap path adopts. When the vault is behind (local newer) or some vault still lists the local key, restoring works as before.
+- (b) The error now names the newer side:
+  - Local key newer (the wrap's key is in local `pq.replaces`): "its wrap was made for this machine's older post-quantum key X, which this computer replaced with Y (rotated on this computer with `pqvolt machine upgrade --rotate-pq`; this vault was not updated). Run `pqvolt machine upgrade --republish-pq` …, then ask … grant". The TPM token migration is mentioned only when the local sealer is tpm. If the vault already lists the new key, only the grant advice is given.
+  - Vault key newer or different but not adopted: "the vault has a newer (or a different) post-quantum key X for this machine, published from another computer with the same machine key, and this computer still has Y; the vault's key could not be taken over: <reason>. With the same security key/token plugged in (sealer S), run the command again (it verifies and takes over the vault's key); or run `pqvolt machine upgrade --force` here …".
+  - Neither: names all three keys and gives the grant advice.
+- (d) FIDO2 PIN once per process, libfido2 path (macOS/Linux): `processFIDO2PIN` in seal_fido2_ctap.go, used only by the real device. After the key accepts a PIN it is kept in memory for the rest of the command. It is wiped on a wrong or blocked PIN (then asked again, at most 3 tries as before) and by `keyprovider.ForgetFIDO2PIN()`, which `cli.Execute` defers, so it is never kept across commands and never written anywhere. Touches stay. Windows is unchanged: webauthn.dll's Security dialog asks for the PIN itself and pqvolt never sees it. This is not the post-rc2 shared PIV/FIDO2 PIN idea.
+- (e) `historyLimit(sealer)`:
+  - tpm keeps "an old copy of the token store and the old PIN";
+  - fido2: "a copy of the old sealed seed (an old ~/.nvolt/pq file, or machines/<id>.json in vault history) together with this security key and its FIDO2 PIN (the old FIDO2 credential still opens it)";
+  - keychain and software have their own wording.
+  The rotation warning says "start the rotation (or the token migration)" instead of "run the migration".
+
+Tests:
+- internal/cli/pq_adopt_test.go: two homes share one identity through an org vault cloned from a local bare repo, with the fake fido2 authenticator. B runs `rotatePQKey`.
+  - The reported repro: A deletes its .sealed. `UnsealSeed` refuses to restore the old copy and the file stays absent. `pull -p app -e prod` adopts ("a newer post-quantum key", "took it over") and prints FOO. A's machine-info and .sealed equal the vault's, with no .prev. A second pull is plain.
+  - Same with the old .sealed present.
+  - Not adopted, with A's machine-info and .sealed byte-identical afterwards and no .prev, for: another authenticator; a blob bound to the vault fingerprint that unseals but holds another seed ("unsealed seed does not match"); no published sealed seed. The error says "the vault has a newer post-quantum key", "this computer still has" and "not adopting", and does not say "TPM" or "previous post-quantum key".
+  - Local newer: the advice says --republish-pq and does not mention TPM for fido2.
+  - A third vault that only A sees keeps .prev; `machine upgrade` moves it over and deletes .prev.
+  - historyLimit wording by sealer.
+- internal/keyprovider/seal_fido2_pincache_test.go: seal, unseal with a second sealer and unseal again ask for the PIN once; after forget it is asked again; a changed PIN drops the cached one and asks again; ForgetFIDO2PIN wipes the process cache.
+- Unchanged: `TestLibfido2PINWipedAfterUse`. Devices without the process cache still wipe the PIN per operation.
+
+PC must re-verify (dev build with this change; Mac and PC share the YubiKey; vault pctest):
+1. Existing PC home (.pqr-yk2, still on OJN08rp…): `del %USERPROFILE%\.pqr-yk2\pq\m-Gigabyte-d1weyF8.sealed`, then `pqvolt pull -p pctest -e default`. Expect:
+   - "The vault has a newer post-quantum key for machine m-Gigabyte-d1weyF8 (…TQULi9…)", then "Verified it with this machine's fido2 sealer and took it over", then GREETING=hello-from-tpm;
+   - `certutil -hashfile …\pq\m-Gigabyte-d1weyF8.sealed SHA256` equals the vault blob (2d8ccc56…, not 9e967f16…);
+   - machine-info.json pq.fingerprint = TQULi9…;
+   - no .sealed.prev.
+   Run pull again: no adoption line.
+2. Without deleting .sealed (re-create the state by restoring the old home copy): same result.
+3. Negative: with another FIDO2 key inserted (or the YubiKey removed), pull fails with "the vault has a newer post-quantum key … this computer still has … not adopting it (nothing changed)", and the .sealed hash and machine-info.json are unchanged.
+4. On the Mac: `pqvolt machine upgrade --rotate-pq` asks for the FIDO2 PIN once (touches may still be several), and the closing note talks about the old sealed seed / FIDO2 credential, not the token store. Then step 1 on the PC again (rotation number two) adopts again.
+5. Unchanged: `ykman piv info` equals the snapshot.
