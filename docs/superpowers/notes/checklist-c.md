@@ -2,6 +2,10 @@
 
 PC is Windows 11; YubiKey PIV slot 9D is never touched.
 
+Since rc2 item 27, CI starts both Windows binaries (amd64 and arm64) and their TPM DLLs on hosted Windows
+runners before a release (version, DLL load, software + hybrid round trip) and probes those runners for a TPM.
+Everything below that needs the TPM, the YubiKey or Windows Hello stays a step only you can do.
+
 ## Setup (once, PowerShell)
 
 **Binary:** take `pqvolt-windows-amd64.exe` (since rc2; the release also carries the same

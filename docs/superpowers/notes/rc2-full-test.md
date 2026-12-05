@@ -13,7 +13,7 @@ the published assets).
 
 Contents: 0 Prerequisites and safety · 1 Mac · 2 PC (TPM, YubiKey) · 3 WSL · 4 Hyper-V Linux VM ·
 5 Pixel · 6 iPad/iPhone · 7 Grants across all schemes · 8 Policy refusals and old builds ·
-9 Signer service (optional) · 10 Results
+9 Signer service (optional) · Items 25/24/27 · 10 Results
 
 ---
 
@@ -528,7 +528,8 @@ Home .pq-yk9d $PIVPIN; & $exe pull -p wintest -e default
   has no PQ key loaded").
 - Lost cache: Y5b and T5b (delete `pq\<id>.sealed`, `pull` works from the vault copy, the file is back).
 - TPM machine (opt-in `--publish-sealed`): T4b, T5 (fresh home on the same PC), T6.
-- Software sealer (opt-in): WSL 3c/3d (fresh home, `--adopt-identity` for the cwd-local vault).
+- Software sealer (opt-in): CI (item 27 smoke test on every shipped binary; CLI e2e tests for the published
+  seed and `--adopt-identity`); WSL 3c/3d by hand only if you run the optional section 3.
 - Refusals: `--publish-sealed` on a Secure Enclave / keychain machine (1.6c, 1.7); a sealed seed copied into
   another machine's file does not unseal (1.9).
 
@@ -539,7 +540,14 @@ Home .pq-yk9d $PIVPIN; & $exe pull -p wintest -e default
 
 ---
 
-## 3. WSL (file keys incl. SSH import; no TPM in WSL)
+## 3. WSL (file keys incl. SSH import; no TPM in WSL) — optional since item 27
+
+CI now runs the shipped `pqvolt-linux-amd64` (and every other Linux/Windows/macOS binary) on its own runner
+before a release can publish (item 27 B): version, the module-load error path without a TPM, a software round
+trip and the hybrid round trip with `machine upgrade --sealer software` in a local vault; SSH-key identities,
+the software sealer's published seed and `join --adopt-identity` are covered by the CLI end-to-end tests in the
+`test` job. Run this section only if you want to see it by hand (e.g. the hidden passphrase prompt at a real
+terminal, 3a). Its row in 7.3 is optional too.
 
 ```sh
 cd /mnt/c/<folder with tpm2>; sha256sum pqvolt-linux-amd64       # e808c9d6…031e
@@ -831,7 +839,7 @@ for e in $C/*; do for f in $e/*.json; do echo "$(basename $e) $(basename $f .jso
 | VM vTPM P-256 (`by-vm`, 4d) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
 | Pixel StrongBox P-256 (`by-pixel`, 5.5) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
 | iPad SE P-256 (`by-ipad`, 6.4) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
-| WSL file keys (local vault, section 3) | - | [ ] v1 | - | - | [ ] cl | - | [ ] cl |
+| WSL file keys (local vault, section 3, optional) | - | [ ] v1 | - | - | [ ] cl | - | [ ] cl |
 
 Expected in every cell: the pull prints `WHO=<env>`; the wrap is `1 v1 -` for RSA and `2 classical-v1 <alg>`
 ("cl") for the others, whoever the granter is. Granter hardware holders themselves (TPM P-384 from T7, the YubiKey,
@@ -1014,7 +1022,8 @@ q a vault verify | tail -3
 - [ ] I25.A1 The dev release lists all 6 `pqvolt-{linux,windows,darwin}-{amd64,arm64}[.exe]`, the 4
   `wolfpkcs11-tpm-{linux-amd64,linux-arm64}.so` / `-{windows-amd64,windows-arm64}.dll` and the 4 `-debug` modules.
   The github-release job log shows "check-release-assets: all 14 required dev-channel assets present". (A missing
-  one now fails the job and publishes nothing.)
+  one now fails the job and publishes nothing.) Since item 27 the same job also shows "check-smoke-results: all
+  <N> runnable assets passed their smoke tests" (I27.1).
 
 Cleanup: `rm -rf ~/pqtest/i25 ~/.pq/i25-*`.
 ## Item 24 (PIN and protection levels)
@@ -1169,6 +1178,28 @@ Covered by CI (job tpm2-pkcs11: swtpm + tpm2-abrmd; local `scripts/tpm2pkcs11-te
 
 ---
 
+## Item 27 (CI runs what we ship)
+
+What CI now covers, so it is not repeated here: every release binary and TPM module is started on its own
+runner before github-release may publish (linux amd64/arm64 incl. tpm-static and no-pkcs11-static, windows
+amd64/arm64 exe + DLL, darwin arm64 and darwin amd64 on an Intel runner): version, loading the built-in TPM
+module (no TPM on the runner: a clean `C_Initialize: CKR_…` error, never a crash), a software round trip and
+the hybrid round trip with the software sealer in a throwaway local vault. Native `go test` on Windows
+amd64/arm64, Linux arm64 and macOS; the swtpm TPM suite on Linux amd64 and arm64 with the module built by the
+release recipe. Still only here: every real TPM (PC 2.T, VM 4), YubiKey (2.Y), Secure Enclave / keychain
+(1.6-1.7), StrongBox and the phones (5, 6), org-vault git pushes and grants across machines (7, 8). Ledger
+table: `2026-12-rulings-and-ledger.md`, "rc2 item 27".
+
+- [ ] I27.1 After the dev-channel run (Actions -> "Build and Release Binaries" -> the run): the six
+  "Smoke <target>" jobs are green; each job summary has a table with `pass` for every artifact of that target
+  (pqvolt binary, variants, wolfpkcs11 module and its -debug module) and a "Module load" column `no-TPM
+  (C_Initialize: CKR_…)` (darwin: `no-embedded-module`, no-pkcs11-static: `stub`). The github-release log shows
+  "check-smoke-results: all <N> runnable assets passed their smoke tests".
+- [ ] I27.2 Windows TPM probe: a CI run with the heavy jobs (non-draft PR, tag, or "Run workflow" on CI) has two
+  "Windows TPM probe" jobs; their summaries say whether `Get-Tpm` saw a TPM and what our module did. If both say
+  "TPM suite: skipped", hosted Windows runners have no TPM and section 2.T stays the only Windows TPM test
+  (expected). If one says "runs", its "TPM round trip" step must be green; note it in section 10.
+
 ## 10. Results
 
 | # | Area | Result (pass / fail / skipped) | Notes (error text, counts, TPM AES-256 or -128, prompt counts) |
@@ -1188,7 +1219,7 @@ Covered by CI (job tpm2-pkcs11: swtpm + tpm2-abrmd; local `scripts/tpm2pkcs11-te
 | Y4-Y5 | fido2 upgrade, fresh home recovery | | prompts: |
 | Y6 | 9D read-only (optional) | | |
 | Y9 | YubiKey unchanged | | |
-| 3 | WSL file keys, adoption | | |
+| 3 | WSL file keys, adoption (optional, CI covers) | | |
 | 4 | VM vTPM P-256 / RSA / embedded, 3x20 | | failures: /60 /60 /60 |
 | 5 | Pixel | | |
 | 6 | iPad (iPhone optional), Mac no-biometry refusal | | |
@@ -1198,6 +1229,7 @@ Covered by CI (job tpm2-pkcs11: swtpm + tpm2-abrmd; local `scripts/tpm2pkcs11-te
 | 8.2 | hybrid policy refusals | | final policy: |
 | 9 | signer (optional) | | |
 | I25 | item 25: B1-B3, D1-D2, F1-F4, A1 | | |
+| I27 | item 27: smoke summaries, Windows TPM probe | | TPM on hosted Windows: yes / no |
 
 ### 10.C Cleanup
 
