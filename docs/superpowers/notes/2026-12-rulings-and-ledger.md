@@ -979,11 +979,11 @@ KEEP (never renamed):
 
 Rulings (PC worker task item28b-strings):
 - Ruling (scope of the check): scanned = non-test Go/Swift under cmd/, internal/, pkg/, tools/ (minus
-  internal/hsmtest, internal/tools, internal/compat, testdata), install.sh, Makefile, SECURITY.md, docs/*.md (not
-  docs/README.md), build/pkcs11/README.md, deploy/signer (not its tests), .github/workflows. Comment-only lines and
-  trailing comments are skipped (not user-facing); Markdown is checked in full. Not scanned: scripts/ (developer
-  and CI tooling), tests/testdata, docs/superpowers (notes), go.mod, LICENSE. TODO: add README.md, docs/*.html,
-  docs/README.md once item 28a is merged, and mobile/ once the app rename is merged. — cost if wrong: an nvolt
+  internal/hsmtest, internal/tools, internal/compat, testdata), README.md, install.sh, Makefile, SECURITY.md,
+  docs/*.md, docs/*.html, build/pkcs11/README.md, deploy/signer (not its tests), .github/workflows. Comment-only
+  lines and trailing comments are skipped (not user-facing); Markdown and HTML are checked in full. Not scanned:
+  scripts/ (developer and CI tooling), tests/testdata, docs/superpowers (notes), go.mod, LICENSE, and mobile/ (TODO:
+  the app UI strings, after item 28 apps; app sources hold many key-store KEEP names). — cost if wrong: an nvolt
   mention in a skipped file (or a comment that is shown to users) is not caught.
 - Ruling (shared-core hints): `pkg/` messages shown by the apps now say `pqvolt machine upgrade` (supersedes the
   item 14 "left for a follow-up"); the apps' fakes already use the same text (item 28 apps), so fake and real core now agree.
