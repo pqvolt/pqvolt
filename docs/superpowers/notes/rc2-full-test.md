@@ -1568,3 +1568,21 @@ Granter rows rebuilt after the reset: by-tpm256 (m-Gigabyte-Ir8cY11), by-tpmrsa 
 - [ ] Delete scratch homes: Mac `~/.pq`, `~/pqtest`; PC `.pq-*` (keep `.nvolt-c-test` and the manual token copy
   until you are done with rc1 comparisons); WSL `~/pqtest`; VM `~/.pq-vm*`.
 - [ ] Phones: keep pqvolt installed (it is the rc2 app); delete it only if you want to start over.
+
+#### 10.P.4 Combined round, PC part (dev.393 v1.0.25.2-dev.393.g7d85b8a, attested; Windows 10.0.26300, webauthn.dll API 9)
+
+| Check | Result |
+|---|---|
+| WebAuthn API version | 9 (v8 options + security-key hint path) |
+| Finding 7: existing home .pqr-yk2 (old .sealed present) adopts the Mac rotation | PASS: "The vault has a newer post-quantum key … Verified it with this machine's fido2 sealer and took it over (it replaces OJN08…)"; local pq = vault pq TQULi9…; .sealed == vault blob; no .prev; secret decrypted |
+| Dialogs, adoption pull | 2 (verify unseal + the unwrap), security key only, no phone/Hello |
+| Dialogs, run | 1, security key only (before and after rotation) |
+| Dialogs, `machine upgrade --rotate-pq` | 3 (was 4), security key only; no "different outputs", no NTE_INVALID_PARAMETER; new pq eJzRC5…, 2 wraps rewritten |
+| Phone at MakeCredential | never offered, so the refusal path could not be triggered (not needed) |
+| UX3-a on Windows | `set-fido2-pin same` refused ("not available on Windows: the Windows Security dialog asks for the FIDO2 PIN…"); status "FIDO2 PIN: asked by Windows (Windows Security dialog)" |
+| Join naming / home .nvolt (WSL, fresh software machine m-Gigabyte-GTGOzHu, `cd ~ && pull -p pctest -e default`) | PASS: no "(local)" vault, secrets decrypted, no ~/.nvolt/.nvolt |
+| Failed adoption leaves nothing | not run on the PC (no easy way to force it here; covered by the Mac part) |
+| Granter rows | by-tpm256, by-tpmrsa, by-yk (owner pq rotated in this round), by-vm (new: VM m-tpm-linux-ujnCoYh, dev.393, 7/7) |
+| PIV | unchanged against the snapshot |
+
+Note: by-yk's owner rotated pq in this round, so the Mac's 7.x/8.x reads of by-yk see the rotated key (eJzRC5…).
