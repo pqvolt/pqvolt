@@ -1501,6 +1501,29 @@ Not run on the PC:
 - section 7 reads (the granter rows by-tpm256/by-tpmrsa exist; by-yk was made by a software machine, now removed).
 Test vault: the VM deploy key "rc2 full test VM (delete after test)" id 172215428 is to be deleted at cleanup.
 
+#### 10.P.2 PC rerun on dev.368 (4003d05), test vault reset (2026-12-05 evening)
+
+Blockers 1-3 are fixed:
+- **1 (Linux TPM sealer):** the VM's Hyper-V vTPM is MSFT rev 1.16. tpm2-tools controls: response encryption on the policy session gives MISMATCH; a separate encrypt session gives MATCH. With the fix, the VM gives 0/20 on both Linux builds. On Windows: homes sealed by dev.352 give 0/60 (still readable), and a fresh home gives 0/60 plus lost-cache recovery.
+- **2 (YubiKey P-256):** Y1 lists "EC P-256 id 24 (PIV slot 95)". Y2 is a classical join with no private_key.pem, with `classical-v1`/`p256-ecdh`. **24.E.1/Y4:** `machine upgrade` with no `--sealer` picks fido2, published, NVPQ2, hybrid-v1, 2 runs OK. **Y5:** "already registered … using that identity", "Recovered the pq seed … (sealer fido2)", no second machine, lost cache OK. **Y9:** PIV unchanged before and after.
+- **3 (fail-open):** `id=%18` with `machine init` or `join --pkcs11` gives "no key with id 18 … its keys: id 03 (…9d) id 24 (…95)", exit 1, and no home is created.
+
+Small findings, rechecked:
+- T2c `list -v` shows "EC P-256".
+- The "Running:" line is intact.
+- T7b: P-521 refused, no home folder left.
+- No-console prompt mode gives "stdin is not a terminal (set NVOLT_PKCS11_PIN …)".
+- 24.C with `cmd /c`: 0/60.
+
+Granter rows rebuilt after the reset: by-tpm256 (m-Gigabyte-Ir8cY11), by-tpmrsa (new RSA TPM m-Gigabyte-WZh43Fc, sealer tpm, 0/60) and by-yk (m-Gigabyte-d1weyF8, fido2: one touch per grant) are each 7/7.
+
+**New finding 5 (Windows):**
+- **Trigger:** a push rejected by a concurrent push. `machine upgrade` says "no vault was changed", but it wrote `machines/<id>.json` back with LF while Git for Windows checks out CRLF (`core.autocrlf=true`).
+- **Effect:** every later command fails with "cannot pull: you have uncommitted changes".
+- **Push retry:** pqvolt does not retry a non-fast-forward push.
+
+**Finding 4 detail:** the WebAuthn options use only CROSS_PLATFORM attachment, which includes hybrid (phones). Suggested fix: per-credential transports USB|NFC on GetAssertion, the security-key hint on MakeCredential, and refusal of hybrid credentials.
+
 ### 10.C Cleanup
 
 - [ ] Test vault: remove the test machines you no longer need (`pqvolt machine rm …` from a machine with access),
