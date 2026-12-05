@@ -1012,3 +1012,31 @@ PC worker task docs-assets (branch feat/hybrid-mobile-pc-docs-assets), follow-up
 - Pages: the logo is `<picture>` with the SVG as source and `logo.png` as fallback; alt "pqvolt logo"; SVG favicon first, then PNG/ICO; `og:image` added to index.html as a relative path `assets/og-image.png` (needs an absolute URL once the docs are hosted somewhere; hosting is still open).
 - Lucide vendored: lucide **1.77.0** (published 2026-11-20, the newest release at least two weeks old on 2026-12-05), file `dist/umd/lucide.min.js` from https://registry.npmjs.org/lucide/-/lucide-1.77.0.tgz (tarball sha512 matched the registry's dist.integrity `sha512-DqoScWUEDcTC0KXPKKlZIIdOE++crPcGAQ60KfBNiT+Aq0sgQtxY/1sBCKBzLLo2yLLhYUperyUGHV5PwlBaIQ==`). Vendored as `docs/assets/lucide-1.77.0.min.js`, sha256 `ba7d3dceda7534309da9eb5e48ec0b2434b4374431bca9772873e76184f8bf7f`, 499046 bytes; license `docs/assets/lucide.LICENSE` (package LICENSE: ISC, plus MIT for the Feather-derived icons). index.html loads it instead of `https://unpkg.com/lucide@latest`. All 20 `data-lucide` names used by index.html (check, cpu, file-lock, git-branch, hard-drive, hourglass, key, layers, lock, refresh-cw, rocket, server-off, settings, shield, shield-check, smartphone, trash-2, user-x, users, x) are present in the bundle (checked by name, not run in a browser). docs.html uses no Lucide icons.
 - Other external loads (unchanged): Google Fonts stylesheet `fonts.googleapis.com/css2?family=Inter…` (+ preconnects) in index.html and docs.html (a CSS API, not versionable/SRI-able); README shields.io badge images. No other external scripts.
+
+## rc2 item 27 dev run 2
+
+Run 47522205874 (CI, workflow_dispatch, feat/hybrid-mobile 5dbdc2c): failure.
+
+| Job | Result |
+| --- | --- |
+| Build, vet, and test (incl. SoftHSM2 PKCS#11 integration) | passed |
+| Go tests (ubuntu-24.04-arm) | passed |
+| Go tests (macos-latest) | FAILED (fixed below) |
+| Go tests (windows-latest) | FAILED (Windows test home, PC worker task windows-tests) |
+| Go tests (windows-11-arm) | FAILED (same, PC worker task windows-tests) |
+| TPM tests on swtpm (ubuntu-latest) | passed |
+| TPM tests on swtpm (ubuntu-24.04-arm) | passed |
+| tpm2-pkcs11 module on swtpm | FAILED (fixed below) |
+| Windows TPM probe (windows-latest) | passed (probe ran; see below) |
+| Windows TPM probe (windows-11-arm) | passed (probe ran; see below) |
+| Android app (gomobile bind, assembleDebug, unit tests) | passed |
+| Android emulator tests (connectedAndroidTest) | passed |
+| iOS app (gomobile bind, simulator unit tests) | passed |
+| iOS UI tests (iPhone 17) | passed |
+| iOS UI tests (iPad Air 11-inch (M3)) | passed |
+| Heavy jobs gate | passed |
+
+- Go tests (macos-latest), step "PKCS#11 build tests": TestForgetSoftHSMRetiredAfterRebind, TestForgetSoftHSMMachine (internal/cli) and TestForgetTokenObjectsSoftHSM (internal/keyprovider) failed. Cause: test-side parsing, not the product. Homebrew installed OpenSC 0.27.1 (softhsm 2.7.0), whose `pkcs11-tool --list-objects` prints the object ID as `ID: 1 (0x01)` instead of `ID: 01` (OpenSC <= 0.26, Debian/Ubuntu). The tests counted objects by `ID:` lines with exactly two fields, so they saw 0 objects and reported "rebind touched the token key" / "refusal destroyed something" while the listing showed the keys intact (destroy and search were correct). The `-q, --quiet` usage text in the log is pqvolt's own `--help` output from another test in the package, unrelated. Fix: `hsmtest.CountObjectsWithID` accepts both formats (unit test with both listings); both test files use it. Reproduced on the Mac with Homebrew softhsm 2.7.0 + opensc 0.27.1 (all three failed before, pass after). Note: earlier "passed locally on the Mac" runs had no pkcs11-tool installed, so these tests skipped there.
+- tpm2-pkcs11 module on swtpm: `ubuntu-latest` is now Ubuntu 26.04 (image ubuntu26 20261129.15); its libtpm2-pkcs11-1 1.9.1-0.1ubuntu1 installs the module only as `/usr/lib/<triplet>/pkcs11/libtpm2_pkcs11.so*` (bookworm and Ubuntu 24.04: `/usr/lib/<triplet>/libtpm2_pkcs11.so*`), so `scripts/tpm2pkcs11-ci-tests.sh` printed "tpm2-pkcs11 module not found" after swtpm, abrmd and tpm2_ptool had worked. Fix: the module search also looks in `/usr/lib/*/pkcs11/`. `scripts/tpm2pkcs11-test.sh` gained `NVOLT_TPM2_UBUNTU=26.04` (ubuntu image + Go copied from the golang image, t64 package names) to mirror the hosted runner's packages; checked locally (arm64 container) with both bases.
+- Windows TPM probe (artifacts tpm-probe-X64, tpm-probe-ARM64): neither hosted Windows runner exposes a TPM. windows-latest (Windows Server 2025 Datacenter 10.0.26100, image win25-vs2026 20261129.326.1) and windows-11-arm (Windows 11 Enterprise 10.0.26200, win11-vs2026-arm64 20261127.230.1) both report Get-Tpm TpmPresent=False, no Win32_Tpm instance, no `tbs` service (tbs.dll exists), `tpmtool getdeviceinformation` 0x800710df (device not ready), and the wolfPKCS11 TPM module fails `C_Initialize` with CKR_FUNCTION_FAILED ("TPM Init failed! -2144845809" = 0x8028400F TBS_E_TPM_NOT_FOUND). So TBS has no TPM on hosted Windows runners (amd64 and arm64); a Windows TPM test needs a self-hosted runner or the PC.
+- Open until the next CI run: the macOS job with the parser fix on the runner, and the tpm2-pkcs11 job on the real ubuntu-latest (26.04 amd64) runner.
