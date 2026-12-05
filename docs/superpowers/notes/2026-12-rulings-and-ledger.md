@@ -950,3 +950,7 @@ Item 28 A/B (PC worker task item28a-docs, branch feat/hybrid-mobile-pc-item28a-d
 ## User ruling: local vault layout (2026-12-05)
 
 - Ruling: the local-mode vault layout `./.nvolt/.nvolt/{machines,secrets,wrapped_keys}` (as created by `pqvolt init` today, same as upstream nvolt) is normal and intended; the docs keep describing it as is, no change to the code or docs — user ruling (item28a-docs open point 5) — cost if wrong: none (documentation only). Not to be raised again.
+
+## User ruling: repository name (2026-12-05)
+
+- Ruling: the repository is NOT moved or renamed in this release. It stays `vanlid/nvolt-pkcs11` for rc2 and the final release; the pqvolt org stays unused for now and a move is a later, separate decision — user ruling — cost if wrong: none now (a later move relies on GitHub redirects, and the signer's attestation `--repo`/owner check, install.sh URLs, docs links and workflow references would need one coordinated update then). Docs, `install.sh`, the signer attestation check (`deploy/signer`) and the workflows keep `vanlid/nvolt-pkcs11`. Supersedes the item 28A note about URLs relying on a rename redirect and any "rename/transfer the repo to the pqvolt org" step in earlier notes (user-gated list).
