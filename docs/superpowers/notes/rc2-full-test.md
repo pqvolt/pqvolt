@@ -950,7 +950,7 @@ Nothing here touches a vault. The signer is ntfy-triggered (no polling): `releas
 
 Needs a build that contains item 25 (feat/hybrid-mobile after the item 25 merge: the dev release from the
 dev-channel run, or `go build -o ~/pqtest/i25/pqvolt ./cmd/pqvolt` from the merged checkout). The
-dev.205 test builds above do NOT have it. Mac, local vaults only (no GitHub, no real `~/.nvolt`):
+rebuilt dev.336 test builds (4c1f01e) have it. Mac, local vaults only (no GitHub, no real `~/.nvolt`):
 
 ```sh
 P25=~/pqtest/i25/pqvolt            # the item-25 build
@@ -1179,8 +1179,7 @@ Covered by CI (job tpm2-pkcs11: swtpm + tpm2-abrmd; local `scripts/tpm2pkcs11-te
 
 ## Item 26 (machine forget)
 
-Needs a build that contains item 26 (feat/hybrid-mobile-y from 7bc0ed5 or later; the dev.205 test builds above do
-NOT have it): Mac `go build -o ~/pqtest/i26/pqvolt ./cmd/pqvolt`; PC/VM a TPM build of the same commit
+Needs a build that contains item 26 (feat/hybrid-mobile 4c1f01e or later: the rebuilt dev.336 test builds above have it): Mac `go build -o ~/pqtest/i26/pqvolt ./cmd/pqvolt`; PC/VM a TPM build of the same commit
 (`$exe` below). `pqvolt machine forget <id>` deletes this computer's copy of a machine's keys; `--retired` only
 what the current identity no longer uses. Vaults are never changed by it. Scratch homes only.
 
