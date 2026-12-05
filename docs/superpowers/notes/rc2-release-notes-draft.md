@@ -1,8 +1,141 @@
-# pqvolt rc2 release notes (draft)
+# pqvolt v1.0.25.2-rc2 release notes (draft)
 
-Draft; other items add their own sections. Not released.
+Draft for the GitHub release text of `v1.0.25.2-rc2` (pre-release). Not released. Items marked
+**(verified only by the rc2 full test)** have passed the unit, SoftHSM and swtpm suites but not yet run on the
+real hardware named; `docs/superpowers/notes/rc2-full-test.md` is that test. Update the marks once it has run.
 
-## wolfPKCS11 2.2 token format
+## Summary
+
+rc2 is the second release candidate of fork build 2 on upstream nvolt 1.0.25. It renames the fork's product to
+**pqvolt** (the `nvolt` command keeps working), adds every key type the hardware allows (RSA 2048-4096, P-256,
+P-384, P-521, X25519), lets SSH keys serve as the machine identity, can keep the sealed ML-KEM seed in the vault,
+adds revocation with a single key rotation, fixes the intermittent TPM failures, moves the TPM module to
+wolfPKCS11 2.2, and ships new pqvolt Android and iOS apps (QR onboarding, access-aware grant screen, revoke,
+native iPad).
+
+Vault format: unchanged for existing machines. New key types and the classical-only wrap are additive and fail
+closed in older builds (see "Upgrade notes").
+
+## The pqvolt name
+
+- The CLI is now `pqvolt` ("pqvolt, based on nvolt by iluxav"). `nvolt` stays as an alias: `install.sh` installs
+  `pqvolt` plus an `nvolt` symlink (replacing an older `nvolt` binary in the same directory); on Windows the
+  release carries identical copies `nvolt-windows-amd64.exe` / `nvolt-windows-arm64.exe`, and install.sh under
+  Git Bash installs `pqvolt.exe` plus a copied `nvolt.exe`. Help text always says pqvolt.
+- Unchanged, so existing vaults, homes, sealed seeds and colleagues on upstream nvolt keep working: `.nvolt/`,
+  `~/.nvolt`, `NVOLT_*` variables (`PQVOLT_*` is accepted too and wins when both are set), `policy.json`,
+  `machines/!requires-nvolt-hybrid.json`, all crypto labels (`nvolt/wrap/v2` …), keychain/Keystore/PKCS#11 names
+  (`nvolt-pq-<id>`, `nvolt-se-<id>`, `nvolt-seal-<id>`, `nvolt-pq-seal-<id>`), FIDO2 RP ID `nvolt.local`, the
+  `nvolt://add?` QR link scheme, the Go module path.
+- Release tag scheme unchanged (`v1.0.25.2-rc2`; finals keep `-p11`).
+- The Secure Enclave helper is `pqvolt-se` (`make pqvolt-se`); an installed rc1 `nvolt-se` still works.
+
+## Release assets
+
+| Asset | What |
+|---|---|
+| `pqvolt-linux-{amd64,arm64}` | default Linux build: PKCS#11 + built-in TPM module (wolfPKCS11 2.2), cgo-free |
+| `pqvolt-linux-{amd64,arm64}-tpm-static` | fully static, TPM stack linked in (no module file at all) |
+| `pqvolt-linux-{amd64,arm64}-no-pkcs11-static` | static, software keys only |
+| `pqvolt-darwin-{amd64,arm64}` | macOS, PKCS#11 (OpenSC/YubiKey); Secure Enclave needs `pqvolt-se` built from source |
+| `pqvolt-windows-{amd64,arm64}.exe` | Windows: PKCS#11 + built-in TPM module, TPM and FIDO2 sealers |
+| `nvolt-windows-{amd64,arm64}.exe` | byte-identical copies of the two above, for scripts that call `nvolt` |
+| `wolfpkcs11-tpm-*.dll/.so`, `wolfpkcs11-NOTICE.txt` | the TPM modules (also embedded in the binaries) and their notice |
+| `pqvolt-android-unsigned.apk` | Android app as built by CI, **unsigned** (attested) |
+| `pqvolt-android.apk` | the same APK **signed** with the release key (cert SHA-256 `c5b2c963…9ff65a`); added to the release by the pqvolt-signer service a few minutes after publishing, together with its `SHA256SUMS` line |
+| `pqvolt-ios.ipa` | iOS/iPadOS app, **unsigned**: install with Sideloadly (it signs with your Apple ID) |
+| `install.sh`, `SHA256SUMS` | installer (installs `pqvolt` + the `nvolt` alias) and checksums |
+
+The asset names changed from `nvolt-*` to `pqvolt-*`. Install the signed APK, not the unsigned one (Android
+refuses unsigned APKs). Build provenance: every `pqvolt-*` CLI binary and both app files carry a GitHub artifact
+attestation, e.g. `gh attestation verify pqvolt-linux-amd64 -R vanlid/nvolt-pkcs11`.
+
+## What's new
+
+### Key types and schemes
+
+pqvolt uses the key that is already there and picks the scheme from its type; it never regenerates or replaces a
+key and never asks you to change formats. Anything the hardware cannot do is refused with the reason.
+
+| Key | Scheme | File key | TPM (wolfPKCS11 2.2) | YubiKey / OpenSC PIV | Secure Enclave | Android |
+|---|---|---|---|---|---|---|
+| RSA 2048 / 3072 / 4096 | `rsa-oaep-sha256` | yes (up to 8192) | yes (4096 if the TPM supports it) | yes | - | - |
+| EC P-256 | `p256-ecdh` | yes | yes (default for new keys) | yes | yes (only) | yes (StrongBox, only) |
+| EC P-384 | `p384-ecdh` (new) | yes | yes | yes | - | - |
+| EC P-521 | `p521-ecdh` (new) | yes | no (not a TPM PC Client curve) | no (not a PIV curve) | - | - |
+| X25519 (from ssh-ed25519) | `x25519` (new) | yes | no | no | - | - |
+
+- TPM P-256/P-384 and YubiKey P-256/P-384 keys use ECDH on the device (`CKM_ECDH1_DERIVE`); the derived secret is
+  read once and the derived object destroyed on every path. **(TPM P-256/P-384 and YubiKey P-256: verified only by
+  the rc2 full test; swtpm and SoftHSM pass.)**
+- `pqvolt pkcs11 generate --key-type rsa2048|rsa3072|rsa4096|p256|p384|p521` works only on an **empty** token and
+  never on a PIV card (YubiKey keys are made with ykman). Default for new keys: EC P-256 where the token does ECDH
+  (the built-in TPM), RSA-2048 elsewhere. Existing RSA machines are unchanged; nothing is re-keyed.
+- `pqvolt pkcs11 list` is readable now: one heading per module ("Module: built-in TPM (wolfPKCS11)" with TPM
+  manufacturer/firmware, "Module: OpenSC (YubiKey, smart cards)" with the full path), tokens indented below, each
+  key with type/size and "usable by pqvolt: yes (scheme)" or "no (reason)", and a marker on the token/key this
+  machine uses. Hints only for the module they apply to; the ykman hint warns that it replaces the slot and never
+  names 9d when 9d holds a key. For YubiKey retired slots 82-95 it explains the PIV Key History object (OpenSC lists
+  those slots only when it exists) and how to add it; pqvolt never writes it.
+- `machine init --pkcs11` creates an identity from a token key (RSA or EC) without touching a vault.
+
+### ML-KEM is optional per key type: the vault policy decides
+
+- Policy `v1` (default): each machine is wrapped the way it can be. With an ML-KEM key: hybrid (`hybrid-v1`).
+  Without one: RSA keeps the upstream v1 wrap (upstream-compatible); P-256/384/521 and X25519 get a new
+  **classical-only** wrap (`classical-v1`, own HKDF label `nvolt/wrap/classical-v1`). So a YubiKey or TPM machine
+  with only an EC key can join and be granted in a v1 vault with no ML-KEM key and no local file.
+- Policy `hybrid`: every wrap must be hybrid; granting, pushing or syncing for a machine without ML-KEM is refused
+  ("needs `nvolt machine upgrade` (vault policy: hybrid)"), and `vault policy --min-scheme hybrid` is refused
+  while such a machine has access.
+- `pqvolt machine upgrade` now works for RSA, EC token and SSH key-file machines of every key type.
+
+### SSH keys as the machine identity
+
+- `pqvolt machine init --privkey ~/.ssh/id_ed25519` (also `ssh-rsa` 2048-8192, `ecdsa-sha2-nistp256/384/521`): the
+  SSH key becomes the machine key, **referenced by path, never copied, moved or changed**; the same key is then
+  used for SSH and the vault. ssh-ed25519 becomes X25519 (the age-style conversion). `rebind --software --privkey`
+  re-points a moved key file.
+- `pqvolt pkcs11 import --privkey` also takes OpenSSH keys (ssh-rsa, ecdsa P-256/P-384) and puts a copy onto a
+  token; the file stays untouched. ssh-ed25519 cannot go onto a token (use it as a file identity).
+- Passphrase-protected keys ask like ssh (hidden, 3 attempts, once per command). `NVOLT_SSH_KEY_PASSPHRASE` is for
+  CI only: ignored at a terminal, removed once read, and `pqvolt run` never passes it (or `NVOLT_PKCS11_PIN`) to the
+  command it starts. FIDO2 SSH keys (`sk-*`) are refused (sign-only; use `--sealer fido2`).
+- A key-file machine leaves `~/.nvolt/private_key.pem` as a directory with a README so that older nvolt builds
+  stop instead of creating a second identity.
+
+### Sealed ML-KEM seed in the vault
+
+- `pqvolt machine upgrade` can publish the **sealed** seed (never the seed) as `pq.sealed_seed` in
+  `machines/<id>.json`, bound to the machine ID and ML-KEM key fingerprint (a swapped or edited copy fails).
+  Upstream nvolt and older pqvolt ignore the field.
+- Default on for the FIDO2 (YubiKey) sealer; opt-in with `--publish-sealed` for the TPM and software sealers;
+  `--publish-sealed=false` removes it. Not available for the keychain / Secure Enclave (the seed stays in the
+  login keychain) and not used by the Android app (its StrongBox key works only on that phone).
+- `join`/`init` on a fresh home with the same key (a YubiKey on another computer, or a lost `~/.nvolt` while the
+  TPM/key still exists) finds the machine by its public key, checks and unseals the vault copy (FIDO2: PIN +
+  touch), and adds no second machine. Adopting an identity from a cwd-local `./.nvolt` needs `--adopt-identity` or
+  a yes at the prompt. **(FIDO2 and TPM paths: verified only by the rc2 full test; the TPM path passes on swtpm.)**
+
+### Revocation
+
+- `pqvolt machine rm <id> [<id>...]` removes several machines and their wraps in every environment, then rotates
+  each affected environment once (everything computed first; one commit and push; nothing written on failure).
+- `--no-rotate` removes without rotating and records "rotation pending" (`<project>/.rotation-pending.json`, ignored
+  by upstream), shown by `pqvolt status` and the apps until `pqvolt rotate` clears it.
+- The apps can revoke selected machines from an environment, with or without rotation (one biometric prompt).
+
+### TPM
+
+- Fixed the intermittent TPM failures (`CKR_ENCRYPTED_DATA_INVALID`, `CKR_FUNCTION_FAILED`, `CKR_DEVICE_ERROR`):
+  our bug, not the TPM. The module keeps its TPM context per OS thread, and Go moved calls between threads; every
+  PKCS#11 call now runs on one locked thread per module. Measured on the PC's AMD fTPM: 0/60 failures (rc1: 6/60);
+  the Hyper-V vTPM showed the same bug in rc1. **(Hyper-V vTPM with the rc2 build: verified only by the rc2 full
+  test.)**
+- The TPM sealer error for a PKCS#11 machine no longer suggests `--sealer software` (such a machine has no
+  `private_key.pem`); it says the machine stays v1 or to use a YubiKey or another machine.
+
+### wolfPKCS11 2.2 token format
 
 The built-in TPM module (Windows and Linux `pqvolt` builds with the TPM module, and the
 `tpm-static` Linux build) moves from wolfPKCS11 2.1.0 to 2.2.0 (with wolfTPM 4.2.0 and wolfSSL
@@ -26,3 +159,80 @@ YubiKey and other external PKCS#11 modules (OpenSC) are not affected.
 wolfPKCS11 2.2 also limits the token store path: pqvolt refuses to open the built-in TPM module
 when the store path is longer than 64 characters, because 2.2 would silently fail to save key
 changes there. Keep `NVOLT_CONFIG` (or `WOLFPKCS11_TOKEN_PATH`) short.
+
+**(Windows backup and the 2.2 DLL: verified only by the rc2 full test; the one-way rewrite and the backup are
+proven on swtpm with the 2.1 and 2.2 modules.)**
+
+### Apps (Android and iOS)
+
+- New apps **pqvolt** (`dev.vanlid.pqvolt`, own new icon), version 1.0.25.2 (1002503). They are new apps next to
+  the old nvolt ones (see "Upgrade notes").
+- Join screen with an editable **machine name** (prefilled from the repo's common prefix, else `m-<device>`; the
+  ID follows the CLI rule `<name>-<7 chars of the fingerprint>`). iOS uses the device model (`iphone`/`ipad`) as
+  device word and hostname.
+- **QR onboarding:** `pqvolt mobile link --repo <org/repo> [--with-token]` prints a QR code; the apps' **Scan QR**
+  adds the repo (and optionally stores a GitHub token, read from `NVOLT_GITHUB_TOKEN` or a hidden prompt, never
+  from the command line) after a confirmation. No Google Play services / ML Kit on Android.
+- Sync tells what happened: "Updated: N new change(s) (latest: …)", "Already up to date", plus "N local change(s)
+  not pushed".
+- Access-aware grant screen: per machine whether it already has access and with which wrap (v1 / hybrid v2 /
+  classical); machines without access first, refusals with the reason, **Re-wrap as v2** for v1 wraps of machines
+  that have ML-KEM. The apps can grant to every scheme (RSA, P-256/384/521, X25519), even though phones hold P-256.
+- Revoke selected machines (with or without rotation) and a "Rotation pending" banner.
+- Android: lock state + **Lock** button on the keys screen, **Push now** in the "not pushed yet" message.
+  iOS: visible **Add secret** button; Join refuses up front on a device without Face ID/Touch ID (nothing created
+  or pushed); native iPad app (all orientations, readable width, Split View).
+- Settings > About: "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io). Not affiliated
+  with nvolt.io.", the project link and the full license.
+- **(StrongBox, Face ID/Touch ID, camera/QR, iPad layout on a real iPad: verified only by the rc2 full test.)**
+
+### Security automation
+
+- `govulncheck` on every push/PR (stdlib + modules, with and without `-tags pkcs11`, and the gomobile tree) and
+  weekly; a weekly finding opens or updates one GitHub issue labelled `security`.
+- `eol-watch` (weekly): alerts when a build toolchain cycle (Go, Gradle, Kotlin, the CI Ubuntu image) is end of life
+  or within 90 days of it, or misses a patch release; latest-only components (AGP, AndroidX, Go modules) only when
+  far behind. Kotlin moved from the end-of-life 2.2.20 to 2.4.21, Gradle to 8.14.8.
+- Dependabot security alerts and security-fix PRs only (no version-bump PRs). wolfSSL/wolfTPM/wolfPKCS11 bump PRs
+  are marked "Security-relevant" and quote the release's CVE list when it has one.
+- GitHub artifact attestations for the CLI binaries and both app files; all workflow actions pinned to commit SHAs;
+  CI now also builds and unit-tests both apps.
+
+## Upgrade notes
+
+- **Phones: install the new apps and rejoin once.** The app IDs changed (`dev.vanlid.pqvolt`), so the new apps
+  cannot see the old apps' keys. Uninstall the old **nvolt** (Android) / delete the old **Nvolt** (iOS) app, install
+  pqvolt, add the repo and Join again, have a machine with access grant the new ID, and remove the old phone
+  machine from each vault: `pqvolt machine rm <old phone id>` (it rotates the affected environments once).
+- **TPM machines:** the first rc2 command backs up and rewrites the token store (above); rc1 cannot use it
+  afterwards unless you restore the backup.
+- **Every writer of a vault needs a current build before new key types join.** Older builds fail closed: they stop
+  with an error and write nothing when a vault holds a P-384/P-521/X25519 machine, a classical-only wrap or an EC
+  machine without ML-KEM (rc1: "unknown key_type", "unsupported scheme classical-v1", "needs nvolt machine upgrade
+  …"), and pre-hybrid builds stop on `machines/!requires-nvolt-hybrid.json`. **(rc1 against a live vault: verified
+  only by the rc2 full test; checked locally on the Mac.)**
+- Existing RSA machines, wraps and sealed seeds need nothing.
+- Vaults shared with colleagues on upstream nvolt: keep them RSA-only and v1 (no ML-KEM, EC or X25519 machines).
+
+## Known limits
+
+- **Windows TPM PIN hashing:** the Windows wolfPKCS11 module hashes the token PIN with unsalted, unstretched
+  SHA-256, as rc1's did (wolfSSL's CMake build has no scrypt option); the Linux modules use scrypt. Changing it would
+  make existing Windows token stores unreadable. Decision pending; until then use a long token PIN on Windows.
+- **No TPM2 sealed-object fallback:** a TPM without AES-GCM on its PKCS#11 token cannot use the TPM sealer (TPM2
+  seal is not built); such a machine stays v1 or uses a YubiKey (fido2) or another machine.
+- **64-character token store path** for the built-in TPM module (wolfPKCS11 2.2); longer paths are refused.
+- **Old nvolt binaries** cannot be made to refuse every write: an old `machine grant` of an RSA machine that has no
+  wrap yet can still write a v1 wrap (`pqvolt status` reports it). Upstream nvolt rotating an environment does not
+  clear a "rotation pending" entry (the next `pqvolt rotate` does).
+- The FIDO2 sealer is Windows-only (WebAuthn); a YubiKey-sealed seed cannot be unsealed on macOS/Linux.
+- A Secure Enclave machine whose keychain seed is lost cannot recover it (re-initialise and get granted again).
+- YubiKey/PIV: no X25519/Ed25519, no P-521; pqvolt never generates or imports on a PIV card. `machine add --pkcs11`
+  (registering someone else's token key) is RSA-only.
+- The `pqvolt-se` helper is not a release asset (build it with `make pqvolt-se`).
+- Android's grant screen shows the key type and wrap scheme, not the classical algorithm name (iOS shows both); the
+  Android themed (monochrome) icon has no bolt outline.
+- Messages from the shared core (also shown in the apps) still say `nvolt machine upgrade`; `nvolt` is an alias, so
+  the command works as written.
+- The signed APK appears a few minutes after the release (the signer service polls every 5 minutes).
+- GitHub links still point at `vanlid/nvolt-pkcs11` (redirects keep working after a repo rename).

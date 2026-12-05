@@ -1,12 +1,978 @@
-# rc2 full test
+# rc2 full test (v1.0.25.2-rc2)
 
-(Skeleton: the main controller fills in the other sections.)
+The one test run for rc2: nobody tests rc2 separately. Work top to bottom, tick each box, note anything
+odd in section 10. Every command was checked against `--help` of the test build
+(`pqvolt v1.0.25.2-dev.205.g203d37c`, feat/hybrid-mobile at 203d37c). Strings in "quotes" are what the
+build prints (taken from the code, the build's own output on the Mac, or the swtpm runs). If the wording
+differs a little but the meaning is the same, tick it and note it.
 
-## Sealed seed in the vault (item 20G)
+Artifacts: `~/dev/work/out/rc2/` (apps, `SHA256SUMS`) and `~/dev/work/out/rc2/tpm2/` (CLI test builds;
+its `README.txt` has the build notes and the same PC/VM/WSL commands in long form). These are dev-version
+builds of exactly the rc2 content; the release workflow rebuilds them when rc2 is cut (section 9 checks
+the published assets).
 
-- PC, YubiKey (fido2 sealer): `pqvolt machine upgrade` on the existing machine; check machines/<id>.json has `pq.sealed_seed` with `"sealer": "fido2"` and the ~/.nvolt/pq/<id>.sealed blob starts with `NVPQ2`.
-- PC, fresh home: `set NVOLT_CONFIG=%TEMP%\nvolt-fresh` (empty), the same YubiKey: `pqvolt join --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private" <org/repo>` (always the explicit URI of the TEST key in slot 95, so the real 9D key is never enrolled) → "This key is already registered in the vault as machine <id>", PIN + touch, "Recovered the pq seed from the vault (sealer fido2)"; then `pqvolt pull -e <v2 env>` works; no second machine appears in machines/.
-- The fresh home on the SAME PC gets the same machine ID (hostname + key fingerprint); that case failed before 92525b7 ("this machine has no PQ key loaded") and must now recover the same way.
-- Lost cache: delete ~/.nvolt/pq/<id>.sealed, `pqvolt pull` → works (vault copy, PIN + touch), the file is back.
-- TPM machine (opt-in): `pqvolt machine upgrade --publish-sealed`; delete ~/.nvolt/pq, pull works on the same PC.
-- Refusals: `--publish-sealed` on a Mac Secure Enclave/keychain machine is refused; a sealed_seed copied into another machine's file does not unseal.
+Contents: 0 Prerequisites and safety · 1 Mac · 2 PC (TPM, YubiKey) · 3 WSL · 4 Hyper-V Linux VM ·
+5 Pixel · 6 iPad/iPhone · 7 Grants across all schemes · 8 Policy refusals and old builds ·
+9 Signer service (optional) · 10 Results
+
+---
+
+## 0. Prerequisites and safety
+
+Read once; these rules apply to every section.
+
+- [ ] **Test vault only:** `vanlid/nvolt-test-vault`. **Never `vanlid/secrets`**, never a work repo. Every
+  `join`/`init --repo` below names the test vault explicitly.
+- [ ] **Scratch homes only:** every command runs with `NVOLT_CONFIG` pointing at a new scratch folder. Never
+  run the test builds against your real `~/.nvolt` (`%USERPROFILE%\.nvolt`). If a shell loses the variable,
+  stop and set it again before the next command.
+- [ ] **Clear stray variables** in every new shell: `PQVOLT_*` overrides `NVOLT_*` (pqvolt copies each
+  non-empty `PQVOLT_<X>` onto `NVOLT_<X>` at start), so a left-over `PQVOLT_CONFIG` would win over the
+  scratch `NVOLT_CONFIG`.
+  - Mac/WSL/VM: `env | grep -E '^(PQVOLT|NVOLT)_|^WOLFPKCS11_'` must print nothing before you set the
+    scratch values (`unset <name>` for each line).
+  - PowerShell: `Get-ChildItem Env: | ? Name -match '^(PQVOLT|NVOLT)_|^WOLFPKCS11_'` must print nothing
+    (`Remove-Item Env:<name>`).
+- [ ] **YubiKey slot 9D is never written.** No `ykman piv keys generate/import 9d`, no `pqvolt pkcs11 import`
+  to the YubiKey (pqvolt refuses `pkcs11 generate` on any PIV/Yubico token anyway). Always pass the explicit
+  `--pkcs11-uri` of the key you mean. Before section 2: `ykman piv info > yk-before.txt` and
+  `ykman fido credentials list > fido-before.txt` (FIDO2 PIN). Section 2.Y.9 compares.
+- [ ] **TPM token store backup:** the rc2 TPM module (wolfPKCS11 2.2) rewrites a 2.1 token store one way.
+  pqvolt makes its own backup (one line, section 2.T1), but copy the existing test store by hand first:
+  `Copy-Item -Recurse "$env:USERPROFILE\.nvolt-c-test\pkcs11" "$env:USERPROFILE\pkcs11-c-test-manual"`.
+  Your real `%USERPROFILE%\.nvolt\pkcs11` is never opened as long as `NVOLT_CONFIG` is set.
+- [ ] **Token store path <= 64 characters** (wolfPKCS11 2.2 silently drops key changes above that; pqvolt
+  refuses with "TPM token store path too long"). Keep homes short (`C:\Users\<you>\.pq-p256`). Check each
+  new TPM home: `("$env:NVOLT_CONFIG\pkcs11").Length` (PowerShell) / `echo -n "$NVOLT_CONFIG/pkcs11" | wc -c`.
+  Leave `WOLFPKCS11_TOKEN_PATH` unset except in step 2.T5.
+- [ ] **Windows TPM PIN:** use a long token PIN (the Windows module hashes the PIN with unsalted SHA-256, as
+  rc1 did; decision pending). The Linux modules use scrypt.
+- [ ] **Git identity for vault commits** (the Mac's `~/.gitconfig` has none). In every Mac shell:
+  `export GIT_AUTHOR_NAME=pqvolt-test GIT_AUTHOR_EMAIL=pqvolt-test@localhost GIT_COMMITTER_NAME=pqvolt-test GIT_COMMITTER_EMAIL=pqvolt-test@localhost`.
+  On the PC/VM `git config --global user.email` must print something (else set the same four variables).
+  `ssh -T git@github.com` must greet you on every machine that joins the org vault.
+- [ ] **Working directory:** run org-vault commands from a folder **without** `.nvolt` (a `./.nvolt` in the
+  current directory takes precedence over the org vault). Sections 1/7/8 use `~/pqtest/keys`; only WSL (section 3)
+  and step 1.9 use local vaults on purpose.
+- [ ] **`run` does not git-pull** (only `pull`, `push`, `sync`, `rotate`, `machine …` and `vault policy` do).
+  After another home or device granted you, run `pqvolt pull -p <project> -e <env>` once in the grantee home
+  before `run`.
+- [ ] **File hashes.** Mac: `cd ~/dev/work/out/rc2 && shasum -a 256 -c SHA256SUMS` -> three `OK`. Test builds
+  (Mac `shasum -a 256 <file>`, PowerShell `Get-FileHash <file> -Algorithm SHA256`, Linux `sha256sum <file>`):
+
+  | File | SHA-256 |
+  |---|---|
+  | tpm2/pqvolt-windows-amd64.exe (= nvolt-windows-amd64.exe) | `f632bbb4c92a2bc90dcdb8226cf1d3023e9a5b92a7e5fb09be6ce9caa5dcca4d` |
+  | tpm2/pqvolt-linux-amd64 (= nvolt-linux-amd64) | `e808c9d6b7c86ca9119d1e99c7364a933344a35f39eb968b111bcad7b951031e` |
+  | tpm2/pqvolt-linux-amd64-tpm-static | `413f13aaec6e3614ae4b796747c41ce4eb70749a7023aade0a213ea9cd739bf0` |
+  | tpm2/mac/pqvolt (= mac/nvolt) | `cb040d45e09fcc671bbfbf4f5827e10eb1e5e5f23a5d599af2d8067a4fb69d83` |
+  | tpm2/mac/pqvolt-se | `27c3c78063a59a7011b8b38d2a0dd57674e21e7d2af7c2a5a6e418f941fe8aec` |
+  | pqvolt-android.apk (signed, release key) | `52122a8e297237447bcdcbde7149d2461ae5374c61bcf31ae349fb56e8f41c54` |
+  | pqvolt-android-unsigned.apk | `60178c9078f9e43d6da949e9a9195ad5231136cbaa8ff5eb7066adbc343893c0` |
+  | pqvolt-ios.ipa (unsigned) | `d8a65247af1a0a9dfb9b08f183c5eb352670b8216ac07b13fc4525d2ea0d8856` |
+
+- [ ] **Version:** `<binary> version` shows `v1.0.25.2-dev.205.g203d37c` under the pqvolt banner.
+- [ ] **Vault state:** the test vault's policy is `hybrid` today and still lists the rc1 phones
+  (`wvanl-pixel-1dc14f18`, `wvanl-iphone-4672ac1e`). Step 1.3 sets the policy to v1, step 2.H removes the
+  old phones, section 8 tests hybrid again.
+
+Names used below (all machine IDs are `<name>-<7 chars of the key fingerprint>`; write each one down):
+
+| Where | Home (`NVOLT_CONFIG`) | Key | Role |
+|---|---|---|---|
+| Mac | `~/.pq/m-ed`, `m-rsa2k`, `m-rsa3k`, `m-rsa4k`, `m-p256`, `m-p384`, `m-p521` | SSH test keys | the 7 grantees of section 7 (`m-ed` also the Mac file-key granter) |
+| Mac | `~/.pq/m-edpp`, `m-rsapp`, `m-ecpp` | passphrase SSH keys | passphrase checks |
+| Mac | `~/.pq/m-se`, `~/.pq/m-kc`, `~/.pq/m-spare`, `~/.pq/m-t1..t3` | SE / file keys | Secure Enclave, keychain sealer, revoke targets |
+| PC | `.nvolt-c-test` (exists, RSA TPM, `m-Gigabyte-jcgTChP`), `.pq-p256`, `.pq-p384`, `.pq-fresh`, `.pq-yk`, `.pq-yk2`, `.pq-yk9d` | TPM / YubiKey | |
+| WSL | `~/pqtest/home-*` | SSH test keys | local vault |
+| VM | `~/.pq-vm`, `~/.pq-vm-rsa`, `~/.pq-vm-emb` | vTPM | |
+
+---
+
+## 1. Mac (file keys + SSH import, Secure Enclave, keychain sealer, vault commands)
+
+Terminal on the Mac mini, one shell for the whole section:
+
+```sh
+source ~/.zprofile
+R=~/dev/work/out/rc2; P=$R/tpm2/mac/pqvolt
+pq() { local h=$1; shift; NVOLT_CONFIG=~/.pq/$h "$P" "$@"; }      # pq <home> <command...>
+export GIT_AUTHOR_NAME=pqvolt-test GIT_AUTHOR_EMAIL=pqvolt-test@localhost GIT_COMMITTER_NAME=pqvolt-test GIT_COMMITTER_EMAIL=pqvolt-test@localhost
+mkdir -p ~/.pq ~/pqtest/keys
+```
+
+(If copied via a browser: `xattr -d com.apple.quarantine $R/tpm2/mac/*`.)
+
+### 1.1 Test SSH keys (never your real keys)
+
+```sh
+cd ~/pqtest/keys
+for n in ed spare t1 t2 t3; do ssh-keygen -q -t ed25519 -N '' -C pqtest -f $n; done
+ssh-keygen -q -t rsa -b 2048 -N '' -C pqtest -f rsa2k
+ssh-keygen -q -t rsa -b 3072 -N '' -C pqtest -f rsa3k
+ssh-keygen -q -t rsa -b 4096 -N '' -C pqtest -f rsa4k
+ssh-keygen -q -t ecdsa -b 256 -N '' -C pqtest -f p256
+ssh-keygen -q -t ecdsa -b 384 -N '' -C pqtest -f p384
+ssh-keygen -q -t ecdsa -b 521 -N '' -C pqtest -f p521
+ssh-keygen -q -t ecdsa -b 256 -N '' -C pqtest -f kc
+ssh-keygen -q -t ed25519 -N pq-test-pass -C pqtest -f edpp
+ssh-keygen -q -t rsa -b 3072 -N pq-test-pass -C pqtest -f rsapp
+ssh-keygen -q -t ecdsa -b 384 -N pq-test-pass -C pqtest -f ecpp
+shasum -a 256 * > ~/pqtest/keys.sha256
+```
+
+- [ ] 1.1 15 private keys + `.pub` files exist.
+
+### 1.2 SSH key as machine identity, join the test vault
+
+```sh
+for n in ed rsa2k rsa3k rsa4k p256 p384 p521; do pq m-$n machine init --name mac-$n --privkey ~/pqtest/keys/$n; done
+```
+
+- [ ] 1.2a For each: "✓ Machine initialized from your SSH key", "Key type: x25519 (from ssh-ed25519)" (ed) /
+  "rsa (from ssh-rsa)" / "p256|p384|p521 (from ecdsa-sha2-nistp…)", "(referenced in place, not copied)",
+  "The same key is now used for SSH and the vault." and the `rebind --software --privkey` hint.
+- [ ] 1.2b `ls ~/.pq/m-ed` has `private_key.pem` as a **directory** with `README-pqvolt.txt` (makes old builds
+  fail closed instead of creating a new identity).
+
+```sh
+for n in ed rsa2k rsa3k rsa4k p256 p384 p521; do pq m-$n join vanlid/nvolt-test-vault; done
+pq m-ed machine list
+```
+
+- [ ] 1.2c Each join adds its machine and pushes; `machine list` shows the seven `mac-*` IDs. Note them:
+  `for n in ed rsa2k rsa3k rsa4k p256 p384 p521; do jq -r .id ~/.pq/m-$n/machines/machine-info.json; done | tee ~/pqtest/grantees.txt`
+- [ ] 1.2d `jq 'has("key_source"), .key_source.path' ~/.pq/m-ed/orgs/vanlid/nvolt-test-vault/machines/$(head -1 ~/pqtest/grantees.txt).json`
+  -> the vault copy has **no** local `path` (null).
+
+### 1.3 Vault policy to v1
+
+```sh
+pq m-ed vault policy                       # "min_scheme: hybrid"
+pq m-ed vault policy --min-scheme v1       # committed and pushed
+pq m-ed vault policy                       # "min_scheme: v1"
+```
+
+- [ ] 1.3 Policy is v1. (If it refuses for any reason, run the same from the PC's `.nvolt-c-test` home.)
+
+### 1.4 Passphrase-protected SSH keys
+
+```sh
+pq m-edpp machine init --name mac-edpp --privkey ~/pqtest/keys/edpp     # prompt: "Enter passphrase for …"
+pq m-rsapp machine init --name mac-rsapp --privkey ~/pqtest/keys/rsapp  # type a WRONG passphrase 3 times
+pq m-rsapp machine init --name mac-rsapp --privkey ~/pqtest/keys/rsapp  # now the right one
+pq m-ecpp machine init --name mac-ecpp --privkey ~/pqtest/keys/ecpp </dev/null
+NVOLT_SSH_KEY_PASSPHRASE=pq-test-pass pq m-ecpp machine init --name mac-ecpp --privkey ~/pqtest/keys/ecpp </dev/null
+for n in edpp rsapp ecpp; do pq m-$n join vanlid/nvolt-test-vault; done   # hidden prompt each (once per command)
+```
+
+- [ ] 1.4a Hidden prompt, nothing echoed; wrong 3x -> "Bad passphrase, try again for …" twice, then
+  "wrong passphrase for ssh key … (3 attempts)", nothing created.
+- [ ] 1.4b Without a terminal and without the variable: "a passphrase is needed but stdin is not a terminal
+  (set NVOLT_SSH_KEY_PASSPHRASE for non-interactive use)". With the variable and `</dev/null`: works.
+- [ ] 1.4c At a terminal the variable is ignored (you are asked anyway).
+
+### 1.5 Mac file-key granter row (env `schemes/by-mac`)
+
+```sh
+pq m-ed push -p schemes -e by-mac -k WHO=by-mac
+for id in $(tail -n +2 ~/pqtest/grantees.txt) $(jq -r .id ~/.pq/m-{edpp,rsapp,ecpp}/machines/machine-info.json); do
+  echo y | pq m-ed machine grant $id -p schemes -e by-mac; done
+for n in rsa2k rsa3k rsa4k p256 p384 p521; do pq m-$n pull -p schemes -e by-mac; done
+for n in edpp rsapp ecpp; do pq m-$n pull -p schemes -e by-mac; done          # one prompt each
+NVOLT_SSH_KEY_PASSPHRASE=pq-test-pass pq m-edpp run -p schemes -e by-mac -c 'echo $WHO ${NVOLT_SSH_KEY_PASSPHRASE:-scrubbed}' </dev/null
+```
+
+- [ ] 1.5a Each grant: "✓ Access granted to <id>"; every pull prints `WHO=by-mac`.
+- [ ] 1.5b The last line prints `by-mac scrubbed` (`run` never passes the passphrase or PIN variables on).
+- [ ] 1.5c Wrap schemes (section 7 checks all envs the same way):
+  `(cd ~/.pq/m-ed/orgs/vanlid/nvolt-test-vault/schemes/wrapped_keys/by-mac && for f in *.json; do echo "$f $(jq -r '[(.version//1),(.scheme//"v1"),(.classical.alg//"-")]|@tsv' $f)"; done)`
+  -> rsa* `1 v1 -`; p256/p384/p521 `2 classical-v1 p256-ecdh|p384-ecdh|p521-ecdh`; ed/edpp `2 classical-v1 x25519`.
+- [ ] 1.5d `shasum -a 256 -c ~/pqtest/keys.sha256` -> all OK (pqvolt never changed a key file).
+
+### 1.6 Secure Enclave machine (keep `pqvolt-se` next to `pqvolt`)
+
+```sh
+$R/tpm2/mac/pqvolt-se version                                  # {"version":"1"}
+pq m-se machine init --key-type p256 --secure-enclave --name mac-se
+pq m-se join vanlid/nvolt-test-vault
+pq m-x machine init --key-type p384 --secure-enclave           # refusal check in a throwaway home
+pq m-se machine upgrade
+pq m-se machine upgrade --publish-sealed
+```
+
+- [ ] 1.6a init: "Machine initialized (Secure Enclave, hybrid)", key type p256 (Secure Enclave); one
+  keychain item `nvolt-pq` / `<mac-se id>` is created.
+- [ ] 1.6b `--key-type p384`: "unknown --key-type "p384" (rsa or p256)" (the SE holds P-256 only).
+- [ ] 1.6c `machine upgrade`: already has its ML-KEM key, nothing to upgrade. `--publish-sealed`: refused,
+  the seed stays in the login keychain (not exportable).
+- [ ] 1.6d SE granter row: `pq m-se push -p schemes -e by-se -k WHO=by-se`, then
+  `for id in $(cat ~/pqtest/grantees.txt); do echo y | pq m-se machine grant $id -p schemes -e by-se; done`
+  -> 7x "Access granted". (Reading is checked in section 7.)
+
+### 1.7 Keychain sealer on a file-key machine
+
+```sh
+pq m-kc machine init --name mac-kc --privkey ~/pqtest/keys/kc && pq m-kc join vanlid/nvolt-test-vault
+pq m-kc machine upgrade --sealer keychain
+pq m-kc machine upgrade --publish-sealed
+```
+
+- [ ] 1.7 upgrade: "upgraded: pq SHA256:… (sealer keychain)"; `--publish-sealed`: refused (keychain seed not
+  exportable). Cleanup at the end of the test (10.C).
+
+### 1.8 Status, rotate, revoke
+
+```sh
+for n in t1 t2 t3 spare; do pq m-$n machine init --name mac-$n --privkey ~/pqtest/keys/$n && pq m-$n join vanlid/nvolt-test-vault; done
+T1=$(jq -r .id ~/.pq/m-t1/machines/machine-info.json)
+T2=$(jq -r .id ~/.pq/m-t2/machines/machine-info.json)
+T3=$(jq -r .id ~/.pq/m-t3/machines/machine-info.json)
+for id in $T1 $T2 $T3; do echo y | pq m-ed machine grant $id -p schemes -e by-mac; done
+pq m-ed status
+pq m-ed machine rm $T1 $T2                 # type: yes
+pq m-ed machine rm --no-rotate $T3         # type: yes
+pq m-ed status
+pq m-ed rotate -p schemes -e by-mac
+pq m-ed status
+pq m-p384 pull -p schemes -e by-mac
+```
+
+- [ ] 1.8a First `status`: a policy line (v1) and access cells `v1` (RSA) / `v2` (classical and hybrid both
+  show v2).
+- [ ] 1.8b `machine rm $T1 $T2`: asks "(yes/no)", then "Master key rotated once in: schemes/by-mac" and one
+  commit + push; both machine files gone.
+- [ ] 1.8c `--no-rotate`: "WARNING: Key rotation pending: …"; `status` shows
+  "⚠ Rotation pending: schemes/by-mac: removed <T3> (<date> by <mac-ed id>) can still decrypt with the old key;
+  run `pqvolt rotate -p schemes -e by-mac`" (project prefix as printed).
+- [ ] 1.8d After `rotate`: no pending line; grantees still read (`WHO=by-mac`).
+- [ ] 1.8e Refusal: `pq m-ed machine rm $(jq -r .id ~/.pq/m-ed/machines/machine-info.json)` is refused
+  (removing the current machine).
+
+### 1.9 Optional: tampered sealed seed (local vault, no GitHub)
+
+```sh
+mkdir -p ~/pqtest/tamper && cd ~/pqtest/tamper
+NVOLT_CONFIG=~/pqtest/ta "$P" machine init --name ta --privkey ~/pqtest/keys/t1   # reuse is fine: other vault
+NVOLT_CONFIG=~/pqtest/ta "$P" init && NVOLT_CONFIG=~/pqtest/ta "$P" push -k T=1
+NVOLT_CONFIG=~/pqtest/tb "$P" machine init --name tb --privkey ~/pqtest/keys/t2 && NVOLT_CONFIG=~/pqtest/tb "$P" init
+for h in ta tb; do NVOLT_CONFIG=~/pqtest/$h "$P" machine upgrade --sealer software --publish-sealed; done
+A=$(jq -r .id ~/pqtest/ta/machines/machine-info.json); B=$(jq -r .id ~/pqtest/tb/machines/machine-info.json); M=.nvolt/.nvolt/machines
+jq --argjson s "$(jq .pq.sealed_seed $M/$B.json)" '.pq.sealed_seed=$s' $M/$A.json > x && mv x $M/$A.json
+rm ~/pqtest/ta/pq/$A.sealed; jq 'del(.pq.sealed_seed)' ~/pqtest/ta/machines/machine-info.json > x && mv x ~/pqtest/ta/machines/machine-info.json
+NVOLT_CONFIG=~/pqtest/ta "$P" run -c 'echo $T'
+cd ~/pqtest/keys                                                          # back out of the local vault
+```
+
+- [ ] 1.9 Refused: "… published copy: seal: sealed seed belongs to machine "<tb id>", not "<ta id>"".
+
+---
+
+## 2. PC (Windows 11): TPM and YubiKey
+
+PowerShell, normal user, in the folder with the copied `tpm2` files.
+
+```powershell
+Get-FileHash .\pqvolt-windows-amd64.exe -Algorithm SHA256     # f632bbb4…a4d (section 0)
+$exe = ".\pqvolt-windows-amd64.exe"
+& $exe version                                                # v1.0.25.2-dev.205.g203d37c
+$TPMPIN = "<the .nvolt-c-test token PIN>"     # use the SAME PIN for every new TPM store below
+$PIVPIN = "<YubiKey PIV PIN>"                 # 3 wrong tries lock the PIV: always switch with Home
+function Home($h, $pin) { $env:NVOLT_CONFIG = "$env:USERPROFILE\$h"; $env:NVOLT_PKCS11_PIN = $pin; "$env:NVOLT_CONFIG"; ("$env:NVOLT_CONFIG\pkcs11").Length }
+```
+
+`Home` sets the scratch home and the matching PIN together, so a TPM PIN never goes to the YubiKey or the
+other way round, and prints the token store path length (must be <= 64).
+
+The 3x20 loop, used several times (each iteration is a new process doing a full unwrap):
+
+```powershell
+function Loop60($proj = "wintest", $key = "GREETING", $want = "hello-from-tpm") {
+  $fail = 0; $errs = @()
+  1..3 | % { $r = $_; 1..20 | % {
+    $out = & $exe run -p $proj -e default -- cmd /c "echo %$key%" 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $out -notmatch [regex]::Escape($want)) { $fail++; $errs += "round $r run $_ (exit $LASTEXITCODE):`n$out" } }
+    "round $r done, failures so far: $fail" }
+  "TOTAL FAILURES: $fail / 60"; $errs | Select-Object -First 5 }
+```
+
+### 2.T TPM
+
+**T1. Existing RSA TPM machine (rc1-era token store) — backup line**
+
+```powershell
+Home .nvolt-c-test $TPMPIN
+& $exe pkcs11 list
+& $exe pkcs11 list
+& $exe run -p wintest -e default -- cmd /c "echo %GREETING%"
+Loop60
+```
+
+- [ ] T1a The **first** command prints exactly one line: "Backed up your TPM token store to
+  …\.nvolt-c-test\pkcs11.backup-wolfpkcs11-2.1-<YYYYMMDD>. wolfPKCS11 2.2 rewrites it, so pqvolt/nvolt rc1 and
+  older cannot use the token afterwards (to go back, restore that folder)." The folder exists, and
+  `…\pkcs11.backup-done` too. The second `pkcs11 list` prints no such line.
+- [ ] T1b `pkcs11 list`: "Module: built-in TPM (wolfPKCS11)" with "Path: embedded" and a "TPM:" line
+  (manufacturer/firmware); token `wolfPKCS11` "<- used by this machine"; "RSA-2048  id 01" "<- this machine's
+  key", usable by pqvolt: yes (rsa-oaep-sha256); `NVOLT_CONFIG=` shown on top. **No ykman hint under the TPM.**
+- [ ] T1c `run` prints `hello-from-tpm`. `Loop60` -> "TOTAL FAILURES: 0 / 60" (rc1 had 6/60 here).
+  The loop needs PIN mode env: `Select-String pin_mode "$env:NVOLT_CONFIG\machines\machine-info.json"` should
+  say `"env"` (as for the item 16 acceptance run on this home); with `"prompt"` every run asks for the PIN.
+- [ ] T1d Optional: rc1's `nvolt.exe` (v1.0.25.2-rc1) on this home now fails to use the token (one-way
+  format). Restoring is not needed for the test.
+
+**T2. New P-256 TPM machine (default for new TPM keys), classical-only v1**
+
+```powershell
+Home .pq-p256 $TPMPIN                                  # new, empty; prints the length (<= 64)
+& $exe pkcs11 list
+& $exe pkcs11 generate --pkcs11-module embedded --token wolfPKCS11 --pkcs11-pin-mode env
+& $exe pkcs11 generate --pkcs11-module embedded --token wolfPKCS11 --pkcs11-pin-mode env
+& $exe pkcs11 list
+& $exe machine init --pkcs11 --pkcs11-module embedded --pkcs11-uri "pkcs11:token=wolfPKCS11;id=%01;type=private" --pkcs11-pin-mode env
+& $exe join vanlid/nvolt-test-vault
+```
+
+- [ ] T2a First list: "no key yet" and only the TPM hint (`pqvolt pkcs11 generate --pkcs11-module embedded
+  --token wolfPKCS11`, with the default and `--key-type` choices). No backup line (new store).
+- [ ] T2b generate: "Created EC P-256 key (p256-ecdh) … id=01" and "EC P-256 is the default for new keys on
+  this token; pass --key-type to choose another". Second generate: refused "token "wolfPKCS11" already holds
+  a key; pqvolt only generates on an empty token and never adds to or replaces existing keys …".
+- [ ] T2c list: "EC (curve hidden until login)  id 01", usable "p256-ecdh/p384-ecdh (curve shown after login)".
+  `& $exe pkcs11 list -v` (PIN) shows EC P-256.
+- [ ] T2d machine init: key type p256, works in v1 vaults without an ML-KEM key. join: note the ID (`<tpm256-id>`).
+
+Grant from the RSA machine, then read:
+
+```powershell
+Home .nvolt-c-test $TPMPIN; "y" | & $exe machine grant <tpm256-id> -p wintest -e default
+Home .pq-p256 $TPMPIN
+& $exe pull -p wintest -e default          # git-pulls the grant; GREETING=hello-from-tpm
+Loop60
+```
+
+- [ ] T2e Wrap is classical-only: `Get-Content "$env:NVOLT_CONFIG\orgs\vanlid\nvolt-test-vault\wintest\wrapped_keys\default\<tpm256-id>.json" | Select-String scheme,alg`
+  -> `"scheme": "classical-v1"`, `"alg": "p256-ecdh"`. `Loop60` -> 0 / 60.
+
+**T3. TPM P-256 granter row (env `schemes/by-tpm256`)** (copy `~/pqtest/grantees.txt` from the Mac first)
+
+```powershell
+& $exe push -p schemes -e by-tpm256 -k WHO=by-tpm256
+Get-Content .\grantees.txt | % { "y" | & $exe machine grant $_ -p schemes -e by-tpm256 }
+```
+
+- [ ] T3 7x "Access granted" (reading is checked in section 7).
+
+**T4. TPM sealer + sealed seed in the vault**
+
+```powershell
+& $exe machine upgrade --sealer tpm --publish-sealed
+& $exe run -p wintest -e default -- cmd /c "echo %GREETING%"
+Loop60
+```
+
+- [ ] T4a "upgraded: pq SHA256:… (sealer tpm), N wrap(s) rewritten as v2" and "The sealed pq seed is published
+  in the vault (pq.sealed_seed) …". AES-256 expected (an AES-128 fallback prints "TPM supports only AES-128 for
+  sealing (≈64-bit post-quantum margin)": note it).
+- [ ] T4b `machines\<tpm256-id>.json` in the clone has `pq.sealed_seed` with `"sealer": "tpm"`, `"v": 1`;
+  `$env:NVOLT_CONFIG\pq\<tpm256-id>.sealed` starts with `NVPQ2` (`Format-Hex … | Select -First 1`).
+- [ ] T4c The wintest wrap is now `"scheme": "hybrid-v1"`, `"alg": "p256-ecdh"`. `Loop60` -> 0 / 60.
+
+**T5. Lost-home recovery on the same PC** (the TPM key stays in the `.pq-p256` store)
+
+```powershell
+Home .pq-fresh $TPMPIN                    # new, empty
+$env:WOLFPKCS11_TOKEN_PATH = "$env:USERPROFILE\.pq-p256\pkcs11"
+& $exe machine init --pkcs11 --pkcs11-module embedded --pkcs11-uri "pkcs11:token=wolfPKCS11;id=%01;type=private" --pkcs11-pin-mode env
+& $exe join vanlid/nvolt-test-vault
+& $exe run -p wintest -e default -- cmd /c "echo %GREETING%"
+Remove-Item Env:WOLFPKCS11_TOKEN_PATH
+```
+
+- [ ] T5 Same machine ID as `.pq-p256`; "Recovered the pq seed from the vault (sealer tpm); cached locally"; no
+  new file in `machines/`; `run` prints `hello-from-tpm`. (Before 92525b7 this failed with "this machine has no
+  PQ key loaded".)
+- [ ] T5b Lost cache: `Home .pq-p256 $TPMPIN`, delete
+  `$env:NVOLT_CONFIG\pq\<tpm256-id>.sealed`, `& $exe pull -p wintest -e default` -> works, the file is back.
+
+**T6. RSA TPM machine: sealer, publish, granter row**
+
+```powershell
+Home .nvolt-c-test $TPMPIN
+& $exe machine upgrade --sealer tpm --publish-sealed     # or "already upgraded" + publishes the existing seed
+Loop60
+& $exe push -p schemes -e by-tpmrsa -k WHO=by-tpmrsa
+Get-Content .\grantees.txt | % { "y" | & $exe machine grant $_ -p schemes -e by-tpmrsa }
+```
+
+- [ ] T6 upgrade or publish succeeds; `Loop60` 0 / 60 (RSA hybrid); 7x "Access granted".
+
+**T7. TPM key types and refusals**
+
+```powershell
+Home .pq-p384 $TPMPIN
+& $exe pkcs11 generate --pkcs11-module embedded --token wolfPKCS11 --key-type p384 --pkcs11-pin-mode env
+& $exe machine init --pkcs11 --pkcs11-module embedded --pkcs11-uri "pkcs11:token=wolfPKCS11;id=%01;type=private" --pkcs11-pin-mode env
+& $exe join vanlid/nvolt-test-vault
+Home .pq-p521 $TPMPIN
+& $exe pkcs11 generate --pkcs11-module embedded --token wolfPKCS11 --key-type p521 --pkcs11-pin-mode env
+```
+
+- [ ] T7a P-384: "Created EC P-384 key (p384-ecdh)"; join works (`<tpm384-id>`). If this TPM lacks P-384 the
+  refusal names the reason: note which.
+- [ ] T7b P-521: refused "--key-type p521: TPMs (TCG PC Client profile) provide P-256 and P-384, not P-521 (this
+  token allows: …)". Nothing created (delete `.pq-p521` afterwards).
+- [ ] T7c Optional (`--key-type rsa3072` / `rsa4096` in another fresh home): RSA works up to what the module
+  reports; rsa4096 only where the TPM supports it.
+- [ ] T7d Optional, with a copy of the Mac's `~/pqtest/keys/ed` as `$env:TEMP\pq-ed`, in `.pq-p384`:
+  `& $exe pkcs11 import --pkcs11-module embedded --token wolfPKCS11 --privkey $env:TEMP\pq-ed` -> refused
+  "tokens hold RSA/P-256/P-384 for pqvolt; Ed25519 would need X25519 …", no PIN asked, token unchanged.
+
+### 2.H Housekeeping: remove the rc1 phone machines
+
+```powershell
+Home .nvolt-c-test $TPMPIN
+& $exe machine rm wvanl-pixel-1dc14f18 wvanl-iphone-4672ac1e        # type: yes
+```
+
+- [ ] 2.H Removed; every affected env rotated once. If refused because an env (e.g. the live-check project
+  `demo`) cannot be rotated by this machine, repeat with `--no-rotate` and note the "Rotation pending" line in
+  `& $exe status` (expected for envs this machine cannot rotate).
+
+### 2.Y YubiKey (OpenSC installed; TEST key ECCP256 in retired slot 95 = OpenSC ID 24 = `id=%18`, CN=pqvolt-test-p256; 9D = your real RSA key)
+
+**Y1. List**
+
+```powershell
+Home .pq-yk $PIVPIN
+& $exe pkcs11 list
+```
+
+- [ ] Y1a "Module: OpenSC (YubiKey, smart cards)" + the full `opensc-pkcs11.dll` path; Token `<label>` (often
+  `PIV_II`); "RSA-2048  id 03 (PIV slot 9d)" and "EC P-256  id 18 (PIV slot 95)", each "usable by pqvolt: yes (…)".
+- [ ] Y1b If slot 95 is missing: the KEY_HISTORY hint (OpenSC lists 82-95 only with the PIV Key History
+  object; first `ykman piv objects export KEY_HISTORY -`, then the `printf`/PowerShell `WriteAllBytes` and
+  `ykman piv objects import KEY_HISTORY key-history.bin` lines). Applying it changes only what OpenSC lists
+  (no key is touched): your decision. Any ykman generate hint warns that it replaces the slot and never names
+  9d while 9d holds a key.
+
+**Y2. P-256 machine, classical-only v1 join + grant**
+
+```powershell
+& $exe machine init --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private" --pkcs11-pin-mode env
+& $exe join vanlid/nvolt-test-vault
+Home .nvolt-c-test $TPMPIN; "y" | & $exe machine grant <yk-id> -p wintest -e default
+Home .pq-yk $PIVPIN
+& $exe pull -p wintest -e default
+& $exe run -p wintest -e default -- cmd /c "echo %GREETING%"
+```
+
+- [ ] Y2 `<label>` exactly as listed (spaces as `%20`). Key type p256, no ML-KEM, no local file needed;
+  the wintest wrap is `classical-v1` / `p256-ecdh`; pull/run print `hello-from-tpm` (PIV PIN from env, OpenSC
+  ECDH on the card).
+
+**Y3. YubiKey granter row (while classical: no FIDO2 touches)**
+
+```powershell
+& $exe push -p schemes -e by-yk -k WHO=by-yk
+Get-Content .\grantees.txt | % { "y" | & $exe machine grant $_ -p schemes -e by-yk }
+```
+
+- [ ] Y3 7x "Access granted".
+
+**Y4. FIDO2 sealer (touch + PIN)**
+
+```powershell
+& $exe machine upgrade --sealer fido2
+& $exe run -p wintest -e default -- cmd /c "echo %GREETING%"
+& $exe run -p wintest -e default -- cmd /c "echo %GREETING%"
+```
+
+- [ ] Y4a upgrade: three Windows Security prompts (touch + FIDO2 PIN: create, derive, verify), never Windows
+  Hello as the choice; "(sealer fido2)" and "The sealed pq seed is published in the vault …" (default for fido2).
+- [ ] Y4b `machines\<yk-id>.json` has `pq.sealed_seed` `"sealer": "fido2"`; local `pq\<yk-id>.sealed` starts
+  with `NVPQ2`. Each `run`: one touch + PIN, `hello-from-tpm` (now hybrid-v1 / p256-ecdh).
+
+**Y5. Fresh home, same YubiKey (portable hardware, no local file)**
+
+```powershell
+Home .pq-yk2 $PIVPIN                  # new, empty
+& $exe join --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private" --pkcs11-pin-mode env vanlid/nvolt-test-vault
+& $exe pull -p wintest -e default
+```
+
+- [ ] Y5a "This key is already registered in the vault as machine <yk-id>; using that identity", one touch +
+  PIN, "Recovered the pq seed from the vault (sealer fido2); cached locally"; no second machine in `machines/`.
+- [ ] Y5b pull prints `GREETING=hello-from-tpm`. Lost cache: delete `$env:NVOLT_CONFIG\pq\<yk-id>.sealed`,
+  pull again -> works (touch + PIN), the file is back.
+- [ ] Y5c Note: fido2 is Windows-only, so the same YubiKey on the Mac/VM cannot unseal (expected).
+
+**Y6. Optional: the real 9D RSA key, read-only use** (C_Decrypt only; nothing is written to the card)
+
+```powershell
+Home .pq-yk9d $PIVPIN
+& $exe machine init --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%03;type=private" --pkcs11-pin-mode env
+& $exe join vanlid/nvolt-test-vault
+Home .nvolt-c-test $TPMPIN; "y" | & $exe machine grant <yk9d-id> -p wintest -e default
+Home .pq-yk9d $PIVPIN; & $exe pull -p wintest -e default
+```
+
+- [ ] Y6 RSA key enrolled with the OAEP self-test, v1 wrap, `hello-from-tpm`. Skip if you prefer not to enroll
+  the real key's public key in the test vault; remove it later with `machine rm <yk9d-id>`.
+
+### 2.S Sealed seed in the vault (item 20G): where it is tested
+
+- PC, YubiKey (fido2 sealer): Y4b (`pq.sealed_seed` with `"sealer": "fido2"`, local blob starts with `NVPQ2`).
+- PC, fresh home + same YubiKey: Y5a/Y5b (always the explicit URI of the TEST key, `id=%18`, so the real 9D key is
+  never enrolled; the fresh home gets the same machine ID, the case that failed before 92525b7 with "this machine
+  has no PQ key loaded").
+- Lost cache: Y5b and T5b (delete `pq\<id>.sealed`, `pull` works from the vault copy, the file is back).
+- TPM machine (opt-in `--publish-sealed`): T4b, T5 (fresh home on the same PC), T6.
+- Software sealer (opt-in): WSL 3c/3d (fresh home, `--adopt-identity` for the cwd-local vault).
+- Refusals: `--publish-sealed` on a Secure Enclave / keychain machine (1.6c, 1.7); a sealed seed copied into
+  another machine's file does not unseal (1.9).
+
+**Y9. YubiKey untouched**
+
+- [ ] Y9 `ykman piv info` equals `yk-before.txt` (9D certificate same); `ykman fido credentials list` equals
+  `fido-before.txt` (the fido2 sealer's credential is non-discoverable: no `nvolt.local` entry).
+
+---
+
+## 3. WSL (file keys incl. SSH import; no TPM in WSL)
+
+```sh
+cd /mnt/c/<folder with tpm2>; sha256sum pqvolt-linux-amd64       # e808c9d6…031e
+cp pqvolt-linux-amd64 ~/pqvolt && chmod +x ~/pqvolt; P=~/pqvolt
+mkdir -p ~/pqtest/proj ~/pqtest/keys && cd ~/pqtest/keys
+ssh-keygen -q -t ed25519 -N pq-test-pass -C pqtest -f ed; ssh-keygen -q -t rsa -b 3072 -N '' -C pqtest -f rsa
+ssh-keygen -q -t ecdsa -b 384 -N '' -C pqtest -f ec; sha256sum * > ../keys.sha256; cd ~/pqtest/proj
+NVOLT_CONFIG=~/pqtest/home-ed  $P machine init --name wsl-ed  --privkey ~/pqtest/keys/ed    # passphrase prompt
+NVOLT_CONFIG=~/pqtest/home-ed  $P init && NVOLT_CONFIG=~/pqtest/home-ed $P push -k WSL_FOO=bar
+NVOLT_CONFIG=~/pqtest/home-rsa $P machine init --name wsl-rsa --privkey ~/pqtest/keys/rsa && NVOLT_CONFIG=~/pqtest/home-rsa $P init
+NVOLT_CONFIG=~/pqtest/home-ec  $P machine init --name wsl-ec  --privkey ~/pqtest/keys/ec  && NVOLT_CONFIG=~/pqtest/home-ec  $P init
+for h in rsa ec; do echo y | NVOLT_CONFIG=~/pqtest/home-ed $P machine grant $(jq -r .id ~/pqtest/home-$h/machines/machine-info.json); done
+for h in ed rsa ec; do NVOLT_CONFIG=~/pqtest/home-$h $P run -c 'echo got:$WSL_FOO'; done
+```
+
+- [ ] 3a Init texts as in 1.2a (x25519 from ssh-ed25519, rsa, p384); the ed key asks its passphrase (hidden).
+- [ ] 3b `got:bar` three times; wraps (`.nvolt/.nvolt/wrapped_keys/default/*.json`, jq as in 1.5c): ed/ec
+  `classical-v1` x25519/p384-ecdh, rsa `v1`.
+
+```sh
+NVOLT_CONFIG=~/pqtest/home-ec $P machine upgrade --sealer software --publish-sealed
+rm -rf ~/pqtest/home-ec2; NVOLT_CONFIG=~/pqtest/home-ec2 $P machine init --name wsl-ec --privkey ~/pqtest/keys/ec
+NVOLT_CONFIG=~/pqtest/home-ec2 $P join </dev/null
+NVOLT_CONFIG=~/pqtest/home-ec2 $P join --adopt-identity </dev/null
+NVOLT_CONFIG=~/pqtest/home-ec2 $P run -c 'echo got:$WSL_FOO'
+sha256sum -c ../keys.sha256
+```
+
+- [ ] 3c upgrade: "(sealer software), 1 wrap(s) rewritten as v2", "The sealed pq seed is published in the vault".
+- [ ] 3d `join` without a terminal: "the vault in ./.nvolt lists this machine's key as machine <id>; to take
+  over that identity re-run with --adopt-identity (only for a vault you trust; nothing changed)". With
+  `--adopt-identity`: "This key is already registered in the vault as machine <id>; using that identity" and
+  "Recovered the pq seed from the vault (sealer software); cached locally"; `got:bar`.
+  (At a terminal it asks "Take over that identity? [y/N]" instead.)
+- [ ] 3e Key files unchanged (all OK).
+- [ ] 3f Optional: an `sk-ssh-ed25519`/`sk-ecdsa` key (if you have one) is refused as sign-only, pointing to
+  `machine upgrade --sealer fido2`, before any passphrase prompt.
+
+---
+
+## 4. Hyper-V Linux VM (Ubuntu 24.04, vTPM `/dev/tpmrm0`)
+
+```sh
+ls -l /dev/tpmrm0                                   # crw-rw---- root tss
+id -nG | grep -w tss || { sudo usermod -aG tss $USER; newgrp tss; }    # never run pqvolt as root
+sha256sum pqvolt-linux-amd64-tpm-static             # 413f13aa…bf0
+chmod +x pqvolt-linux-amd64-tpm-static; P=$PWD/pqvolt-linux-amd64-tpm-static; file $P   # statically linked
+export NVOLT_CONFIG=~/.pq-vm NVOLT_PKCS11_PIN=<new test PIN>
+$P pkcs11 list
+$P pkcs11 generate --token wolfPKCS11 --pkcs11-pin-mode env
+$P machine init --pkcs11 --pkcs11-uri 'pkcs11:token=wolfPKCS11;id=%01;type=private' --pkcs11-pin-mode env
+$P join vanlid/nvolt-test-vault
+```
+
+- [ ] 4a list: "Module: built-in TPM (wolfPKCS11)", "Path: builtin (linked into this pqvolt binary; no
+  --pkcs11-module needed)", a "TPM:" line, hint `pqvolt pkcs11 generate --token wolfPKCS11`.
+- [ ] 4b generate: EC P-256 (default). join: note `<vm-id>`.
+
+Grant from the PC (`Home .nvolt-c-test $TPMPIN; "y" | & $exe machine grant <vm-id> -p wintest -e default`), then on the VM:
+
+```sh
+$P pull -p wintest -e default                       # GREETING=hello-from-tpm
+fail=0; for r in 1 2 3; do for i in $(seq 20); do
+  out=$($P run -p wintest -e default -c 'echo $GREETING' 2>&1)
+  if [ $? -ne 0 ] || ! grep -q hello-from-tpm <<<"$out"; then fail=$((fail+1)); echo "$out" | tail -3; fi
+done; echo "round $r failures so far: $fail"; done; echo "TOTAL FAILURES: $fail / 60"
+$P machine upgrade --sealer tpm --publish-sealed     # then the loop again
+```
+
+- [ ] 4c Loop 0 / 60 classical (rc1 failed 2-20/20 per run here); upgrade "(sealer tpm)"; loop 0 / 60 hybrid.
+- [ ] 4d VM granter row (copy `grantees.txt` from the Mac): `$P push -p schemes -e by-vm -k WHO=by-vm`, then
+  `for id in $(cat grantees.txt); do echo y | $P machine grant $id -p schemes -e by-vm; done` -> 7x granted.
+- [ ] 4e RSA: `export NVOLT_CONFIG=~/.pq-vm-rsa`, `$P pkcs11 generate --token wolfPKCS11 --key-type rsa2048 --pkcs11-pin-mode env`,
+  machine init/join as above, grant from the PC, pull, loop -> 0 / 60.
+- [ ] 4f Embedded-module binary: `pqvolt-linux-amd64` (sha e808c9d6…) in `~/.pq-vm-emb`, with
+  `--pkcs11-module embedded` in generate and machine init; one loop -> 0 / 60.
+
+---
+
+## 5. Pixel (pqvolt Android app)
+
+Details and screenshots of each screen: `checklist-d.md`. Mac terminal from section 1 (`pq` function).
+
+**5.1 Install**
+
+- [ ] 5.1a Uninstall the old **nvolt** app (long-press > App info > Uninstall, or `adb uninstall dev.vanlid.nvolt`).
+  (The rc1 machine `wvanl-pixel-1dc14f18` was removed in 2.H.)
+- [ ] 5.1b Optional before installing: StrongBox hardware test (checklist-d §3, `connectedDebugAndroidTest …HwTest`):
+  2 tests pass, 2 fingerprint prompts.
+- [ ] 5.1c Install `~/dev/work/out/rc2/pqvolt-android.apk`: `adb install -r ~/dev/work/out/rc2/pqvolt-android.apk`
+  (pairing: checklist-d §2) -> `Success`; or copy the APK to the phone and open it in Files ("Install unknown
+  apps" once, Play Protect "Install anyway"). Optional cert check:
+  `$ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs ~/dev/work/out/rc2/pqvolt-android.apk | grep SHA-256`
+  -> `c5b2c963c131ca64970578faa16302b930cd10a95d91ce0910fb88aa2b9ff65a`.
+- [ ] 5.1d Launcher shows **pqvolt** with the new icon (shield, lattice, bolt with a dark outline; crisp at
+  home-screen size). Themed icon: no outline (known).
+
+**5.2 Token + repo by QR**
+
+```sh
+pq m-ed push -p phonetest -e default -k GREETING=hello-from-mac       # project for the phones
+pq m-ed mobile link --repo vanlid/nvolt-test-vault
+pq m-ed mobile link --repo vanlid/nvolt-test-vault --with-token        # paste a fine-grained token (test vault only, Contents R/W)
+```
+
+- [ ] 5.2a Repo-only QR: printed link `nvolt://add?repo=https%3A%2F%2Fgithub.com%2Fvanlid%2Fnvolt-test-vault`.
+  App: repo list > **Scan QR** > rationale > **Allow camera** > scan -> "Add this repo?" with the URL, no token
+  line. **Cancel** adds nothing; scan again > **Add** -> repo `vanlid_nvolt-test-vault` "org vault".
+- [ ] 5.2b `--with-token`: hidden prompt, a WARNING that the QR contains a secret, the printed link has no token.
+  App: Settings > **Scan QR** -> "A GitHub token (hidden) will be stored on this phone … replacing the current
+  token" > **Add** -> "token saved", "A token is stored." Run `clear` in the terminal.
+- [ ] 5.2c A non-pqvolt QR (any website) -> "Not a pqvolt link: …" (no token text), nothing changes.
+
+**5.3 Join with the name field**
+
+- [ ] 5.3a Repo > "Not joined" > **Join this phone**: **Machine name** prefilled `m-pixel-10` (device name; a shared
+  prefix is suggested only when all IDs in the repo share one, which the test vault's do not). "Machine ID:
+  <name>-<7 chars>" updates live.
+- [ ] 5.3b Type `a/b`: red "invalid machine name …", Join disabled; empty: "enter a machine name", Join disabled.
+- [ ] 5.3c **Join** > fingerprint -> "Joined. Ask another machine to grant <pixel-id>:" + the grant command;
+  `machines/<pixel-id>.json` on GitHub has `"hostname"` = the device name.
+
+**5.4 Grant, sync summary, reveal, lock, push**
+
+```sh
+echo y | pq m-ed machine grant <pixel-id> -p phonetest -e default
+pq m-ed push -p schemes -e by-pixel -k WHO=by-pixel && echo y | pq m-ed machine grant <pixel-id> -p schemes -e by-pixel
+```
+
+- [ ] 5.4a Repo screen **Sync** -> "Updated: N new change(s) (latest: <subject>)"; Sync again -> "Already up to
+  date". Never a bare "Up to date".
+- [ ] 5.4b phonetest > default: **Locked** + disabled **Lock**. GREETING > **Reveal** > fingerprint ->
+  `hello-from-mac`, "Hidden again in 30 s." Back: **Unlocked**; **Lock** -> **Locked**, next Reveal asks again.
+- [ ] 5.4c New value `hello-from-pixel` > **Save** -> "Saved GREETING locally, not pushed yet" + **Push now** >
+  tap -> "Pushed". Mac: `pq m-ed pull -p phonetest -e default` -> `GREETING=hello-from-pixel`.
+- [ ] 5.4d After a Save without push, Sync shows " · 1 local change(s) not pushed".
+
+**5.5 Grant screen (Pixel granter row, env `schemes/by-pixel`)**
+
+- [ ] 5.5a schemes > by-pixel > **Grant access**: the 7 `mac-*` grantees first, "no access · tap to grant", each
+  row "<hostname> · <key type> · …" (rsa, p256, p384, p521, x25519). Granted rows greyed "has access (v1)" /
+  "(hybrid v2)" / "(classical)". This phone is not listed.
+- [ ] 5.5b Tap each of the 7 > fingerprint once (if locked) > "… locally, not pushed yet" + **Push now** > Push.
+  Rows move to "has access (v1)" (rsa*) / "has access (classical)" (EC, x25519).
+- [ ] 5.5c A v1/classical row of a machine that has ML-KEM shows **Re-wrap as v2** (after section 7.H you will
+  see it on these rows; optional there).
+
+**5.6 Revoke**
+
+```sh
+echo y | pq m-ed machine grant $(jq -r .id ~/.pq/m-spare/machines/machine-info.json) -p phonetest -e default
+```
+
+- [ ] 5.6a Access screen (phonetest/default): tick `mac-spare` > **Revoke selected** > dialog (rotation) >
+  **Yes, revoke and rotate** -> "Revoked <id> from default and rotated its key; pushed". Mac pull still works.
+- [ ] 5.6b Grant `mac-spare` again (Mac), Sync, tick it > **Revoke without rotating** > dialog (old key still known)
+  -> "… without rotating (rotation pending); pushed"; red "Rotation pending: <id>" banner on Access and keys
+  screens (also after reopening). `pq m-ed status` shows the same entry.
+- [ ] 5.6c `pq m-ed rotate -p phonetest -e default`, then Sync on the phone -> banner gone.
+- [ ] 5.6d Revoking every other holder -> the core's "would leave no machine with access"-type error, nothing pushed.
+
+**5.7 About, security**
+
+- [ ] 5.7a Settings > About: exactly "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io).
+  Not affiliated with nvolt.io.", "Version 1.0.25.2 (1002503)", the github.com/vanlid/nvolt-pkcs11 link,
+  **License** (MIT with Commons Clause, both copyright lines).
+- [ ] 5.7b Screenshot in the app -> blocked / black (FLAG_SECURE); blank in Recents. Home and back -> value gone,
+  **Locked**.
+- [ ] 5.7c Fingerprint **Cancel** -> "Fingerprint: cancelled. Nothing was unlocked."
+
+---
+
+## 6. iPad / iPhone (pqvolt iOS app)
+
+Details: `checklist-e.md`. Same Mac terminal.
+
+**6.1 Install**
+
+- [ ] 6.1a Delete the old **Nvolt** app (long-press > Remove App > Delete App; also deletes its Keychain items).
+  (`wvanl-iphone-4672ac1e`, the iPad's rc1 machine, was removed in 2.H.)
+- [ ] 6.1b Sideloadly: drag `~/dev/work/out/rc2/pqvolt-ios.ipa`, pick the iPad, your Apple ID, keep bundle ID
+  `dev.vanlid.pqvolt`, **Start** -> "Done". Trust the developer (Settings > General > VPN & Device Management).
+- [ ] 6.1c Home Screen: **pqvolt**, new icon. The app fills the screen (native iPad, no 2x/iPhone window), rotates
+  to all four orientations, lists are a centered column on a full-screen iPad, Split View/Slide Over use the
+  narrow layout. Texts say "this iPad".
+
+**6.2 Token, repo by QR, join**
+
+- [ ] 6.2a Settings > token (or `mobile link --with-token` QR as in 5.2b) -> "A token is stored on this iPad."
+- [ ] 6.2b **Scan QR** (portrait and landscape: preview upright both ways) on `pq m-ed mobile link --repo
+  vanlid/nvolt-test-vault` -> sheet "Add from QR code" with the URL and "No token in this code: the token stored
+  on this iPad is kept." **Cancel** adds nothing; **Add repo** -> "Added vanlid_nvolt-test-vault". A website QR
+  -> "This is not a pqvolt QR code …".
+- [ ] 6.2c **Join this iPad**: name prefilled `m-ipad`; `/` or empty -> red error, Join disabled. **Join** (no
+  Face ID prompt) -> machine ID `m-ipad-XXXXXXX`; `machines/<ipad-id>.json` has `"hostname": "ipad"`.
+
+**6.3 Face ID, add, push, sync summary**
+
+```sh
+echo y | pq m-ed machine grant <ipad-id> -p phonetest -e default
+pq m-ed push -p schemes -e by-ipad -k WHO=by-ipad && echo y | pq m-ed machine grant <ipad-id> -p schemes -e by-ipad
+```
+
+- [ ] 6.3a Repo > Sync -> "Updated: N new change(s) (latest: …)", again -> "Already up to date".
+- [ ] 6.3b phonetest > default > GREETING > **Reveal**: one Face ID/Touch ID (first time the iOS permission text
+  "Face ID unlocks your pqvolt vault keys."), value shown, row **Unlocked**, hidden after 30 s.
+- [ ] 6.3c Visible **Add secret** button below the keys (the toolbar + does the same). Save a new GREETING > **Push
+  now** -> "Pushed"; Mac `pq m-ed pull -p phonetest -e default` shows it.
+- [ ] 6.3d App switcher shows only the lock cover; back from Home -> value gone, **Locked**.
+
+**6.4 Grant screen (iPad granter row, env `schemes/by-ipad`)**
+
+- [ ] 6.4a schemes > by-ipad > **Grant another machine…**: sections "Can be granted" (the 7 `mac-*`, grey line
+  "<host> · <key type> · <classical scheme>", e.g. "… · x25519 · x25519", "… · p521 · p521-ecdh"), "Cannot be
+  granted" (reason shown), "Already have access" ("has access (v1, rsa-oaep-sha256)", "has access (classical-v1,
+  x25519)", "has access (hybrid v2, p256-ecdh)").
+- [ ] 6.4b Select the 7 > **Grant schemes/by-ipad and push** (one Face ID) -> "Granted … and pushed"; they move to
+  "Already have access" with v1 (rsa) / classical-v1 (EC, x25519).
+
+**6.5 Revoke**
+
+- [ ] 6.5a Grant `mac-spare` on phonetest/default from the Mac; Sync. "Already have access" > circle next to
+  `mac-spare` > **Revoke without rotating** > alert > confirm -> "Revoked … without rotating (rotation pending)
+  and pushed", orange "Rotation pending: <id>" on Grant and key list, also after Sync; `pq m-ed status` too.
+- [ ] 6.5b Re-grant from the Mac, Sync, select > **Revoke selected (rotate key)** > **Revoke and rotate** ->
+  "Revoked …, rotated its key and pushed", banner gone, Reveal still works, Mac pull works.
+
+**6.6 About; no-biometry refusal**
+
+- [ ] 6.6a Settings > About: exactly "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io).
+  Not affiliated with nvolt.io.", link github.com/vanlid/nvolt-pkcs11 (issues go here), **License** (both
+  copyright lines), Version `1.0.25.2 (1002503)`.
+- [ ] 6.6b Mac-installed copy (Sideloadly onto the Apple Silicon Mac, which has no Touch ID): add the repo, Join ->
+  "Not joined: this device has no Face ID/Touch ID; it can never unlock this vault's keys (<reason>). Nothing was
+  created or pushed." No new `machines/*.json` on GitHub.
+- [ ] 6.6c Optional, iPhone: the same 6.1-6.3 on the iPhone (device word `iphone`, portrait only).
+
+---
+
+## 7. Grants across all schemes
+
+### 7.1 Which machine can hold which key
+
+| Machine type | Key types it can hold (pqvolt) | How |
+|---|---|---|
+| File key (Mac, WSL, Linux, Windows) | RSA 2048-4096 (up to 8192), P-256, P-384, P-521, X25519 | `machine init` (RSA PEM / SE) or `--privkey <SSH key>`: ssh-ed25519 -> X25519 |
+| TPM (wolfPKCS11 2.2: PC fTPM, VM vTPM) | RSA (2048/3072; 4096 if the module reports it), P-256 (default for new keys), P-384 | `pkcs11 generate --key-type …` on an empty token |
+| YubiKey / OpenSC PIV | RSA, P-256, P-384 (not P-521, not Ed25519/X25519) | keys made with ykman; pqvolt never generates/imports on PIV |
+| Secure Enclave (Mac, iPhone/iPad) | P-256 only | `machine init --key-type p256 --secure-enclave`, app Join |
+| Android (StrongBox) | P-256 only | app Join |
+| Other PKCS#11 tokens (SoftHSM, HSMs) | RSA, P-256, P-384, P-521 as the module allows | |
+
+Every machine can **wrap to** (grant) every scheme, phones included: the grantee's key type decides the scheme.
+ML-KEM is never forced by the key type; only the vault policy decides.
+
+### 7.2 Expected wrap per grantee (any granter with access, rc2)
+
+| Grantee key | v1 policy, grantee without ML-KEM | grantee with ML-KEM (any policy) | hybrid policy, grantee without ML-KEM |
+|---|---|---|---|
+| rsa2048 / rsa3072 / rsa4096 | v1 (upstream format) | `hybrid-v1` / `rsa-oaep-sha256` | refused: "machine <id> needs `nvolt machine upgrade` (vault policy: hybrid)" |
+| p256 | `classical-v1` / `p256-ecdh` | `hybrid-v1` / `p256-ecdh` | refused (same) |
+| p384 | `classical-v1` / `p384-ecdh` | `hybrid-v1` / `p384-ecdh` | refused (same) |
+| p521 | `classical-v1` / `p521-ecdh` | `hybrid-v1` / `p521-ecdh` | refused (same) |
+| x25519 | `classical-v1` / `x25519` | `hybrid-v1` / `x25519` | refused (same) |
+
+Old builds (section 8): rc1 refuses p384/p521/x25519 grantees ("unknown key_type" or "needs `nvolt machine
+upgrade` (pNNN key without a pq block)") and pq-less p256; it can still wrap RSA and p256+ML-KEM.
+
+### 7.3 Granter x grantee matrix (classical phase: envs `schemes/by-*`, grantees still without ML-KEM)
+
+Granter rows were done in their sections. Check every cell with the loop below (Mac terminal):
+
+```sh
+for e in by-mac by-se by-tpm256 by-tpmrsa by-yk by-vm by-pixel by-ipad; do
+  for n in ed rsa2k rsa3k rsa4k p256 p384 p521; do
+    printf '%-9s %-6s ' $e $n; pq m-$n pull -p schemes -e $e 2>&1 | grep -E '^WHO=|Error' | head -1; done; done
+C=~/.pq/m-ed/orgs/vanlid/nvolt-test-vault/schemes/wrapped_keys
+for e in $C/*; do for f in $e/*.json; do echo "$(basename $e) $(basename $f .json) $(jq -r '[(.version//1),(.scheme//"v1"),(.classical.alg//"-")]|@tsv' $f)"; done; done
+```
+
+| Granter (env) | rsa2048 | rsa3072 | rsa4096 | p256 | p384 | p521 | x25519 |
+|---|---|---|---|---|---|---|---|
+| Mac file key x25519 (`by-mac`, 1.5) | [ ] v1 | [ ] v1 | [ ] v1 | [ ] cl | [ ] cl | [ ] cl | [ ] cl |
+| Mac Secure Enclave (`by-se`, 1.6d) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| PC TPM P-256 (`by-tpm256`, T3) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| PC TPM RSA (`by-tpmrsa`, T6) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| PC YubiKey P-256 (`by-yk`, Y3) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| VM vTPM P-256 (`by-vm`, 4d) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| Pixel StrongBox P-256 (`by-pixel`, 5.5) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| iPad SE P-256 (`by-ipad`, 6.4) | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| WSL file keys (local vault, section 3) | - | [ ] v1 | - | - | [ ] cl | - | [ ] cl |
+
+Expected in every cell: the pull prints `WHO=<env>`; the wrap is `1 v1 -` for RSA and `2 classical-v1 <alg>`
+("cl") for the others, whoever the granter is. Granter hardware holders themselves (TPM P-384 from T7, the YubiKey,
+the VM, the phones) were granted and read in their own sections.
+
+### 7.H Hybrid phase (grantees get ML-KEM)
+
+```sh
+for n in ed rsa2k rsa3k rsa4k p256 p384 p521; do pq m-$n machine upgrade --sealer software; done
+# then re-run both loops of 7.3
+pq m-ed push -p schemes -e by-mac-h -k WHO=by-mac-h
+for id in $(tail -n +2 ~/pqtest/grantees.txt); do echo y | pq m-ed machine grant $id -p schemes -e by-mac-h; done
+for n in rsa2k rsa3k rsa4k p256 p384 p521; do pq m-$n pull -p schemes -e by-mac-h; done
+```
+
+- [ ] 7.Ha Each upgrade: "upgraded: pq SHA256:… (sealer software), N wrap(s) rewritten as v2" (its own wraps in
+  every by-* env).
+- [ ] 7.Hb The 7.3 loops: every pull still `WHO=…`; every wrap now `2 hybrid-v1 <alg>` (rsa-oaep-sha256 for RSA).
+- [ ] 7.Hc `by-mac-h`: all new grants are `hybrid-v1`; pulls OK.
+- [ ] 7.Hd Optional, phones: a fresh env granted from the Pixel/iPad to the upgraded grantees gives `hybrid-v1`
+  (the grant screens show "… + ML-KEM"); on the iPad the older v1/classical wraps of upgraded machines no longer
+  appear (rewritten); a machine still on v1 with ML-KEM shows **Re-wrap as v2**.
+
+---
+
+## 8. Policy hybrid refusals and old-build fail-closed check
+
+### 8.1 Old build (rc1) fails closed (policy still v1)
+
+```sh
+mkdir -p ~/pqtest/rc1 && cd ~/pqtest/rc1
+gh release download v1.0.25.2-rc1 -R vanlid/nvolt-pkcs11 -p nvolt-darwin-arm64 -p SHA256SUMS
+shasum -a 256 -c SHA256SUMS --ignore-missing && chmod +x nvolt-darwin-arm64; O=~/pqtest/rc1/nvolt-darwin-arm64
+cd ~/pqtest/keys
+NVOLT_CONFIG=~/.pq/rc1 $O machine init --name mac-rc1 && NVOLT_CONFIG=~/.pq/rc1 $O join vanlid/nvolt-test-vault
+RC1=$(jq -r .id ~/.pq/rc1/machines/machine-info.json)
+echo y | pq m-ed machine grant $RC1 -p schemes -e by-mac
+NVOLT_CONFIG=~/.pq/rc1 $O pull -p schemes -e by-mac                       # reading works
+G=~/.pq/rc1/orgs/vanlid/nvolt-test-vault; H=$(git -C $G rev-parse HEAD)
+NVOLT_CONFIG=~/.pq/rc1 $O push -p schemes -e by-mac -k FROM_RC1=1
+echo y | NVOLT_CONFIG=~/.pq/rc1 $O sync -e by-mac
+NVOLT_CONFIG=~/.pq/rc1 $O machine grant $(jq -r .id ~/.pq/m-spare/machines/machine-info.json) -p schemes -e by-mac <<<y
+git -C $G status --short; [ "$(git -C $G rev-parse HEAD)" = "$H" ] && echo HEAD-UNCHANGED
+git -C $G fetch -q && git -C $G status -sb | head -1        # no "ahead"/"behind" from rc1
+```
+
+- [ ] 8.1a rc1 `pull` prints `WHO=by-mac` (rc1 reads its own v1 wrap).
+- [ ] 8.1b `push` and `sync`: an error naming one of the new-scheme machines (seen on the Mac with a local vault:
+  "machine <id> previously had a v2 wrap but its pq block is missing …", or "unknown key_type" / "unsupported
+  scheme "classical-v1""), and **nothing written**: `git status --short` empty, HEAD unchanged, no new commit on
+  GitHub. Run `sync` with `-e by-mac` only (`sync` has no `-p`; it works on the auto-detected project); if it
+  says it cannot find the project, note it and rely on push.
+- [ ] 8.1c rc1 `machine grant` of an x25519/p384/p521 machine: refused, e.g. "cannot grant access: machine <id>
+  needs `nvolt machine upgrade` (p384 key without a pq block)". (`mac-spare` is x25519.)
+- [ ] 8.1d Known caveat (no check needed): an old build can still `machine grant` an **RSA** machine that has no
+  wrap yet (v1 wrap); `pqvolt status` reports such wraps.
+- [ ] 8.1e Remove the rc1 machine: `pq m-ed machine rm $RC1` (yes).
+
+### 8.2 Policy hybrid
+
+```sh
+pq m-ed vault policy --min-scheme hybrid
+```
+
+- [ ] 8.2a Refused while machines with access have no pq key, listing them ("cannot set min_scheme hybrid: N
+  machine(s) with access have no pq key; run `pqvolt machine upgrade` on each (or remove their access):" + list.
+  Expected at this point: `mac-edpp`, `mac-rsapp`, `mac-ecpp` (by-mac), the VM RSA machine (wintest) and, if
+  done, the 9D machine; not the Secure Enclave, keychain, upgraded TPM/YubiKey/VM P-256 machines or the phones.
+- [ ] 8.2b Upgrade or `machine rm` each listed machine (file keys: `machine upgrade --sealer software`; token
+  machines: `--sealer tpm` / `fido2`), then the command succeeds: "✓ Vault policy set to min_scheme hybrid".
+- [ ] 8.2c New pq-less machine: `ssh-keygen -q -t ecdsa -N '' -C pqtest -f ~/pqtest/keys/late`,
+  `pq m-late machine init --name mac-late --privkey ~/pqtest/keys/late && pq m-late join vanlid/nvolt-test-vault`;
+  `echo y | pq m-ed machine grant <late-id> -p schemes -e by-mac` -> "cannot grant access: machine <late-id> needs
+  `nvolt machine upgrade` (vault policy: hybrid)"; `pq m-late push -p schemes -e by-mac -k X=1` -> refused
+  ("no access …" / policy), nothing written.
+- [ ] 8.2d Apps: Pixel and iPad grant screens show `mac-late` as not grantable with that reason (iPad section
+  "Cannot be granted").
+- [ ] 8.2e Set back if you want: `pq m-ed vault policy --min-scheme v1` (or leave hybrid; note which).
+
+---
+
+## 9. Signer service dry run (optional; only after you set it up per `deploy/signer/README.md`)
+
+Nothing here touches a vault. The service as built polls every 5 minutes (`INTERVAL=300` in `signer.conf`); the
+ntfy trigger topic is not built yet.
+
+- [ ] 9.1 Before rc2: `cd deploy/signer && docker compose run --rm signer signer.sh --once` -> one pass, log lines
+  on stdout, nothing to sign (rc1 has no `pqvolt-android-unsigned.apk`), no ntfy message.
+- [ ] 9.2 After rc2 is cut (release has `pqvolt-android-unsigned.apk` and its attestation): within 5 minutes the
+  phone gets "pqvolt v1.0.25.2-rc2 signed (prerelease)" + sha256; the release gains `pqvolt-android.apk`; only that
+  line of `SHA256SUMS` was added.
+- [ ] 9.3 Verify the result (Mac):
+  ```sh
+  mkdir -p ~/pqtest/rel && cd ~/pqtest/rel
+  gh release download v1.0.25.2-rc2 -R vanlid/nvolt-pkcs11 -p 'pqvolt-android*.apk' -p pqvolt-ios.ipa -p SHA256SUMS
+  shasum -a 256 -c SHA256SUMS --ignore-missing
+  gh attestation verify pqvolt-android-unsigned.apk --repo vanlid/nvolt-pkcs11 --signer-workflow vanlid/nvolt-pkcs11/.github/workflows/release.yml --source-ref refs/tags/v1.0.25.2-rc2
+  $ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs pqvolt-android.apk | grep SHA-256
+  ```
+  -> all OK; attestation verified; cert `c5b2c963c131ca64970578faa16302b930cd10a95d91ce0910fb88aa2b9ff65a`.
+- [ ] 9.4 Idempotent: `docker compose run --rm signer signer.sh --once` again -> nothing to do, no new upload.
+- [ ] 9.5 CLI assets too: `gh release download v1.0.25.2-rc2 -R vanlid/nvolt-pkcs11 -p pqvolt-windows-amd64.exe -p nvolt-windows-amd64.exe`,
+  `gh attestation verify pqvolt-windows-amd64.exe -R vanlid/nvolt-pkcs11` OK; both files have the same sha256.
+
+---
+
+## 10. Results
+
+| # | Area | Result (pass / fail / skipped) | Notes (error text, counts, TPM AES-256 or -128, prompt counts) |
+|---|---|---|---|
+| 0 | Prerequisites, hashes, version | | |
+| 1.2-1.5 | Mac SSH import, passphrase, classical grants | | |
+| 1.6-1.7 | Mac Secure Enclave, keychain sealer | | |
+| 1.8 | status / rm / --no-rotate / rotate | | |
+| 1.9 | tampered sealed seed (optional) | | |
+| T1 | TPM RSA: backup line, 3x20 | | failures: /60 |
+| T2 | TPM P-256 classical, 3x20 | | failures: /60 |
+| T4-T5 | TPM sealer, publish, fresh home, lost cache, 3x20 | | failures: /60 |
+| T6 | TPM RSA hybrid, 3x20 | | failures: /60 |
+| T7 | TPM P-384, P-521 refusal, import refusal | | |
+| 2.H | old phone machines removed | | rotated / pending |
+| Y1-Y3 | YubiKey list, P-256 classical join/grant | | KEY_HISTORY needed? |
+| Y4-Y5 | fido2 upgrade, fresh home recovery | | prompts: |
+| Y6 | 9D read-only (optional) | | |
+| Y9 | YubiKey unchanged | | |
+| 3 | WSL file keys, adoption | | |
+| 4 | VM vTPM P-256 / RSA / embedded, 3x20 | | failures: /60 /60 /60 |
+| 5 | Pixel | | |
+| 6 | iPad (iPhone optional), Mac no-biometry refusal | | |
+| 7.3 | matrix classical | | cells failed: |
+| 7.H | matrix hybrid | | |
+| 8.1 | rc1 fail-closed | | error text: |
+| 8.2 | hybrid policy refusals | | final policy: |
+| 9 | signer (optional) | | |
+
+### 10.C Cleanup
+
+- [ ] Keychain: `security delete-generic-password -s nvolt-pq -a <mac-se id>` and `-a <mac-kc id>` (login
+  keychain); `security dump-keychain ~/Library/Keychains/login.keychain-db | grep -c '"svce"<blob>="nvolt-pq"'` -> 0
+  (unless your real identity uses the keychain sealer).
+- [ ] Test vault: remove the test machines you no longer need (`pqvolt machine rm …` from a machine with access),
+  or reset the repo to README.md only. Revoke the fine-grained test tokens on GitHub.
+- [ ] Delete scratch homes: Mac `~/.pq`, `~/pqtest`; PC `.pq-*` (keep `.nvolt-c-test` and the manual token copy
+  until you are done with rc1 comparisons); WSL `~/pqtest`; VM `~/.pq-vm*`.
+- [ ] Phones: keep pqvolt installed (it is the rc2 app); delete it only if you want to start over.
