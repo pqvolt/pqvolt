@@ -195,6 +195,27 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
      and the row then says "has access (hybrid v2)".
    If a machine is in "Can be granted": select it > **Grant phonetest/default and push**. Expected: "Granted … and
    pushed", and it moves to "Already have access".
+9. Optional, **revoke from the phone** (rc2). Use a machine you can spare and re-grant afterwards, e.g. the Pixel
+   from checklist D (`wvanl-pixel-…`), never the Mac of step 3 (it must keep access). Below it is called `<spare>`.
+   - Grant screen > "Already have access": tap the circle next to the spare machine. Expected: a red checkmark (several can be
+     selected; this iPhone itself is never listed).
+   - **Revoke without rotating** > the alert says the machine "will lose access … but its key is NOT rotated: the
+     removed machines still know the old key until you rotate". Tap **Revoke without rotating**; Face ID if locked.
+     Expected: "Revoked … without rotating (rotation pending) and pushed", and an orange **Rotation pending: <spare>**
+     banner on the Grant screen and the key list. It is still there after **Sync**; `nv status` on the Mac shows it too.
+   - Re-grant the spare machine from the Mac, Sync, select it again > **Revoke selected (rotate key)** > the alert
+     says the key is rotated > **Revoke and rotate**. Expected: "Revoked …, rotated its key and pushed"; the banner
+     is gone; **Reveal** still works (this iPhone stays unlocked with the new key); `nv pull` on the Mac still works.
+   - A refusal is shown verbatim, e.g. revoking the last other holder where nobody would keep access:
+     "revoke: no machine would keep access to default".
+   Afterwards re-grant `<spare>` from the Mac (`nv machine grant <spare> -p phonetest -e default`).
+
+### 7a. About and license (rc2)
+
+Settings > About. Expected, exactly: "Made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io). Not affiliated
+with nvolt.io.", a link **github.com/vanlid/nvolt-pkcs11 (issues go here)** that opens that page, **License** (the
+full MIT with Commons Clause text, starting "MIT License with Commons Clause", with both "Copyright (c) 2025
+nvolt.io" and "Portions Copyright (c) 2025-2026 vanlid"), and Version `1.0.25.2 (1002503)`.
 
 ## 8. Background re-locks
 
