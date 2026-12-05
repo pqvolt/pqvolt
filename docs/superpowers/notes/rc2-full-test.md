@@ -937,6 +937,23 @@ Nothing here touches a vault. The signer is ntfy-triggered (no polling): `releas
 
 ---
 
+## Item 24 (PIN and protection levels)
+
+TPM token stores: the rc2 module derives the PIN hash and the token key with PBKDF2-HMAC-SHA256 (600000
+iterations, salt = token seed) on Windows and Linux (24 A). Use scratch homes and scratch token stores only
+(`WOLFPKCS11_TOKEN_PATH` inside the scratch folder), never your real `~/.nvolt/pkcs11`.
+
+- [ ] 24.A.1 PC (PowerShell, scratch home + `$env:WOLFPKCS11_TOKEN_PATH="$env:NVOLT_CONFIG\pkcs11"`, empty folder):
+  `pqvolt pkcs11 generate --pkcs11-module embedded --token wolfPKCS11` with a test PIN (e.g. `2424`), then
+  `pqvolt pkcs11 list` -> the token and the new key are listed. A second command that logs in (e.g.
+  `pqvolt machine init --pkcs11 ...` from section 2 with that scratch token) works with the same PIN; a wrong PIN
+  -> "CKR_PIN_INCORRECT". Each login takes noticeably longer than in rc1 (about a second): expected (PBKDF2).
+- [ ] 24.A.2 Same on the Hyper-V VM (`/dev/tpmrm0`, scratch `WOLFPKCS11_TOKEN_PATH`).
+- [ ] 24.A.3 Note for C (not testable before C lands): a token store made by rc1/p11 does NOT log in with an
+  A-only build ("CKR_PIN_INCORRECT"); the shipped rc2 migrates it (item 24 C steps, added with C).
+
+---
+
 ## 10. Results
 
 | # | Area | Result (pass / fail / skipped) | Notes (error text, counts, TPM AES-256 or -128, prompt counts) |
