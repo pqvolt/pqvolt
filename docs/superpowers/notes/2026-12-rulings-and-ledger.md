@@ -973,6 +973,7 @@ KEEP (never renamed):
   the "not affiliated" notice. nvolt.io / install.nvolt.io are never shown as this fork's install source or contact;
   workflow COMMENTS about the upstream R2 channel stay accurate.
 - This fork's GitHub slug `vanlid/nvolt-pkcs11` (user ruling: the repo stays, see "repository name").
+- FIDO2 credential user entity name `nvolt` (seal_fido2_windows.go) and keychain item label `nvolt ML-KEM-768 seed needed for v2 wraps` (keychain_darwin.go): stored with existing credentials/items, changing would orphan or confuse them.
 - Android signer: vault project `nvolt-android-signing`, keystore key alias `nvolt`, data dir `/data/nvolt`.
 - CI internals: build tag `nvolt_dev`, Gradle properties `-Pnvolt.aar` / `-Pnvolt.unsigned`, `nvoltcore.aar`,
   CI temp dirs.
@@ -989,7 +990,8 @@ Rulings (PC worker task item28b-strings):
   item 14 "left for a follow-up"); the apps' fakes already use the same text (item 28 apps), so fake and real core now agree.
 - Ruling (undecided, left as is): the FIDO2 credential's user entity name `nvolt` (Windows Hello may show it) and
   the keychain item label "nvolt ML-KEM-768 seed needed for v2 wraps" (Keychain Access shows it). Both are stored
-  with existing credentials/items; changing them affects only new ones. Allowlisted with "undecided".
+  with existing credentials/items; changing them affects only new ones. Allowlisted; later decided KEEP (see KEEP list).
+- Ruling (item 1, make clean): `make clean` no longer touches `~/.nvolt` or `~/.nvolt-ilya` (it removed a real machine identity and TPM token store) — user safety request — cost if wrong: none; dev identity reset is `pqvolt machine forget <id>`.
 - Note: ci.yml ignores docs-only pushes/PRs (`paths-ignore: docs/**, **/*.md`), so a docs-only change runs the check
   only with the next code change or a manual run.
 
