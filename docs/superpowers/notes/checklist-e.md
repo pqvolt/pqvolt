@@ -193,10 +193,14 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
    - "Can be granted": machines without access that can be granted. Only these can be selected.
    - "Cannot be granted": machines without access that the vault refuses, with the reason in orange (e.g.
      "… needs `pqvolt machine upgrade` (vault policy: hybrid)").
-   - "Already have access": greyed, "has access (v1)" or "has access (hybrid v2)". The Mac is here, so there is no
-     re-grant. If a machine's wrap is v1 and it has ML-KEM, there is a **Re-wrap … as v2 and push** row.
+   - "Already have access": greyed, with the wrap scheme and the machine key's classical scheme, e.g.
+     "has access (hybrid v2, p256-ecdh)", "has access (v1, rsa-oaep-sha256)" or, for an EC/X25519 machine
+     without ML-KEM in a classical vault, "has access (classical-v1, x25519)". The Mac is here, so there is no
+     re-grant. If a machine's wrap is v1 or classical-v1 and it has ML-KEM, there is a **Re-wrap … as v2 and push** row.
      Tapping it unlocks (Face ID if locked), re-wraps and pushes: "Re-wrapped … as v2 on phonetest/default and pushed",
-     and the row then says "has access (hybrid v2)".
+     and the row then says "has access (hybrid v2, …)".
+   - Machines without access show the classical scheme a grant would use at the end of their grey line, e.g.
+     "Pixel · p256 + ML-KEM · p256-ecdh" (key types: rsa, p256, p384, p521, x25519).
    If a machine is in "Can be granted": select it > **Grant phonetest/default and push**. Expected: "Granted … and
    pushed", and it moves to "Already have access".
 9. Optional, **revoke from the phone** (rc2). Use a machine you can spare and re-grant afterwards, e.g. the Pixel
@@ -271,6 +275,24 @@ The Secure Enclave key is `biometryCurrentSet`: changing the enrolled face inval
 3. If you ever install it under another bundle ID or Apple ID, it is a different app with its own empty Keychain.
    The repo would also be missing (its data is app-private), so you would join again from scratch.
    The old `com.vanlid.nvolt` (Nvolt, rc1) install keeps its items until it is deleted.
+
+## 11a. iPad: the app runs natively (rc2 item 23 B)
+
+From rc2 the app is built for iPhone **and** iPad (TARGETED_DEVICE_FAMILY "1,2"). Before, the iPad ran the iPhone
+app in compatibility mode (a phone-sized window), which is why it joined with the hostname "iPhone".
+- Reinstalling: switching the device family does **not** change the bundle ID (`dev.vanlid.pqvolt`). Installing the
+  new IPA with Sideloadly over an existing rc2 install on the iPad is an in-place update: the repo, the token and the
+  Keychain items stay, and an iPad already joined keeps its machine ID (stored IDs are never recomputed, so an iPad
+  joined as `…-iphone-…` keeps that name; re-join only if you want a `…-ipad-…` ID).
+- Expected on the iPad: the app fills the screen (no iPhone-sized window, no 2x button). It rotates to all four
+  orientations; the iPhone stays portrait only. It also works in Split View / Slide Over / a resized window
+  (then it uses the narrow iPhone layout). Texts say "this iPad" instead of "this iPhone". On a full-screen
+  iPad the lists are a centered column (about 720 points wide), not stretched across the screen.
+- Join on the iPad prefills `<prefix>-ipad` (or `m-ipad`) and sends the hostname `ipad`.
+- **Scan QR** on the iPad, in portrait and landscape: the camera preview is upright in both (the sheet is a
+  centered card on the iPad), and a code from `pqvolt mobile link` is read.
+- Face ID / Touch ID on the iPad: Join refuses an iPad without enrolled biometrics (step 5a); with Touch ID or
+  Face ID enrolled, Reveal works as on the iPhone (one prompt).
 
 ## 12. Device-only hardware tests (optional, needs Xcode signing)
 
