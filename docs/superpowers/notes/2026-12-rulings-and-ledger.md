@@ -1287,3 +1287,19 @@ Findings: PC finding 5 (~/dev/work/pc-worker/tasks/full-test-pc-rerun.finding-5.
 ## rc2 process lesson: build every tag combination the release builds (2026-12-05)
 
 `033fb9e` (the ui.Success % fix) left an unused `strings` import in `internal/cli/pkcs11_devcmds.go`, a file only compiled with `-tags nvolt_dev` (the dev-channel release builds). My local pre-push checks did not compile that tag set, so `24c986a` was pushed with a broken dev build: release run 47560255036 failed on every build job (the PC caught it; ci.yml's "Build nvolt_dev pkcs11 code" step would have failed too). Fixed in `bb5358b`. Ruling (controller): the pre-push local check list now includes `CGO_ENABLED=0 go build -tags "pkcs11 nvolt_dev" ./...` and the GOOS=windows variant (the two commands in ci.yml) besides vet/test for the plain and `-tags pkcs11` sets — cost if wrong: one wasted dev build per mistake.
+
+## rc2 item 27 I follow-up: build-tags check (2026-12-05)
+
+User ruling: "yes" (2026-12-05) to the PC worker's proposal of a pre-commit check plus a CI build-tag job, after the dev-build break of `033fb9e` (see the process lesson above).
+
+Done:
+- `scripts/check-build-tags.sh --staged | --all`: gofmt (staged: index content of the staged .go files; all: every tracked .go file), then `go vet ./...` for every tag set the releases use, derived from release.yml (matrix `tags:` values `pkcs11 tpm_embed`, `pkcs11`, none, `tpm_static`; the dev channel adds `nvolt_dev` to each): none, `pkcs11`, `pkcs11 tpm_embed`, `nvolt_dev pkcs11`, `nvolt_dev pkcs11 tpm_embed`, each for GOOS linux, darwin and windows with CGO_ENABLED=0 (15 vets, 4 in parallel), plus `tpm_static` and `nvolt_dev tpm_static` (linux, cgo). One output line per set; a failure prints `FAIL go vet <os> tags=[<set>]` and the compiler output; exit 1. `--staged` exits 0 in ~20 ms when no .go/go.mod/go.sum file is staged.
+- tpm_embed needs the git-ignored `internal/pkcs11/dist/module.bin`: supplied as an empty placeholder through `go vet -overlay` (temp dir, removed on exit); nothing is created in the tree.
+- `.githooks/pre-commit` (runs `--staged`), `scripts/setup-hooks.sh` (sets `core.hooksPath=.githooks`, idempotent, prints what it did), README "Contributing" > "Hooks". Not enabled by this commit: the controller runs setup-hooks.sh per worktree.
+- CI: job `build-tags` in ci.yml (`needs: gate`, `if: needs.gate.outputs.go == 'true'`, checkout + setup-go as the other jobs, `scripts/check-build-tags.sh --all`); not a required check. The existing "Build nvolt_dev pkcs11 code" step stays. `scripts/test-check-build-tags.sh` (temp git repo: clean tree passes; `--staged` with no Go files is silent and 0; an unused import under `nvolt_dev && pkcs11` fails naming `tags=[nvolt_dev pkcs11]` while none/`pkcs11` still pass; gofmt failure reported) runs in the `test` job.
+- Measured (Mac mini M4, warm cache): `--all` 14 s on the first run after the build cache was cold for the dev/darwin/windows sets, 2.7 s warm; fixture test 2 s. Expect roughly 1-2 min on a cold CI runner.
+
+Skipped, and where:
+- `tpm_static` and `nvolt_dev tpm_static`: need cgo, a C compiler and the wolf static archives + headers (`internal/pkcs11/dist/static`, from build/pkcs11/build-module.sh). Skipped on macOS (not linux) and wherever the headers are absent, printed as `skipped (<reason>)`; run automatically when the headers exist. Not run in the `build-tags` CI job (it must stay light: no wolf build); they compile in the `tpm-swtpm` job (`-tags tpm_static` tests) and in release.yml. Real compile errors in a run set are never masked. The unused-import class of bug in a `pkcs11 || tpm_static` file is still caught by the `pkcs11` sets.
+
+Post-rc2: golangci-lint. Not installed here and not run anywhere; `.golangci.yml` uses deprecated linters (gosimple, typecheck) and `govet enable-all`, so a first run needs triage and would not be clean/quick. Not added to CI.
