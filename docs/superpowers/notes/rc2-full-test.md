@@ -937,6 +937,89 @@ Nothing here touches a vault. The signer is ntfy-triggered (no polling): `releas
 
 ---
 
+## Item 25 (fail-closed follow-ups)
+
+Needs a build that contains item 25 (feat/hybrid-mobile after the item 25 merge: the dev release from the
+dev-channel run, or `go build -o ~/pqtest/i25/pqvolt ./cmd/pqvolt` from the merged checkout). The
+dev.205 test builds above do NOT have it. Mac, local vaults only (no GitHub, no real `~/.nvolt`):
+
+```sh
+P25=~/pqtest/i25/pqvolt            # the item-25 build
+q() { local h=$1; shift; NVOLT_CONFIG=~/.pq/i25-$h "$P25" "$@"; }
+rm -rf ~/pqtest/i25/v ~/.pq/i25-*; mkdir -p ~/pqtest/i25/v && cd ~/pqtest/i25/v
+q a machine init --name i25a && q a init && q a push -e default -k A=1
+M=$(dirname "$(find .nvolt -type d -name machines)")   # policy.json lives next to machines/
+```
+
+### I25.B v1 wrap refused under policy hybrid
+
+```sh
+echo '{"min_scheme":"hybrid"}' > "$M/policy.json"     # by hand: `vault policy` refuses while a1 has no pq key
+q a run -e default -c 'echo A=$A'; echo "exit=$?"
+q a status | grep -i 'policy\|remain'
+q a machine upgrade --sealer software
+q a run -e default -c 'echo A=$A'
+rm "$M/policy.json"
+```
+
+- [ ] I25.B1 `run` fails (exit 1): "wrap is not hybrid: machine i25a-… holds a v1 wrap in environment default, but
+  the vault policy requires hybrid; refused (fix: run `pqvolt machine upgrade` on machine i25a-… …)". `A=1` is NOT printed.
+- [ ] I25.B2 `status`: "Policy: min_scheme hybrid" and "⚠ 1 v1 wraps remain (policy hybrid)".
+- [ ] I25.B3 `machine upgrade`: "… 1 wrap(s) rewritten as v2"; then `run` prints `A=1`.
+
+### I25.D last holder of an environment needs --force
+
+```sh
+q b machine init --name i25b && q b join
+echo n | q b push -e solo -k S=1              # "n": do not grant i25a, so i25b alone holds solo
+B=$(jq -r .id ~/.pq/i25-b/machines/machine-info.json)
+echo yes | q a machine rm $B; echo "exit=$?"
+echo yes | q a machine rm --force $B; echo "exit=$?"
+ls "$M/wrapped_keys/solo/" "$M/machines/"
+```
+
+- [ ] I25.D1 Without `--force`: exit 1, "refusing: removing i25b-… would leave no machine holding the key of solo
+  (its secrets would become unreadable); grant another machine first, or pass --force to retire it (nothing changed)".
+- [ ] I25.D2 With `--force`: "WARNING: --force: NO machine will be able to open solo any more (its secrets stay,
+  unreadable for everyone)", then "✓ Removed i25b-…"; `wrapped_keys/solo/` is empty and `machines/` lists only
+  i25a (+ the marker).
+
+### I25.F declined confirmation, status, verify
+
+```sh
+q c machine init --name i25c && q c join
+C=$(jq -r .id ~/.pq/i25-c/machines/machine-info.json)
+echo n | q a machine grant $C -e default; echo "exit=$?"
+q a vault verify | tail -3
+```
+
+- [ ] I25.F1 Declined grant: "Aborted", then "Error: aborted at the confirmation prompt: access not granted", exit 1
+  (was exit 0). Same for `machine rm` answered with anything but `yes` ("… nothing removed").
+- [ ] I25.F2 `vault verify` ends with "Vault is functional but has warnings" or "healthy" (no structure error).
+- [ ] I25.F3 Org vault (test vault, any home from section 1, from `~/pqtest/keys`): `pq m-ed vault verify` lists
+  "Can access 'schemes/by-mac'" etc. per project and "Vault structure is valid" (before item 25 it reported
+  "required directory missing: …/secrets" and checked no environment).
+- [ ] I25.F4 In section 8.2 (policy hybrid), `pqvolt status` shows a classical-v1 grant as `classical` (not `v2`)
+  and, if any are left, "⚠ N classical-v1 wraps remain (policy hybrid)". Machines listed by a "remain" line can
+  no longer read those environments (I25.B); run `machine upgrade` on them or rewrap from another machine.
+
+- [ ] I25.F5 Known, no step needed: a machine file whose `id` contains `/`, `\`, `..` or control characters
+  (only a broken or malicious writer makes one) stops every command that lists machines, with "machine file
+  <name>.json: invalid machine name …; fix or remove that file". That includes `status`, `machine list`,
+  `machine rm` of that entry, the apps' access screens, and reads by pq-less machines in a hybrid-marker vault.
+  The fix is manual: delete `machines/<name>.json` in the vault clone, commit and push.
+
+### I25.A release gate (after the dev-channel run)
+
+- [ ] I25.A1 The dev release lists all 6 `pqvolt-{linux,windows,darwin}-{amd64,arm64}[.exe]`, the 4
+  `wolfpkcs11-tpm-{linux-amd64,linux-arm64}.so` / `-{windows-amd64,windows-arm64}.dll` and the 4 `-debug` modules.
+  The github-release job log shows "check-release-assets: all 14 required dev-channel assets present". (A missing
+  one now fails the job and publishes nothing.)
+
+Cleanup: `rm -rf ~/pqtest/i25 ~/.pq/i25-*`.
+
+---
+
 ## 10. Results
 
 | # | Area | Result (pass / fail / skipped) | Notes (error text, counts, TPM AES-256 or -128, prompt counts) |
@@ -965,6 +1048,7 @@ Nothing here touches a vault. The signer is ntfy-triggered (no polling): `releas
 | 8.1 | rc1 fail-closed | | error text: |
 | 8.2 | hybrid policy refusals | | final policy: |
 | 9 | signer (optional) | | |
+| I25 | item 25: B1-B3, D1-D2, F1-F4, A1 | | |
 
 ### 10.C Cleanup
 
