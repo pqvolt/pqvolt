@@ -1441,18 +1441,18 @@ Report: which prompts appeared, 29.1b/29.2b output, the two ykman comparisons, a
 | 1.6-1.7 | Mac Secure Enclave, keychain sealer | pass, no dialogs; 1.6c wording differs | see 10.M |
 | 1.8 | status / rm / --no-rotate / rotate | pass | see 10.M |
 | 1.9 | tampered sealed seed (optional) | pass | see 10.M |
-| T1 | TPM RSA: backup line, 3x20 | | failures: /60 |
-| T2 | TPM P-256 classical, 3x20 | | failures: /60 |
-| T4-T5 | TPM sealer, publish, fresh home, lost cache, 3x20 | | failures: /60 |
-| T6 | TPM RSA hybrid, 3x20 | | failures: /60 |
-| T7 | TPM P-384, P-521 refusal, import refusal | | |
-| 2.H | old phone machines removed | | rotated / pending |
-| Y1-Y3 | YubiKey list, P-256 classical join/grant | | KEY_HISTORY needed? |
-| Y4-Y5 | fido2 upgrade, fresh home recovery | | prompts: |
+| T1 | TPM RSA: backup line, 3x20 | pass (substitute) | Backup line + `pkcs11.backup-done` seen on first command. The plan's `.nvolt-c-test` holds no machine; m-Gigabyte-jcgTChP (`.nvolt-c-rep-nvolt-1`) has an unknown PIN, so 3x20 ran on the migrated rc1 RSA store from 24.C.1: 0/60 |
+| T2 | TPM P-256 classical, 3x20 | pass | Fresh home `.pq2-p256`, test PIN, own project `pctest`. Generate/refusal/join OK, wrap classical-v1/p256-ecdh, 0/60. `list -v` (env PIN) still shows "curve hidden until login" (finding e) |
+| T4-T5 | TPM sealer, publish, fresh home, lost cache, 3x20 | pass | sealer tpm, AES-256 (no -128 line), sealed_seed {tpm,1}, NVPQ2, hybrid-v1, 0/60. T5: same ID, "Recovered the pq seed from the vault (sealer tpm)", lost cache restored |
+| T6 | TPM RSA hybrid, 3x20 | pass (substitute) | New RSA-2048 TPM machine `.pq2-rsa`: grant, sealer tpm + publish, 0/60, 7x granted (by-tpmrsa) |
+| T7 | TPM P-384, P-521 refusal, import refusal | pass / minor | P-384 created + joined. P-521 refused with the expected text, but an initialized empty store is left behind (finding c). Import refusal not run |
+| 2.H | old phone machines removed | pass | Refused for demo/default (no access), then `--no-rotate`: removed, "Rotation pending: demo/default …" in status |
+| Y1-Y3 | YubiKey list, P-256 classical join/grant | **FAIL** | List OK (slot 95 shown as `EC P-256 id 24`, no slot labels; no KEY_HISTORY needed). Enrolment of slot 95 fails: "failed to enroll PKCS#11 key: no RSA private key found for id 18" (finding 2). `join --pkcs11` then creates a software identity (finding 3) |
+| Y4-Y5 | fido2 upgrade, fresh home recovery | Y4 pass (on a software machine) / Y5 blocked | fido2 sealer: 3 prompts (dialog offers Security key + Android, never Windows Hello: finding 4), published {fido2,1}, NVPQ2, hybrid-v1, 2 runs touch+PIN OK. Y5 blocked by finding 2 |
 | Y6 | 9D read-only (optional) | | |
-| Y9 | YubiKey unchanged | | |
+| Y9 | YubiKey unchanged | pass (PIV) | `ykman piv info` equals the before-snapshot (9D same). The FIDO list needs an admin shell (ykman on Windows): not compared |
 | 3 | WSL file keys, adoption (optional, CI covers) | | |
-| 4 | VM vTPM P-256 / RSA / embedded, 3x20 | | failures: /60 /60 /60 |
+| 4 | VM vTPM P-256 / RSA / embedded, 3x20 | classical pass / **hybrid FAIL** | Classical 0/60 0/60 0/60. After `machine upgrade --sealer tpm`, every run fails: "sealing key nvolt-pq-seal-<id> is not on this token" (finding 1, regression vs rc1, both Linux builds) |
 | 5 | Pixel | | |
 | 6 | iPad (iPhone optional), Mac no-biometry refusal | | |
 | 7.3 | matrix classical | | cells failed: |
@@ -1462,7 +1462,7 @@ Report: which prompts appeared, 29.1b/29.2b output, the two ykman comparisons, a
 | 9 | signer (optional) | | |
 | I25 | item 25: B1-B3, D1-D2, F1-F4, A1 | B1-B3, D1-D2, F1-F3 pass (Mac); F4, A1 not run | see 10.M |
 | I27 | item 27: smoke summaries, Windows TPM probe | | TPM on hosted Windows: yes / no |
-| 26 | machine forget: M1-M4, K1-K3, T1-T4, Y1-Y2, S1, 10.C forget | | |
+| 26 | machine forget: M1-M4, K1-K3, T1-T4, Y1-Y2, S1, 10.C forget | PC: T1 pass, T2 offer OK, T3 pass, T4 minor, Y1 pass | T2's `y` landed as no (blind prompts), so deletion is covered by T3. T4: after rotate-pq, still offers `nvolt-pq-seal-<id>.old (if present)` (finding g). Mac rows: Mac session |
 | 28 | docs read-through: 28.1-28.7 | | nvolt left in: |
 
 ### 10.M Mac run (automated, 2026-12-05, binary tpm2/mac/pqvolt dev.352.gb57d876)
@@ -1487,6 +1487,42 @@ All via `pq()` with scratch homes `~/.pq/m-*`, test vault `vanlid/nvolt-test-vau
 - 26.K1-K3 PASS (also via pty): rebind output as documented, `n` -> "Kept. Remove it later with: pqvolt machine forget --retired"; `forget --retired` deleted private_key.pem, `ls -ld` shows a directory, shasum OK, run A=1; full forget (repeated in home i26-s because the first full forget's output was swallowed): "Not touched: - key file: .../rsa-ossh your key file (referenced in place with --privkey): never touched", sealed seed, key-file reference and machine-info deleted, shasum OK.
 
 Human list (Mac): 1.4a (typed passphrases), 1.4c (variable ignored at a terminal), Item 29 fido2 touches, sections 5/6/9. 1.6/1.7 needed no human here.
+### 10.P PC worker run (2026-12-05, dev.352 CI build sha 7d3be341…, attested; VM: dev release Linux builds)
+
+Item 24 on the PC (scratch stores, test PINs):
+- **24.A.1 / B.1 / B.3:** pass. Login 0.15 s, "TPM-bound, PIN checked by TPM", wrong PIN gives CKR_PIN_INCORRECT, set-pin 2424→5757 (script mode) works. The `Get-Tpm` LockoutCount was not read (needs admin).
+- **24.C.1:** pass. Wrong PIN: no migration, still "PIN in software". Right PIN: "Migrated … (same PIN)", deleted the backups, decrypt. rc1 on the migrated store fails. `--keep-backup` keeps it, and rc1 opens a copy of the backup.
+- **24.C.2:** pass. Prompt mode, "Choose a new token PIN" → "(new PIN)"; the old PIN fails and the new one works.
+- **24.C.3:** pass. `--rotate-pq`: warning, "Destroyed the previous post-quantum sealing key", git-history line, new pq fingerprint. Without the flag: the "was not rotated" note.
+- **24.H.1:** pass. pin_mode none: the "bound to this machine" line, 2 runs + sealer tpm without a PIN.
+- **24.D.1:** both YubiKey keys show "existed outside the token (imported)".
+- **24.C.4 (real token):** NOT run. Held until the blockers are fixed, so the store is migrated once, on the final build.
+
+Item 24 on the VM: **24.A.2 / B.5 / C.5:** pass (login 0.17 s, set-pin, rc1 store migrated).
+
+Findings (details in pc-worker/tasks/full-test-pc.finding-1.txt / -2.txt):
+1. **BLOCKER:** the Linux TPM sealer can't unseal in a new process (VM, both builds, any key, rc1 works).
+2. **BLOCKER:** YubiKey P-256 (slot 95) enrolment: "no RSA private key found for id 18".
+3. **Fail-open:** `join --pkcs11` creates a software identity after a failed PKCS#11 enrolment.
+4. The fido2 dialog offers Android (phone) as well as Security key.
+
+Smaller findings:
+- a) "Running:" line uses the command as a format string (`%!G(MISSING)`).
+- b) `run -c` uses sh on Windows.
+- c) P-521 refusal leaves an empty store.
+- d) Prompt mode without a console: "read PIN: The handle is invalid".
+- e) `list -v` with an env PIN doesn't reveal the EC curve.
+- f) The plan's `.nvolt-c-test` is the wrong home.
+- g) 26.T4 leftover `.old` offer after rotation.
+
+Not run on the PC:
+- Y5, 24.E.1, 26.Y2 and Item 29 (blocked by finding 2);
+- Y6 (optional, real 9D);
+- 24.B.2 copy test;
+- 24.F (no 9C key, one YubiKey);
+- 24.G;
+- section 7 reads (the granter rows by-tpm256/by-tpmrsa exist; by-yk was made by a software machine, now removed).
+Test vault: the VM deploy key "rc2 full test VM (delete after test)" id 172215428 is to be deleted at cleanup.
 
 ### 10.C Cleanup
 
