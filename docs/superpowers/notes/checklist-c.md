@@ -53,9 +53,14 @@ done (they only hold test keys; the test vault keeps two test machines and the p
      session); a second PIN prompt in one command is a bug, report it.
    - **AES-128 fallback:** upgrade succeeds and prints exactly
      `TPM supports only AES-128 for sealing (≈64-bit post-quantum margin)`; `pull` as above.
-   - **Unsupported:** upgrade fails with an error ending in
-     ``use `nvolt machine upgrade --sealer software` instead``. Run
-     `nvolt machine upgrade --sealer software` instead.
+   - **Unsupported:** upgrade fails with an error (starting `tpm sealer: token cannot ...`)
+     ending in
+     ``there is no TPM fallback yet (TPM2 seal is not built) and the software sealer needs ~/.nvolt/private_key.pem, which a PKCS#11 machine does not have: this machine stays v1 — keep the vault policy at v1 — or use a YubiKey (`nvolt machine upgrade --sealer fido2`) or another machine``.
+     Do **not** run `--sealer software` on this machine: its key is on the TPM, so there is
+     no `~/.nvolt/private_key.pem` to key the software sealer (since rc2 nvolt says so;
+     rc1 wrongly suggested it). The machine stays v1: it can only use vaults whose policy
+     is v1, so for this check set the test vault back with `nvolt vault policy --min-scheme v1`
+     (from a machine that may write it), or skip the push/pull lines. Report the error text.
 
    Report which of the three you got.
 
