@@ -67,7 +67,7 @@ empty storage: it does NOT update the rc1 "nvolt" app (`dev.vanlid.nvolt`) and c
    `adb uninstall dev.vanlid.nvolt`. That deletes its token, sealed keys and the phone's keys.
 2. Install pqvolt (below). The launcher shows **pqvolt** with the new icon.
 3. The phone must **rejoin once**: rc1's machine (e.g. `wvanl-pixel-1dc14f18`) cannot be adopted any more (its
-   keys belonged to the old app and are gone). On another machine remove it: `nvolt machine rm wvanl-pixel-1dc14f18`
+   keys belonged to the old app and are gone). On another machine remove it: `pqvolt machine rm wvanl-pixel-1dc14f18`
    (the CLI name `nvolt` still works as an alias of `pqvolt`), then do step 5 (token, add repo, Join) and step 6.2
    (grant the new ID).
 
@@ -124,7 +124,7 @@ rejoin once (step 4). The adoption code stays for pqvolt-to-pqvolt updates and d
    - Name check: type `a/b`. Expected: the field turns red with "invalid machine name … must not contain '/', '\' or
      '..'" and **Join** is disabled. Clear it: "enter a machine name", Join disabled. Put the suggested name back.
    **Join**. Touch the sensor when asked ("Protect this phone's vault key").
-   Expected: "Joined. Ask another machine to grant <machine-id>:" with the `nvolt machine grant …` command.
+   Expected: "Joined. Ask another machine to grant <machine-id>:" with the `pqvolt machine grant …` command.
    On GitHub the repo now has `machines/<machine-id>.json`. Use this ID as `<machine-id>` below
    (pqvolt always joins with a new ID; the rc1 ID is not kept, see 4a).
 
@@ -169,9 +169,9 @@ full LICENSE (MIT License with Commons Clause) with both lines "Copyright (c) 20
 Use a separate nvolt home so nothing touches your real `~/.nvolt`, and build the CLI from this branch:
 
 ```sh
-cd ~/dev/work/nvolt-pkcs11 && go build -o ~/dev/work/out/nvolt ./cmd/nvolt
+cd ~/dev/work/nvolt-pkcs11 && go build -o ~/dev/work/out/pqvolt ./cmd/pqvolt
 export NVOLT_CONFIG=$HOME/.nvolt-phone-test
-alias nv=~/dev/work/out/nvolt
+alias nv=~/dev/work/out/pqvolt
 mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
 ```
 
@@ -207,7 +207,7 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
 6. **Grant screen:** phonetest > default > **Grant access**. Each machine shows its access to `default`:
    machines without access come first and are tappable ("no access · tap to grant"); granted ones are greyed with
    "has access (v1)" or "has access (hybrid v2)" and tapping them does nothing; a machine the vault policy refuses
-   (e.g. no ML-KEM under a hybrid policy) is greyed with the reason (e.g. "machine … needs `nvolt machine upgrade`
+   (e.g. no ML-KEM under a hybrid policy) is greyed with the reason (e.g. "machine … needs `pqvolt machine upgrade`
    (vault policy: hybrid)"). This phone itself is not listed. A machine with a v1 wrap that can take hybrid shows
    **Re-wrap as v2**: tap it > fingerprint (if locked) > "Re-wrapped … as hybrid v2 on default locally, not pushed yet"
    + **Push now**; the row then shows "has access (hybrid v2)". In the test vault (everyone granted) expect only greyed
