@@ -90,6 +90,8 @@ Expected: init reports the repo cloned and this Mac's machine added. The push re
 3. App: in **Add repo**, type `https://github.com/vanlid/nvolt-test-vault` > **Add repo**.
    Expected: the entry `vanlid_nvolt-test-vault` appears, labelled "org vault".
    Or use the QR code instead of typing (step 5b).
+   Only github.com repos are accepted in this release: a `https://gitlab.com/...` URL is refused with
+   "Only github.com repositories can be added in this release (other git hosts come later). Use https://github.com/<owner>/<repo>."
 4. Tap it. The screen syncs.
    Expected: "This iPhone" says "Not joined: this iPhone has no identity in this repo yet." Projects shows **phonetest**.
 5. Tap **Join this iPhone**. The Join screen has a **Machine name** field.
