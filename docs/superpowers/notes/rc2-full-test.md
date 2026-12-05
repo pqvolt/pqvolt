@@ -1560,6 +1560,18 @@ Not run on the PC:
 - section 7 reads (the granter rows by-tpm256/by-tpmrsa exist; by-yk was made by a software machine, now removed).
 Test vault: the VM deploy key "rc2 full test VM (delete after test)" id 172215428 is to be deleted at cleanup.
 
+### 10.M3 Mac sections 7 and 8, combined round (2026-12-05, binary tpm2/mac/pqvolt dev.393.g7d85b8a)
+
+SHA256SUMS all OK. Test vault `vanlid/nvolt-test-vault`, scratch homes `~/.pq/m-*`, policy v1 throughout this part.
+
+- 7.1/7.2: read, no action.
+- 7.3 Mac granter rows PASS. by-mac: all 7 grantee pulls print `WHO=by-mac`; wraps: rsa2k/rsa3k/rsa4k `1 v1 -`, p256 `2 classical-v1 p256-ecdh`, p384 `... p384-ecdh`, p521 `... p521-ecdh`, ed (x25519) `2 classical-v1 x25519`. by-se: 7 pulls `WHO=by-se`, same wrap kinds (the SE machine itself holds `hybrid-v1 p256-ecdh`). Also in by-mac (not matrix columns): edpp x25519 classical, rsapp v1, ecpp p384-ecdh classical. Rows by-tpm256, by-tpmrsa, by-yk, by-vm, by-pixel, by-ipad: WAITING for the PC (granter-rows-ready.txt absent); phones are the user's.
+- 8.1 PASS (rc1 binary v1.0.25.2-rc1 `nvolt-darwin-arm64`, hash OK, home `~/.pq/rc1`, mac-rc1-kY2bVRz, policy v1):
+  - 8.1a `pull -p schemes -e by-mac` prints `WHO=by-mac`.
+  - 8.1b `push -p schemes -e by-mac -k FROM_RC1=1` fails (exit 1) with, among others: "machine mac-ed-FpZIthQ previously had a v2 wrap but its pq block is missing; re-run `nvolt machine upgrade --force` or restore machines/mac-ed-FpZIthQ.json" (same for edpp, p256, p384, p521). Nothing written: `git status --short` empty, HEAD unchanged, `status -sb` = `## main...origin/main`. `sync -e by-mac` (run from ~/pqtest/keys): "Error: failed to unwrap master key: access denied to 'by-mac' environment: open .../keys/wrapped_keys/by-mac/mac-rc1-kY2bVRz.json: no such file or directory" (it looks at the old `keys/` layout of the rc1 clone, so it never got to wrapping; nothing written).
+  - 8.1c rc1 `machine grant mac-spare-fteNc7r -p schemes -e by-mac`: "Error: cannot grant access: machine mac-spare-fteNc7r needs `nvolt machine upgrade` (x25519 key without a pq block)". Nothing written.
+  - 8.1e `machine rm` of the rc1 machine: with `echo y` the prompt wants the full word (aborted, nothing removed; the "Master key rotated once" line printed before the prompt text is only the plan output); with `echo yes`: removed, by-mac rotated, 10 wraps rewritten, pull still `WHO=by-mac`. Leftover: rc1 binary dir `~/pqtest/rc1-m3`, home `~/.pq/rc1`.
+
 ### 10.C Cleanup
 
 - [ ] Test vault: remove the test machines you no longer need (`pqvolt machine rm …` from a machine with access),
