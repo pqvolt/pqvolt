@@ -989,6 +989,17 @@ iterations, salt = token seed) on Windows and Linux (24 A). Use scratch homes an
   YubiKey machine -> "2 connected tokens are labelled \"...\" ... connect only the one you mean"; with one
   unplugged it works.
 
+- [ ] 24.H.1 PC, scratch home + scratch token store: `pqvolt machine init --pkcs11 --pkcs11-module embedded
+  --pkcs11-uri "<TPM key URI>" --pkcs11-pin-mode none` -> not refused; one line "pin_mode none: the TPM key cannot be
+  copied, but the ML-KEM seal is not machine-bound without a PIN ... use a PIN (--pkcs11-pin-mode prompt) or
+  --pkcs11-pin-mode env (NVOLT_PKCS11_PIN) if that matters here". The same line at `pqvolt machine upgrade`.
+  (Known: pin_mode none on the built-in TPM token is not a working long-term setup before B; note what happens
+  after the upgrade, do not spend time on it.)
+- [ ] 24.H.2 YubiKey machine with `--pkcs11-pin-mode none` (only if the key's PIN policy allows it, e.g. a
+  touch-only key; skip otherwise) -> "pin_mode none: no PIN is asked; whoever holds this token (and touches it, if it
+  asks for a touch) can use the key".
+- [ ] 24.H.3 With `--pkcs11-pin-mode prompt` or `env`: no "pin_mode none" line at all.
+
 ---
 
 ## 10. Results

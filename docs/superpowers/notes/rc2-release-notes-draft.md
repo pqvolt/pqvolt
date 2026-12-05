@@ -162,6 +162,13 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
   with the same label are refused instead of silently using the first one; a module that marks the ECDH result
   sensitive gets an error naming the module and its setting.
 
+- **`pin_mode none` is allowed and explained:** init, rebind and upgrade print one line saying what no PIN means on
+  that token (on the built-in TPM token: the TPM key cannot be copied, but the ML-KEM seal is not machine-bound
+  without a PIN; use a PIN or `--pkcs11-pin-mode env`).
+- **YubiKey owners:** change the factory PIN, PUK and management key (`ykman piv access change-pin`,
+  `ykman piv access change-puk`, `ykman piv access change-management-key --generate --protect`). That is the device
+  owner's job; pqvolt never checks or changes them.
+
 ### wolfPKCS11 2.2 token format
 
 The built-in TPM module (Windows and Linux `pqvolt` builds with the TPM module, and the
