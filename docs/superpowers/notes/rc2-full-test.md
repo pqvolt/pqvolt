@@ -963,6 +963,17 @@ iterations, salt = token seed) on Windows and Linux (24 A). Use scratch homes an
   YubiKey machine -> "Protection: unknown (...)" and status still completes.
 - [ ] 24.D.4 VM with SoftHSM (if installed): token -> "Protection: software token".
 
+- [ ] 24.E.1 PC, scratch home, machine whose key is the YubiKey PIV key (section 2 setup, `--pkcs11-uri` of that
+  key): `pqvolt machine upgrade` (no `--sealer`) -> fido2 is used as before (no extra line). Linux VM/WSL with the
+  YubiKey passed through (optional, only if you set that up): `pqvolt machine upgrade` -> instead of a late failure,
+  an error before anything else: "token \"PIV_II\" cannot hold AES-GCM secret keys, the fido2 sealer needs Windows
+  (WebAuthn), and the software sealer needs a key file, which this PKCS#11 machine does not have: this machine stays v1
+  ..." and no vault is changed.
+- [ ] 24.E.2 (only if you have an OpenPGP card or another PKCS#11 card without AES): on Windows,
+  `pqvolt machine upgrade --pkcs11-module <its module>` path -> "token \"<label>\" cannot hold AES-GCM secret keys
+  (PIV/OpenPGP cards cannot): sealing the ML-KEM seed with fido2 (YubiKey FIDO2) instead", then the YubiKey touch.
+- [ ] 24.E.3 An explicit `--sealer tpm` on such a token still fails with the old message (no silent switch).
+
 ---
 
 ## 10. Results

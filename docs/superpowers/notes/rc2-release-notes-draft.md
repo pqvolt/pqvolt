@@ -152,6 +152,10 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
   Per key, `pkcs11 list` says "key: made on the token" or "key: existed outside the token (imported)"
   (`pkcs11 import`, SSH keys), and warns when a private key is not CKA_SENSITIVE or is extractable.
 
+- **Sealer by capability:** `pqvolt machine upgrade` (auto sealer) checks whether the token can hold AES-GCM keys.
+  PIV/OpenPGP cards cannot; pqvolt then uses fido2 (Windows) or, for a machine with an SSH key file, the software
+  sealer, and says so in one line, instead of failing after the fact. An explicit `--sealer` is used as given.
+
 ### wolfPKCS11 2.2 token format
 
 The built-in TPM module (Windows and Linux `pqvolt` builds with the TPM module, and the
