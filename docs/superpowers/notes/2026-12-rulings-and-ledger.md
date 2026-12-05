@@ -913,3 +913,14 @@ Verified locally (2026-12-05): iOS `scripts/ios-build.sh test` on iPhone 16 (Nvo
 
 - `SECURITY.md` (private vulnerability reporting via GitHub, supported versions = latest release, scope, upstream/wolf split, known limits that match our docs) and the README "Reporting Vulnerabilities" pointer (replaces the upstream security@nvolt.io mail) merged from `feat/hybrid-mobile-pc-security-md` (d5873f9). Docs only.
 - GitHub settings the user enabled: private vulnerability reporting ON, CodeQL default setup ON (go, actions). `secret_scanning_non_provider_patterns` was requested but GitHub left it disabled (probably needs a paid license); not pursued. CodeQL adds its own runs on PRs/pushes: they count against the 27 H "no unneeded runs" goal only through GitHub's default setup (not our workflows).
+
+## rc2 item 28 apps (C, iOS + Android UI texts)
+
+- Done: every user-visible string in `mobile/ios` and `mobile/android` that told the user to run a CLI command now says `pqvolt` (`pqvolt machine grant|rm|upgrade`, `pqvolt rotate`: the Join hint, the Join-failed hint, the rotation-pending hint, the "needs upgrade" reason). Display names (CFBundleDisplayName, `app_name`, Face ID/camera usage texts, `pqvolt mobile link`) and the About text were already pqvolt. The `Brand.swift` comment says `nvolt` stays an alias for the CLI. No mobile README/store text exists under `mobile/`.
+- KEEP (app side; compatibility or legal, never change):
+  - Bundle/application id `dev.vanlid.pqvolt` and the Kotlin package path.
+  - Keychain service names `com.vanlid.nvolt.hw` / `com.vanlid.nvolt.token` and items `nvolt-pq-<id>`, `nvolt-se-<id>`; Keystore aliases `nvolt-token`, `nvolt-seal-<id>`, `nvolt-ec-device`; the sealer reference `keychain:nvolt-pq-<id>` (on-disk format; renaming would orphan existing keys).
+  - Dispatch-queue labels `com.vanlid.nvolt.*`, the app-internal `Application Support/nvolt` directory, the `nvolt://add?...` QR/link scheme (the Go core parses it; tests pin it), repo ids such as `vanlid_nvolt-test-vault`.
+  - The About text "based on nvolt by iluxav (nvolt.io). Not affiliated with nvolt.io", the bundled LICENSE (`Copyright (c) 2025 nvolt.io`) and the repo URL `github.com/vanlid/nvolt-pkcs11`.
+  - Internal identifiers and file/class/target/scheme names (`Nvolt*`, `NvoltUITests`, `NvoltApplication`, `NvoltRoot`, `nvoltcore.aar`, `-Pnvolt.*` gradle properties, `NVOLT_KEYSTORE_FILE`, key alias `nvolt`, `nvolt-android-signing`): renaming is churn only.
+- Ruling: the app's own fake client and tests use the same `pqvolt machine upgrade` text the Go core will print after the Go-strings part of item 28; the real-core UI tests do not assert that text — cost if wrong: if the Go strings keep `nvolt` in that error, the fake and the real core differ by one word until aligned.
