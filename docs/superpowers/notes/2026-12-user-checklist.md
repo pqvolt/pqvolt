@@ -48,6 +48,9 @@ tag would publish without the primary pkcs11 binaries (the release job runs with
   `Backed up your TPM token store to <path>. wolfPKCS11 2.2 rewrites it, so pqvolt/nvolt rc1 and older cannot use the token afterwards (to go back, restore that folder).`
   If the copy fails, pqvolt does not open the token. Token store paths over 64 characters are refused
   (wolfPKCS11 2.2 limit). Details: `checklist-c.md` item 1.
+- `NVOLT_SSH_KEY_PASSPHRASE` (passphrase of an SSH key used as the identity) is **CI only**: it is
+  ignored when stdin is a terminal (you are asked instead), removed from pqvolt's environment once read,
+  and `pqvolt run` never hands it, or `NVOLT_PKCS11_PIN` (and their `PQVOLT_` aliases), to the command it starts.
 - A software machine's ML-KEM seed is sealed with a key derived from the private-key PEM *text*:
   after `machine upgrade`, keep that PEM as is (`rebind` warns).
 - `rotate`, `vault policy --min-scheme hybrid`, `machine upgrade --force` are in
