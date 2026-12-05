@@ -87,6 +87,9 @@ done (they only hold test keys; the test vault keeps two test machines and the p
    to delete it; leave it in place (it is removed if the TPM token is ever re-initialised).
 
 2. **FIDO2 sealer: YubiKey hmac-secret through webauthn.dll.**
+   (YubiKey setup note, item 24 I: if not done yet, change the PIV factory PIN, PUK and management key yourself
+   with `ykman piv access change-pin`, `change-puk` and `change-management-key --generate --protect`; pqvolt never
+   checks or changes them. Not part of this check.)
    Uses a **software** test identity, so only the YubiKey's FIDO2 application is used
    (PIV is not involved at all). Use a normal (non-admin) PowerShell window with the
    YubiKey plugged in, the setup above, and a fresh scratch home:
