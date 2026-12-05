@@ -939,23 +939,24 @@ Nothing here touches a vault. The signer is ntfy-triggered (no polling): `releas
 
 ## Item 24 (PIN and protection levels)
 
-TPM token stores: the rc2 module derives the PIN hash and the token key with PBKDF2-HMAC-SHA256 (600000
-iterations, salt = token seed) on Windows and Linux (24 A). Use scratch homes and scratch token stores only
-(`WOLFPKCS11_TOKEN_PATH` inside the scratch folder), never your real `~/.nvolt/pkcs11`.
+TPM token stores: the rc2 module keeps the token key TPM-sealed under the PIN (24 B: the TPM checks the PIN, with
+its dictionary-attack lockout); PBKDF2-HMAC-SHA256 600000 (24 A) is only the KDF of builds without B. Use scratch
+homes and scratch token stores only (`WOLFPKCS11_TOKEN_PATH` inside the scratch folder), never your real
+`~/.nvolt/pkcs11`, except in 24.C.4 (the real token, last).
 
 - [ ] 24.A.1 PC (PowerShell, scratch home + `$env:WOLFPKCS11_TOKEN_PATH="$env:NVOLT_CONFIG\pkcs11"`, empty folder):
   `pqvolt pkcs11 generate --pkcs11-module embedded --token wolfPKCS11` with a test PIN (e.g. `2424`), then
   `pqvolt pkcs11 list` -> the token and the new key are listed. A second command that logs in (e.g.
   `pqvolt machine init --pkcs11 ...` from section 2 with that scratch token) works with the same PIN; a wrong PIN
-  -> "CKR_PIN_INCORRECT". Each login takes noticeably longer than in rc1 (about a second): expected (PBKDF2).
+  -> "CKR_PIN_INCORRECT". Logins are quick (the PIN is checked by the TPM, 24 B).
 - [ ] 24.A.2 Same on the Hyper-V VM (`/dev/tpmrm0`, scratch `WOLFPKCS11_TOKEN_PATH`).
-- [ ] 24.A.3 Note for C (not testable before C lands): a token store made by rc1/p11 does NOT log in with an
-  A-only build ("CKR_PIN_INCORRECT"); the shipped rc2 migrates it (item 24 C steps, added with C).
+- [ ] 24.A.3 (covered by 24.C) A token store made by rc1/p11 is migrated by rc2, see 24.C.
 
 - [ ] 24.D.1 Mac/PC with the YubiKey: `pqvolt pkcs11 list` -> under the PIV token "Protection: PIN in hardware";
   the 9D key shows "key: made on the token" if it was generated with ykman on the card, or "key: existed outside the
   token (imported)" if it was imported (note which; no line at all = the card does not expose CKA_LOCAL pre-login).
-- [ ] 24.D.2 PC/VM, built-in TPM: `pqvolt pkcs11 list` -> "Protection: TPM-bound key, PIN in software"; a key made
+- [ ] 24.D.2 PC/VM, built-in TPM: `pqvolt pkcs11 list` -> "Protection: TPM-bound, PIN checked by TPM" (24 B; an rc1
+  store not migrated yet shows "TPM-bound key, PIN in software" until its first login); a key made
   with `pkcs11 generate` -> "key: made on the token" (may only show after login; none shown pre-login is fine), a key
   from `pqvolt pkcs11 import` (scratch token only) -> "key: existed outside the token (imported)".
 - [ ] 24.D.3 `pqvolt status` on a PKCS#11 machine (scratch home from section 2) -> a "Protection:" line under
@@ -993,12 +994,98 @@ iterations, salt = token seed) on Windows and Linux (24 A). Use scratch homes an
   --pkcs11-uri "<TPM key URI>" --pkcs11-pin-mode none` -> not refused; one line "pin_mode none: the TPM key cannot be
   copied, but the ML-KEM seal is not machine-bound without a PIN ... use a PIN (--pkcs11-pin-mode prompt) or
   --pkcs11-pin-mode env (NVOLT_PKCS11_PIN) if that matters here". The same line at `pqvolt machine upgrade`.
-  (Known: pin_mode none on the built-in TPM token is not a working long-term setup before B; note what happens
-  after the upgrade, do not spend time on it.)
+  With 24 B the line is instead "pin_mode none: the key is bound to this machine: protects against copying, not
+  against someone using it", and the token is initialized with an empty PIN: run `pqvolt run` twice (new
+  processes) and `pqvolt machine upgrade --sealer tpm` -> all work without a PIN, the key persists.
 - [ ] 24.H.2 YubiKey machine with `--pkcs11-pin-mode none` (only if the key's PIN policy allows it, e.g. a
   touch-only key; skip otherwise) -> "pin_mode none: no PIN is asked; whoever holds this token (and touches it, if it
   asks for a touch) can use the key".
 - [ ] 24.H.3 With `--pkcs11-pin-mode prompt` or `env`: no "pin_mode none" line at all.
+
+### 24.B TPM-sealed token key (built-in module)
+
+Scratch home + scratch token store, as in 24.A. On Windows use PowerShell `Get-Tpm` (as admin) for the TPM's
+dictionary-attack state (LockoutCount, LockoutMax, LockoutHealTime); on the Linux VM `tpm2_getcap
+properties-variable` (TPM2_PT_LOCKOUT_COUNTER) if tpm2-tools is installed.
+
+- [ ] 24.B.1 PC: `pqvolt pkcs11 generate --pkcs11-module embedded --token wolfPKCS11` (test PIN `2424`), then
+  `pqvolt pkcs11 list` -> "Protection: TPM-bound, PIN checked by TPM". Note `Get-Tpm` LockoutCount, then one command
+  with a wrong PIN (`$env:NVOLT_PKCS11_PIN="9999"`, `pqvolt pkcs11 list` is not enough: use a command that logs in,
+  e.g. `pqvolt machine init --pkcs11 ...` from section 2) -> "CKR_PIN_INCORRECT"; `Get-Tpm` LockoutCount is one
+  higher. Right PIN -> works. Do NOT try to reach the lockout on the PC (it is TPM-wide: Windows Hello PIN would
+  wait too); swtpm CI covers it (TestSwtpmSealedLockout). Write down LockoutMax / LockoutHealTime.
+- [ ] 24.B.2 Copy test: copy the scratch store folder to the Hyper-V VM (or any other TPM machine) and point
+  `WOLFPKCS11_TOKEN_PATH` there; with the right PIN a command that logs in fails (CKR_DEVICE_ERROR / function failed:
+  the sealed key does not load under another TPM). Back on the PC the original store still works.
+- [ ] 24.B.3 `pqvolt pkcs11 set-pin` (scratch home whose machine uses that token): current `2424`, new `5757` twice
+  -> "Changed the PIN of token \"wolfPKCS11\" (and its SO PIN, which was the same)"; then a command with `2424` ->
+  CKR_PIN_INCORRECT, with `5757` -> works; `pqvolt run` still decrypts.
+- [ ] 24.B.4 Empty PIN: 24.H.1 with B (above).
+- [ ] 24.B.5 Linux VM (`/dev/tpmrm0`): 24.B.1 and 24.B.3 there (the lockout counter via tpm2-tools, if installed).
+
+### 24.C Migration of p11/rc1 TPM token stores
+
+What happens: the first rc2 command that logs into an old store copies it to
+`<config>\pkcs11.backup-pre-tpmseal-<date>`, re-keys it into the TPM-sealed scheme and prints "Migrated the TPM token
+store to the TPM-checked PIN scheme (...); backup of the old store: ...". `pin_mode prompt` asks "Choose a new token
+PIN (Enter = keep the current one)" (hidden, twice); `env`/`none` keep the PIN and suggest `pqvolt pkcs11 set-pin`.
+The first successful vault decrypt afterwards prints "Deleted the pre-migration TPM token backup ..." (also the
+item 19 B backup). Hybrid machines with the tpm sealer also get a post-quantum key rotation (warning first; prompt:
+asked; env/none: only with `--rotate-pq`). Older binaries cannot use the migrated store.
+
+Rehearsal first (24.C.1-24.C.3) on a store made by the rc1 binary in a scratch home; the real token only in
+24.C.4. Keep the rc1 exe (`nvolt-windows-amd64.exe` from v1.0.25.2-rc1) and the rc2 exe side by side.
+
+- [ ] 24.C.1 PC rehearsal, v1 machine with pin_mode env (like gigabyte-tpm-9MJTPAJ): scratch home
+  (`$env:NVOLT_CONFIG="C:\t24c\.nvolt"`, `$env:WOLFPKCS11_TOKEN_PATH` unset so the store is `C:\t24c\.nvolt\pkcs11`),
+  `$env:NVOLT_PKCS11_PIN="2424"`, with the rc1 exe: `pkcs11 generate --pkcs11-module embedded --token wolfPKCS11
+  --pkcs11-pin-mode env`, `init --pkcs11 --pkcs11-module embedded --pkcs11-uri "pkcs11:token=wolfPKCS11;id=%01;type=private"
+  --pkcs11-pin-mode env` in a scratch project folder, `push -k REH=one`. Copy `C:\t24c` to `C:\t24c-orig` (a second
+  rehearsal copy). Then with rc2:
+  a) `$env:NVOLT_PKCS11_PIN="9999"; pqvolt run -c "echo %REH%"` -> CKR_PIN_INCORRECT, no "Migrated" line, no
+     `pkcs11.backup-pre-tpmseal-*` folder; `pqvolt pkcs11 list` still "PIN in software".
+  b) `$env:NVOLT_PKCS11_PIN="2424"; pqvolt run -c "echo %REH%"` -> one "Migrated ... (same PIN)" line with the backup
+     path, "The token PIN is unchanged ... `pqvolt pkcs11 set-pin`", then "Deleted the pre-migration TPM token
+     backup ..." and `one`. `pqvolt pkcs11 list` -> "TPM-bound, PIN checked by TPM". A second `run`: no lines.
+  c) The rc1 exe on the migrated store -> fails (expected). The rc1 exe on a copy of the backup made in d).
+  d) On `C:\t24c-orig`: `pqvolt run --keep-backup -c ...` -> "Kept the pre-migration TPM token backup ...": point
+     the rc1 exe at a COPY of that backup (`$env:WOLFPKCS11_TOKEN_PATH`) -> it decrypts (`one`). Delete the copy.
+- [ ] 24.C.2 PC rehearsal, pin_mode prompt + new PIN: another rc1 scratch home made with `--pkcs11-pin-mode prompt`;
+  rc2 `pqvolt run ...` -> PIN prompt (old PIN), then "Choose a new token PIN (Enter = keep the current one)": type
+  `5858` twice -> "Migrated ... (new PIN)"; next command: the old PIN fails, `5858` works. `--keep-pin` / `--new-pin`
+  with `$env:NVOLT_PKCS11_NEW_PIN` on another copy behave as described.
+- [ ] 24.C.3 PC rehearsal, hybrid machine (rc1 had hybrid): rc1 scratch home as in 24.C.1, plus rc1
+  `machine upgrade --sealer tpm`, push again. rc2 `pqvolt run --rotate-pq -c ...` -> the migration line, the warning
+  "Rotating the post-quantum key of machine ... Other vaults this machine is in keep the old key ...", "Upgraded
+  in ...", "Destroyed the previous post-quantum sealing key on the token.", the git-history line ("Old wraps in vault
+  git history still open with the old pq key ... `pqvolt rotate` ..."), then the secrets. machines/<id>.json in the
+  scratch vault has a new pq fingerprint. Without `--rotate-pq` (env mode, on a fresh copy) -> the note "was not
+  rotated ... `pqvolt machine upgrade --rotate-pq`" and it still works.
+- [ ] 24.C.4 THE REAL TOKEN, gigabyte-tpm-9MJTPAJ (org vault vanlid, v1, pin_mode env), only after 24.C.1 passed:
+  1. Close every pqvolt/nvolt process. Back up the store yourself first: `Copy-Item -Recurse
+     "$env:USERPROFILE\.nvolt\pkcs11" "D:\pkcs11-before-rc2-$(Get-Date -Format yyyyMMdd)"` (a disk that is not synced
+     to OneDrive; delete it after step 4).
+  2. With the usual `NVOLT_PKCS11_PIN` (typed into the session's env var, never in a file), in a folder of the
+     vanlid vault: `pqvolt pull` (or `pqvolt run -e <env> -- cmd /c echo ok`) with the rc2 exe -> the "Migrated ...
+     (same PIN)" line naming `%USERPROFILE%\.nvolt\pkcs11.backup-pre-tpmseal-<date>`, then the decrypt works and
+     "Deleted the pre-migration TPM token backup ..." appears. No rotation line (v1 machine).
+  3. `pqvolt pkcs11 list` -> "Protection: TPM-bound, PIN checked by TPM"; `pqvolt status` the same.
+  4. Recommended: `pqvolt pkcs11 set-pin` -> new PIN; update `NVOLT_PKCS11_PIN` wherever this machine uses it;
+     `pqvolt pull` works with the new PIN. Then delete the manual backup from step 1. File History / OneDrive copies
+     of `%USERPROFILE%\.nvolt` from before today keep the old, weak protection: delete those versions if you can.
+  5. Record: the lines printed, LockoutCount before/after (`Get-Tpm`), timings.
+- [ ] 24.C.5 Linux VM: 24.C.1 a)+b) with the rc1 Linux binary on `/dev/tpmrm0` (scratch store).
+
+### 24.G tpm2-pkcs11 (Linux, optional on the VM)
+
+Covered by CI (job tpm2-pkcs11: swtpm + tpm2-abrmd; local `scripts/tpm2pkcs11-test.sh`).
+
+- [ ] 24.G.1 Linux VM with tpm2-pkcs11 installed (`apt install libtpm2-pkcs11-1 libtpm2-pkcs11-tools`, resource
+  manager `/dev/tpmrm0`): `tpm2_ptool init; tpm2_ptool addtoken --pid=1 --label=nvolt-t2 --userpin=2424
+  --sopin=<so>`, then `TPM2_PKCS11_LOG_LEVEL=0 pqvolt pkcs11 list --pkcs11-module
+  /usr/lib/x86_64-linux-gnu/libtpm2_pkcs11.so.1` -> token nvolt-t2 "Protection: TPM-bound, PIN checked by TPM";
+  `pqvolt pkcs11 generate --pkcs11-module <that path> --token nvolt-t2 --key-type rsa2048` and a scratch
+  init/push/run work; `pqvolt machine upgrade` -> "... cannot hold AES-GCM secret keys ... this machine stays v1".
 
 ---
 

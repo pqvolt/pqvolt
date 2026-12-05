@@ -65,6 +65,14 @@ done (they only hold test keys; the test vault keeps two test machines and the p
 
    Report which of the three you got.
 
+   **TPM-checked PIN and migration of rc1 token stores (rc2 item 24 B/C).** On an rc1-made
+   store the first rc2 command that logs in also prints "Migrated the TPM token store to the
+   TPM-checked PIN scheme (...); backup of the old store: <config>\pkcs11.backup-pre-tpmseal-<date> ..."
+   and, after the first successful decrypt, "Deleted the pre-migration TPM token backup ...";
+   rc1 cannot use the migrated token. A new token PIN is recommended (`pqvolt pkcs11 set-pin`;
+   with pin_mode prompt the migration offers it). Full steps, incl. the rehearsal before the
+   real token: rc2-full-test.md section 24.C.
+
    **wolfPKCS11 2.2 token format (rc2 and later).** rc2's built-in TPM module is wolfPKCS11
    2.2, which rewrites the token store one-way. On a machine whose token store was written by
    rc1 (e.g. the real `%USERPROFILE%\.nvolt\pkcs11`), the first rc2 command that opens the

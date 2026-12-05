@@ -137,17 +137,47 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
 
 ### PIN and protection levels (item 24)
 
-- **TPM token PIN hashing:** the built-in TPM module now derives the PIN hash and the token key with
-  PBKDF2-HMAC-SHA256, 600000 iterations, salted with the token's seed, on Windows and Linux alike (rc1: unsalted
-  SHA-256 on Windows, light scrypt on Linux). A login now takes about a second. Existing rc1/p11 token stores are
-  migrated on first use (item 24 C, described with C).
+- **TPM token: PIN checked by the TPM.** The built-in TPM module now keeps the token's storage key as a TPM-sealed
+  object whose authorization is the PIN (item 24 B). The TPM checks the PIN and counts wrong PINs toward its
+  dictionary-attack lockout; a copy of the token files no longer allows offline PIN guessing and does not open on
+  another computer, even with the PIN. The lockout is TPM-wide: many wrong PINs can also delay other TPM-PIN users
+  on that PC (e.g. Windows Hello) until the TPM's recovery time passes. Logins are fast again. Builds without the
+  TPM-sealed key (none shipped) use PBKDF2-HMAC-SHA256, 600000 iterations, salted with the token seed (item 24 A).
+- **Existing TPM tokens (p11 / rc1) are migrated** at the first rc2 command that logs in (item 24 C):
+  - First a copy of the store: `~/.nvolt/pkcs11.backup-pre-tpmseal-<date>` (Windows: `%USERPROFILE%\.nvolt\pkcs11.backup-pre-tpmseal-<date>`).
+    Then the store is re-keyed into the TPM-sealed scheme and one line says so. A wrong PIN changes nothing.
+  - PIN: with `pin_mode prompt` pqvolt asks "Choose a new token PIN (Enter = keep the current one)"; `env` and
+    `none` never ask and keep the PIN (`--new-pin` / `--keep-pin` for scripts). Change it any time with the new
+    `pqvolt pkcs11 set-pin`. **A new PIN is recommended**: copies of the token store taken before the migration
+    (Windows File History, OneDrive or other backups of the user folder, disk images) keep the old, weak
+    protection forever (rc1 Windows: unsalted SHA-256 of the PIN).
+  - The backup has that old protection too, so it is deleted after the first successful vault decrypt with the
+    migrated token (one line). `--keep-backup` or `NVOLT_KEEP_TOKEN_BACKUP=1` keep it. On an SSD a deleted folder
+    is not guaranteed to be erased physically.
+  - **Older pqvolt/nvolt binaries cannot use the migrated token** (they would need the backup).
+  - **Hybrid machines** (only possible with the rc1 pre-release): when the post-quantum seed is sealed on the TPM
+    token, the migration also rotates the post-quantum key: a new sealing key on the token and a new ML-KEM key,
+    published (key, fingerprint, sealed seed) in `./.nvolt` and the org vaults under `~/.nvolt/orgs/`, with this
+    machine's own wraps rewrapped; the old sealing key is destroyed afterwards. `pin_mode prompt` asks first;
+    `env`/`none` need `--rotate-pq` (else a note; `pqvolt machine upgrade --rotate-pq` later). Vaults outside the
+    current directory and the org vaults keep the old key: this machine needs a re-grant there
+    (`pqvolt machine upgrade --republish-pq` in that vault, then `pqvolt machine grant <id> -e <env>` from a machine
+    with access); pqvolt says so with an error naming the machine. Honest limit: wraps in vault git history from
+    before the migration still open with the old key, so secrets that existed then stay readable to someone holding
+    an old copy of the token store and the old PIN; `pqvolt rotate` of those environments protects future values.
+  - The marker that says a store is migrated is for correctness only (pqvolt never runs the old PIN check on a
+    migrated store); it is not a security boundary: restoring an old copy only exposes what that copy already
+    exposed.
+- **tpm2-pkcs11 (Linux)** is now tested as an alternative TPM module (CI on swtpm behind tpm2-abrmd): "TPM-bound, PIN
+  checked by TPM", RSA keys only (no AES-GCM, no ECDH, so no tpm sealer: such a machine stays v1 unless it has another
+  sealer). `TPM2_PKCS11_LOG_LEVEL=0` silences its log lines.
 - **Protection level per token**, shown by `pqvolt pkcs11 list` ("Protection: ...") and `pqvolt status`
   ("Protection:" for this machine's PKCS#11 key):
   - "PIN in hardware": smart card, YubiKey, HSM (the device checks the PIN and locks itself).
-  - "TPM-bound, PIN checked by TPM": a TPM module where the TPM enforces the PIN (tpm2-pkcs11).
-  - "TPM-bound key, PIN in software": the built-in wolfPKCS11 TPM token. The RSA/EC key cannot leave the TPM,
-    but the PIN is checked in software, so someone with a copy of the token files can guess the PIN offline;
-    software objects on the token (the AES key that seals the ML-KEM seed) are protected by PIN + PBKDF2 only.
+  - "TPM-bound, PIN checked by TPM": the built-in TPM module (rc2) and tpm2-pkcs11: the TPM enforces the PIN.
+  - "TPM-bound key, PIN in software": a wolfPKCS11 TPM token whose PIN is still checked in software (a p11/rc1
+    store not migrated yet, or another wolfPKCS11 build): someone with a copy of the token files can guess the PIN
+    offline; software objects on the token (the AES key that seals the ML-KEM seed) depend on the PIN alone.
   - "software token": SoftHSM and other tokens that do not report a hardware slot.
   Per key, `pkcs11 list` says "key: made on the token" or "key: existed outside the token (imported)"
   (`pkcs11 import`, SSH keys), and warns when a private key is not CKA_SENSITIVE or is extractable.
@@ -163,8 +193,9 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
   sensitive gets an error naming the module and its setting.
 
 - **`pin_mode none` is allowed and explained:** init, rebind and upgrade print one line saying what no PIN means on
-  that token (on the built-in TPM token: the TPM key cannot be copied, but the ML-KEM seal is not machine-bound
-  without a PIN; use a PIN or `--pkcs11-pin-mode env`).
+  that token. The built-in TPM token is now set up with an empty PIN (an empty TPM authorization): "bound to this
+  machine: protects against copying, not against someone using it", and its keys persist (before rc2 a token
+  without a PIN was never initialized and lost objects on reload).
 - **YubiKey owners:** change the factory PIN, PUK and management key (`ykman piv access change-pin`,
   `ykman piv access change-puk`, `ykman piv access change-management-key --generate --protect`). That is the device
   owner's job; pqvolt never checks or changes them.
