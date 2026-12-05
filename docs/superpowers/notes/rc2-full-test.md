@@ -1620,6 +1620,11 @@ Granter rows rebuilt after the reset: by-tpm256 (m-Gigabyte-Ir8cY11), by-tpmrsa 
 - 7.Hd skipped (phones).
 - 8.2a PASS: `vault policy --min-scheme hybrid` -> "Error: cannot set min_scheme hybrid: 5 machine(s) with access have no pq key; run `pqvolt machine upgrade` on each (or remove their access):" + m-Gigabyte-GTGOzHu (pctest/default), m-Gigabyte-uZwLzyt (pctest/default), mac-ecpp-WvbRvln, mac-edpp-R+YKHRr, mac-rsapp-0SDfsOG (schemes/by-mac). Differs from the doc's expected list: the doc did not foresee the two PC machines with pctest/default access (and the VM RSA machine is not listed).
 - 8.2b PARTIAL / BLOCKED: upgraded edpp, rsapp, ecpp (`--sealer software`, "1 wrap(s) rewritten as v2" each; passphrase via env var). The command still refuses, now with 2 machines: m-Gigabyte-GTGOzHu and m-Gigabyte-uZwLzyt (pctest/default). They are PC machines and were not touched (upgrade needs the PC; removal is the PC owner's call). 8.2b success line, 8.2c, 8.2d, 8.2e NOT RUN. Policy never changed: final policy v1.
+- 8.2 (continued after the PC removed its two test machines; clones re-pulled): 
+  - 8.2b PASS: `vault policy --min-scheme hybrid` -> "Vault policy set to min_scheme hybrid" (no machine blocked).
+  - 8.2c PASS: new ecdsa key `late`, `mac-late-BwceXT3` init + join OK. `echo y | pq m-ed machine grant mac-late-BwceXT3 -p schemes -e by-mac` -> "Error: cannot grant access: machine mac-late-BwceXT3 needs `pqvolt machine upgrade` (vault policy: hybrid)". `pq m-late push -p schemes -e by-mac -k X=1` -> "Error: no access to by-mac: the environment already exists but holds no wrap for this machine (mac-late-BwceXT3); ask a machine with access to grant you: ..."; clone HEAD unchanged, status clean, `## main...origin/main`.
+  - 8.2d skipped (phones).
+  - 8.2e DONE: policy set back to v1 (`vault policy --min-scheme v1`), reads `min_scheme: v1`. FINAL POLICY: v1. Left behind: home `~/.pq/m-late`, key `~/pqtest/keys/late(.pub)`, machine mac-late-BwceXT3 registered in the vault (no access).
 
 ### 10.C Cleanup
 
