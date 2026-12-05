@@ -207,12 +207,13 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
    from checklist D (`wvanl-pixel-…`), never the Mac of step 3 (it must keep access). Below it is called `<spare>`.
    - Grant screen > "Already have access": tap the circle next to the spare machine. Expected: a red checkmark (several can be
      selected; this iPhone itself is never listed).
-   - **Revoke without rotating** > the alert says the machine "will lose access … but its key is NOT rotated: the
-     removed machines still know the old key until you rotate". Tap **Revoke without rotating**; Face ID if locked.
+   - **Revoke selected** (the only revoke button) > the sheet **Revoke access?** lists the machine, with **Rotate the
+     key (recommended)** on. Switch it OFF: the text turns red and says the machine "will lose access … but its key is
+     NOT rotated: the removed machines still know the old key until you rotate". Tap **Revoke**; Face ID if locked.
      Expected: "Revoked … without rotating (rotation pending) and pushed", and an orange **Rotation pending: <spare>**
      banner on the Grant screen and the key list. It is still there after **Sync**; `pqvolt status` on the Mac shows it too.
-   - Re-grant the spare machine from the Mac, Sync, select it again > **Revoke selected (rotate key)** > the alert
-     says the key is rotated > **Revoke and rotate**. Expected: "Revoked …, rotated its key and pushed"; the banner
+   - Re-grant the spare machine from the Mac, Sync, select it again > **Revoke selected** > the sheet (switch on by
+     default) says the key is rotated > **Revoke**. Expected: "Revoked …, rotated its key and pushed"; the banner
      is gone; **Reveal** still works (this iPhone stays unlocked with the new key); `pqvolt pull` on the Mac still works.
    - A refusal is shown verbatim, e.g. revoking the last other holder where nobody would keep access:
      "revoke: no machine would keep access to default".

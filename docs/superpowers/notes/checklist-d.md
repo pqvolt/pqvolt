@@ -218,11 +218,12 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    rows; that is correct, not an empty grant list.
 7. **Revoke (needs a spare machine; use a throwaway one, e.g. a second `NVOLT_CONFIG` home on the Mac joined and granted
    on `default`):** on the Access screen (header "Access to default"), rows with access have a checkbox. Tick the spare
-   machine. **Revoke selected** > the dialog says the key is rotated and every secret re-encrypted > **Yes, revoke and
-   rotate** > fingerprint (if locked). Expected: "Revoked <id> from default and rotated its key; pushed"; the row moves
+   machine. **Revoke selected** (the only revoke button) > dialog **Revoke access?**: the machine list, **Rotate the
+   key (recommended)** switched on, and the text says the key is rotated and every secret re-encrypted > **Revoke** >
+   fingerprint (if locked). Expected: "Revoked <id> from default and rotated its key; pushed"; the row moves
    to "no access". On the Mac: `nv pull -p phonetest -e default` (as the Mac machine) still works after `nv sync`.
-   Grant the spare machine again, then **Revoke without rotating** > the dialog says the removed machines still know
-   the old key until you rotate > **Yes, revoke without rotating**. Expected: "… without rotating (rotation pending);
+   Grant the spare machine again, tick it, **Revoke selected** > switch **Rotate the key (recommended)** off > the
+   dialog shows a red warning that the removed machines still know the old key until you rotate > **Revoke**. Expected: "… without rotating (rotation pending);
    pushed" and a red "Rotation pending: <id>" banner on the Access screen and on the keys screen (also after reopening
    the repo). `nv status` on the Mac shows the same pending entry. A later **Revoke selected** (or `nv rotate -p
    phonetest -e default`, then Sync on the phone) clears the banner.

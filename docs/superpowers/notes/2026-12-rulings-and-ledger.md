@@ -1647,3 +1647,20 @@ The user must verify on the Pixel (new APK from this branch):
 2. Save: no autofill / "save password to Google" prompt appears (also not for the token).
 3. Not learned: type the same made-up value twice (save once, then type its first letters again in the field and in another app such as a notes field): it is never suggested.
 4. iPhone (when tested): the value field shows no QuickType predictions or autocorrect, no "save password" prompt; the token field is masked with no suggestions.
+
+## rc2 UX: revoke dialog with a rotate switch (branch feat/hybrid-mobile-revokeui)
+
+User's report (real Pixel, rc2 dev build), Access screen: the two buttons `Revoke selected` and `Revoke without rotating` sat side by side in one row and the second label wrapped, "rotating" alone on its own line — user's words: "not sure we make that cleaner somehow". Also the naming was unclear: `Revoke selected` actually meant revoke AND rotate.
+
+Change (UI composition and labels only; AppState.revoke(..., rotate) / model.revoke(..., rotate:) and the core API unchanged):
+- Both apps: ONE button `Revoke selected` (enabled when machines with access are selected and nothing is busy). It opens the confirm dialog (Android AlertDialog) / sheet (iOS, NavigationStack + Form, medium/large detents) titled `Revoke access?`: the machines, a switch `Rotate the key (recommended)` that is ON every time the dialog opens, and the existing explanation for the current state, swapped as the switch changes (wording unchanged: Android "… The environment's key is then rotated …" / "… WITHOUT rotating the key. The removed machines still know the old key …"; iOS RevokeText.confirmation unchanged). Switch off -> the warning is shown in a red style (Android errorContainer card, iOS red text). Buttons: `Revoke` and `Cancel` (Android dialog buttons; iOS full-width stacked, Revoke red prominent). `Revoke without rotating`, `Yes, revoke and rotate`, `Yes, revoke without rotating`, `Revoke selected (rotate key)`, `Revoke and rotate` are gone.
+- Unchanged: the red/orange "Rotation pending" banner, the messages "Revoked <id> from <env> and rotated its key; pushed" / "… without rotating (rotation pending); pushed" (iOS: "… and pushed"), confirmation before any revoke, one fingerprint/Face ID.
+- iOS accessibility IDs: `revokeRotateButton` + `revokeNoRotateButton` -> `revokeButton`; sheet: `rotateToggle`, `revokeExplanation`, `revokeConfirmButton`, `revokeCancelButton`.
+- Tests: Android FlowsTest revoke tests drive the switch (default on asserted, off -> warning, reopened -> on again; "Revoke without rotating" absent); iOS NvoltUITests testRevokeWithRotation / testRevokeWithoutRotationShowsPending drive the sheet and toggle. Docs: rc2-full-test.md 5.6a/b and 6.5a/b, checklist-d.md step 7, checklist-e.md step 9.
+- Verified locally: Android compileDebugKotlin, compileDebugAndroidTestKotlin, testDebugUnitTest (all pass); iOS `scripts/ios-build.sh test` on the iPhone 17 Pro simulator (fresh bind): NvoltTests 58/58, NvoltUITests 14/14 incl. both revoke UI tests, RealCoreUITests 2/2 (3 skipped as usual); check-secret-fields.sh and check-user-facing-names.sh ok. Not run: Android instrumented tests on a device, iPad layout.
+
+The user must verify on the Pixel (APK from this branch) and the iPad:
+1. Access screen: a single `Revoke selected` button, nothing wraps; disabled until a machine with access is ticked.
+2. Tap it: `Revoke access?` lists the ticked machines; `Rotate the key (recommended)` is ON and the rotation text shows. `Revoke` / `Cancel` fit without awkward wrapping (Pixel portrait; iPad also in a narrow split view).
+3. Switch OFF: the red warning ("still know the old key … until you rotate") replaces the rotation text; switch ON again: back. Cancel, reopen: ON again.
+4. Revoke with the switch on -> "… and rotated its key; pushed", no banner. Revoke with it off -> "… without rotating (rotation pending); pushed" and the Rotation pending banner, as before.

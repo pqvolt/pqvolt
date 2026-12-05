@@ -704,9 +704,12 @@ pq m-ed push -p schemes -e by-pixel -k WHO=by-pixel && echo y | pq m-ed machine 
 echo y | pq m-ed machine grant $(jq -r .id ~/.pq/m-spare/machines/machine-info.json) -p phonetest -e default
 ```
 
-- [ ] 5.6a Access screen (phonetest/default): tick `mac-spare` > **Revoke selected** > dialog (rotation) >
-  **Yes, revoke and rotate** -> "Revoked <id> from default and rotated its key; pushed". Mac pull still works.
-- [ ] 5.6b Grant `mac-spare` again (Mac), Sync, tick it > **Revoke without rotating** > dialog (old key still known)
+- [ ] 5.6a Access screen (phonetest/default): one button, **Revoke selected** (no "Revoke without rotating" next to
+  it, nothing wraps). Tick `mac-spare` > **Revoke selected** > dialog **Revoke access?** with the machine list and
+  **Rotate the key (recommended)** switched ON (rotation text) > **Revoke** -> "Revoked <id> from default and rotated
+  its key; pushed". Mac pull still works.
+- [ ] 5.6b Grant `mac-spare` again (Mac), Sync, tick it > **Revoke selected** > switch **Rotate the key
+  (recommended)** OFF -> the red warning (old key still known until you rotate) replaces the rotation text > **Revoke**
   -> "… without rotating (rotation pending); pushed"; red "Rotation pending: <id>" banner on Access and keys
   screens (also after reopening). `pq m-ed status` shows the same entry.
 - [ ] 5.6c `pq m-ed rotate -p phonetest -e default`, then Sync on the phone -> banner gone.
@@ -777,9 +780,11 @@ pq m-ed push -p schemes -e by-ipad -k WHO=by-ipad && echo y | pq m-ed machine gr
 **6.5 Revoke**
 
 - [ ] 6.5a Grant `mac-spare` on phonetest/default from the Mac; Sync. "Already have access" > circle next to
-  `mac-spare` > **Revoke without rotating** > alert > confirm -> "Revoked … without rotating (rotation pending)
-  and pushed", orange "Rotation pending: <id>" on Grant and key list, also after Sync; `pq m-ed status` too.
-- [ ] 6.5b Re-grant from the Mac, Sync, select > **Revoke selected (rotate key)** > **Revoke and rotate** ->
+  `mac-spare` > **Revoke selected** (the only revoke button) > sheet **Revoke access?** > switch **Rotate the key
+  (recommended)** OFF -> red "still know the old key until you rotate" text > **Revoke** -> "Revoked … without
+  rotating (rotation pending) and pushed", orange "Rotation pending: <id>" on Grant and key list, also after Sync; `pq m-ed status` too.
+- [ ] 6.5b Re-grant from the Mac, Sync, select > **Revoke selected** > sheet, switch ON (default, "rotated" text) >
+  **Revoke** ->
   "Revoked …, rotated its key and pushed", banner gone, Reveal still works, Mac pull works.
 
 **6.6 About; no-biometry refusal**
