@@ -10,8 +10,11 @@ rc2 is the second release candidate of fork build 2 on upstream nvolt 1.0.25. It
 **pqvolt** (the `nvolt` command keeps working), adds every key type the hardware allows (RSA 2048-4096, P-256,
 P-384, P-521, X25519), lets SSH keys serve as the machine identity, can keep the sealed ML-KEM seed in the vault,
 adds revocation with a single key rotation, fixes the intermittent TPM failures, moves the TPM module to
-wolfPKCS11 2.2, and ships new pqvolt Android and iOS apps (QR onboarding, access-aware grant screen, revoke,
-native iPad).
+wolfPKCS11 2.2, hardens the token PIN (the TPM checks it; existing TPM tokens are migrated with a backup),
+shows a protection level per token, adds `pqvolt pkcs11 set-pin` and `pqvolt machine forget`, brings the FIDO2
+sealer to macOS and Linux (libfido2), makes every release asset pass a runtime smoke test before it is published,
+adds a security policy (`SECURITY.md`), and ships new pqvolt Android and iOS apps (QR onboarding, access-aware
+grant screen, revoke, native iPad).
 
 Vault format: unchanged for existing machines. New key types and the classical-only wrap are additive and fail
 closed in older builds (see "Upgrade notes").
@@ -38,7 +41,7 @@ closed in older builds (see "Upgrade notes").
 |---|---|
 | `pqvolt-linux-{amd64,arm64}` | default Linux build: PKCS#11 + built-in TPM module (wolfPKCS11 2.2), cgo-free |
 | `pqvolt-linux-{amd64,arm64}-tpm-static` | fully static, TPM stack linked in (no module file at all) |
-| `pqvolt-linux-{amd64,arm64}-no-pkcs11-static` | static, software keys only |
+| `pqvolt-linux-{amd64,arm64}-no-pkcs11-static` | static, software keys only (no fido2 sealer: it cannot load libraries) |
 | `pqvolt-darwin-{amd64,arm64}` | macOS, PKCS#11 (OpenSC/YubiKey); Secure Enclave needs `pqvolt-se` built from source |
 | `pqvolt-windows-{amd64,arm64}.exe` | Windows: PKCS#11 + built-in TPM module, TPM and FIDO2 sealers |
 | `nvolt-windows-{amd64,arm64}.exe` | byte-identical copies of the two above, for scripts that call `nvolt` |
@@ -51,6 +54,18 @@ closed in older builds (see "Upgrade notes").
 The asset names changed from `nvolt-*` to `pqvolt-*`. Install the signed APK, not the unsigned one (Android
 refuses unsigned APKs). Build provenance: every `pqvolt-*` CLI binary and both app files carry a GitHub artifact
 attestation, e.g. `gh attestation verify pqvolt-linux-amd64 -R vanlid/nvolt-pkcs11`.
+
+Smoke-tested before publishing: each runnable CLI binary and TPM module is run on its native runner (Linux amd64 and
+arm64, macOS arm64 and Intel, Windows amd64 and arm64) by `scripts/smoke-release.sh`: version, loading the embedded
+module (a clean error or a token listing; a crash or hang fails), and a software plus hybrid round trip in a
+throwaway local vault; on a runner with a TPM, also a TPM round trip. The release job checks that every published
+file has a passing record for the very bytes published. **(Runs on GitHub only; the first full run on the
+Windows arm64, Linux arm64 and macOS Intel runners is part of the rc2 cut. No real TPM, YubiKey or device is
+involved: those stay in the rc2 full test.)**
+
+Release assets are gated: the release job fails (nothing is published) unless all six PKCS#11 CLI binaries and
+the four TPM modules exist, every `pqvolt-*` file has its attestation, and every runnable asset passed the smoke
+test below on its own runner.
 
 ## What's new
 
@@ -198,9 +213,13 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
   Per key, `pkcs11 list` says "key: made on the token" or "key: existed outside the token (imported)"
   (`pkcs11 import`, SSH keys), and warns when a private key is not CKA_SENSITIVE or is extractable.
 
+- **`pqvolt pkcs11 set-pin`** changes the token PIN (TPM: re-keys the TPM-sealed storage key; other tokens: the
+  token's own PIN change). **(Real TPM and YubiKey: verified only by the rc2 full test; swtpm and SoftHSM pass.)**
+
 - **Sealer by capability:** `pqvolt machine upgrade` (auto sealer) checks whether the token can hold AES-GCM keys.
-  PIV/OpenPGP cards cannot; pqvolt then uses fido2 (Windows) or, for a machine with an SSH key file, the software
-  sealer, and says so in one line, instead of failing after the fact. An explicit `--sealer` is used as given.
+  PIV/OpenPGP cards cannot; pqvolt then uses fido2 (Windows, or macOS/Linux with libfido2 and a connected key) or,
+  for a machine with an SSH key file, the software sealer, and says so in one line, instead of failing after the
+  fact. An explicit `--sealer` is used as given.
 
 - **Robustness on PKCS#11 tokens:** keys that need the PIN for every use (CKA_ALWAYS_AUTHENTICATE, e.g. YubiKey PIV
   slot 9C) now work (pqvolt repeats the PIN per operation; with `pin_mode none` it says why it cannot); a token
@@ -215,6 +234,31 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
 - **YubiKey owners:** change the factory PIN, PUK and management key (`ykman piv access change-pin`,
   `ykman piv access change-puk`, `ykman piv access change-management-key --generate --protect`). That is the device
   owner's job; pqvolt never checks or changes them.
+
+### FIDO2 sealer on macOS and Linux (item 29)
+
+- The fido2 sealer (YubiKey FIDO2 hmac-secret) now also works on macOS and Linux through Yubico's **libfido2**,
+  loaded at runtime (not bundled: **install it first**: `brew install libfido2` on macOS, `apt install libfido2-1`
+  on Debian/Ubuntu, which also ships the udev rules). `LIBFIDO2_PATH` (absolute path) overrides the search. It uses
+  the same request as the Windows path (RP ID `nvolt.local`, same salt derivation), so a seed sealed on one OS is
+  meant to open on the others; a YubiKey PIV machine on Mac/Linux can now publish and open a fido2 sealed seed.
+- Exactly one FIDO2 key must be connected; the FIDO2 PIN is typed at the terminal (never from an environment
+  variable) and a key without a FIDO2 PIN is refused (`ykman fido access change-pin`). `--sealer auto` picks fido2
+  on macOS/Linux only when libfido2 loads, stdin is a terminal and one key with a PIN is connected; otherwise it
+  says why and falls back as before. The static `-no-pkcs11-static` Linux binary has no fido2 sealer.
+- Byte compatibility with Windows is pinned by fixed cross vectors over a fake authenticator, and the device logic
+  is tested against that fake. **(Every real libfido2 device call, the real Windows-to-Mac and Mac-to-Windows
+  open, macOS HID permissions and Linux udev: verified only by the rc2 full test, "Item 29".)**
+
+### Fail-closed hardening (item 25)
+
+- `Unwrap` refuses a v1 or classical-only wrap where the vault requires hybrid (policy `hybrid`, or a hybrid-marker
+  vault and a post-quantum machine); `machine upgrade` rewraps the machine's own wraps as hybrid, which is the fix
+  the error names.
+- Wrapping for several machines (grant, push, sync, rewrap) is staged: every wrap is computed first and written
+  together; on an I/O error the old set is restored. `sync --auto-grant` leaves nothing behind when the push is
+  rejected. `machine rm --force` retires the last holders of an environment (not rotated); without it the removal
+  is refused.
 
 ### wolfPKCS11 2.2 token format
 
@@ -277,7 +321,11 @@ proven on swtpm with the 2.1 and 2.2 modules.)**
 - Dependabot security alerts and security-fix PRs only (no version-bump PRs). wolfSSL/wolfTPM/wolfPKCS11 bump PRs
   are marked "Security-relevant" and quote the release's CVE list when it has one.
 - GitHub artifact attestations for the CLI binaries and both app files; all workflow actions pinned to commit SHAs;
-  CI now also builds and unit-tests both apps.
+  CI now also builds and unit-tests both apps, runs them on an Android emulator and iOS simulators (iPhone and
+  iPad), and runs native Windows (amd64/arm64), macOS and Linux arm64 test jobs. Draft-PR runs pick jobs by what
+  changed; the full set runs on ready PRs, tags and manual dispatch.
+- New `SECURITY.md`: private vulnerability reporting through GitHub, supported versions, scope, what goes to
+  upstream nvolt or wolf, and the documented known limits. The README points to it.
 
 ## Upgrade notes
 
@@ -297,19 +345,30 @@ proven on swtpm with the 2.1 and 2.2 modules.)**
 
 ## Known limits
 
-- **TPM token PIN in software:** the built-in TPM module checks the token PIN in software (PBKDF2, above); a copy
-  of the token files allows offline guessing of a weak PIN. Use a long PIN, or `pin_mode env` with a long secret.
+- **Old copies of a TPM token store** (File History, OneDrive, disk images, the migration backup until it is
+  deleted) keep the old, weak PIN protection and, on the same computer, still open with the old PIN; a new PIN
+  does not change that (see "PIN and protection levels"). Wraps in vault git history from before a key rotation
+  stay readable to whoever held the old key.
+- **TPM lockout is TPM-wide:** many wrong PINs can delay other TPM-PIN users on the PC (e.g. Windows Hello).
+- **Token protection depends on the module:** only "PIN in hardware" and "TPM-bound, PIN checked by TPM" stop offline
+  PIN guessing; SoftHSM and other software tokens do not (`pqvolt pkcs11 list` shows the level).
 - **No TPM2 sealed-object fallback:** a TPM without AES-GCM on its PKCS#11 token cannot use the TPM sealer (TPM2
   seal is not built); such a machine stays v1 or uses a YubiKey (fido2) or another machine.
 - **64-character token store path** for the built-in TPM module (wolfPKCS11 2.2); longer paths are refused.
 - **Old nvolt binaries** cannot be made to refuse every write: an old `machine grant` of an RSA machine that has no
   wrap yet can still write a v1 wrap (`pqvolt status` reports it). Upstream nvolt rotating an environment does not
   clear a "rotation pending" entry (the next `pqvolt rotate` does).
-- The FIDO2 sealer is Windows-only (WebAuthn); a YubiKey-sealed seed cannot be unsealed on macOS/Linux.
+- The FIDO2 sealer on macOS/Linux needs libfido2 installed, one connected key with a FIDO2 PIN, and a terminal for
+  the PIN; whoever can replace the libfido2 library can read the hmac-secret output (as with PKCS#11 modules).
+  The static no-pkcs11 Linux binary has none. Windows is unchanged (WebAuthn dialog).
+- The release smoke test cannot show a real TPM, YubiKey, Secure Enclave or StrongBox working; hardware items stay
+  marked until the rc2 full test has run on the real devices.
 - A Secure Enclave machine whose keychain seed is lost cannot recover it (re-initialise and get granted again).
 - YubiKey/PIV: no X25519/Ed25519, no P-521; pqvolt never generates or imports on a PIV card. `machine add --pkcs11`
   (registering someone else's token key) is RSA-only.
 - The `pqvolt-se` helper is not a release asset (build it with `make pqvolt-se`).
 - The Android themed (monochrome) icon has no bolt outline.
 - The signed APK appears a few minutes after the release (the signer service is woken by an ntfy trigger from the release workflow, no polling; daily fallback; topics and setup in `deploy/signer/README.md`).
+- Report vulnerabilities privately (Security tab, "Report a vulnerability"); see `SECURITY.md` for scope,
+  supported versions (latest release) and the known limits above.
 - GitHub links still point at `vanlid/nvolt-pkcs11` (redirects keep working after a repo rename).
