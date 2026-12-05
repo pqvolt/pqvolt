@@ -327,3 +327,17 @@ Scope: pure-Go core only (pkg/core, pkg/types, pkg/mobile, genvectors, testdata/
   - Pre-hybrid (upstream) builds stop on the marker.
 - Not changed: CLI `status` access cells use WrapVersions, which reports 2 for both hybrid and classical (shown as "v2"). `WrapSchemes(env)` tells them apart, for the CLI agent.
 - Vectors: p256/p384/p521/x25519-classical-default.json (no `pq` object in the vector). RunVectors now returns **ok 13**.
+
+## rc2 item 22 B (toolchain)
+
+- Kotlin 2.2.20 -> **2.4.21** (`org.jetbrains.kotlin.android` and `org.jetbrains.kotlin.plugin.compose`, same version). 2.2 has been end of life since 2025-12-16 and 2.3 since 2026-06-03 (endoflife.date). 2.4.21 is the latest stable 2.4.x (2026-10-08, on Maven Central and the plugin portal). 2.5.0 was not chosen: the item asks for 2.4.x, and 2.5 would need Gradle >= 8.14 and AGP >= 8.8.2 with no gain for us.
+- Gradle wrapper 8.14.3 -> **8.14.8**, the latest patch of the 8 line. `distributionSha256Sum=94da8969…7af651` is added, taken from services.gradle.org/distributions/gradle-8.14.8-bin.zip.sha256 (the wrapper checks it on download). gradle-wrapper.jar is unchanged.
+- Ruling: we stay on Gradle 8.14.x. Gradle 9 (9.9.3 is current) is optional. AGP 8.13.2 works with 8.14.8, and moving to 9 means also moving AGP to 9.x with its DSL changes, which is not needed for rc2. Revisit when the 8 line goes EOL or when AGP 9 is taken up.
+- Compatibility, from the KGP table on kotlinlang.org (gradle-configure-project): KGP 2.4.20–2.4.21 supports Gradle 7.6.3–9.7.0 and AGP 8.5.2–9.3.1 (2.4.0 raised the AGP minimum to 8.5.2). So **AGP 8.13.2, Compose BOM 2025.09.00 and every AndroidX library stay as they are**: nothing else had to move. jvmTarget 17 and jvmToolchain 21 are unchanged.
+- Other 2.4 changes checked:
+  - The default JVM module name is now `{group}:{project}`. This doesn't matter here: a single app module, no cross-module `internal`.
+  - Compose `StrongSkipping`/`IntrinsicRemember` flags are now ERROR-level deprecations. We don't set them.
+  - The build with `--warning-mode all` showed no Gradle or Kotlin deprecation warnings.
+  - The only compiler warning was a platform-type nullability warning in the new VectorsTest (`File.parentFile`), fixed. The Gradle problems report is otherwise empty.
+- Android VectorsTest: the build already bundled the whole `testdata/vectors` directory as test resources. The test no longer lists file names: it finds the directory through `p256-default.json`, feeds every `*.json` to `RunVectors` and asserts `"ok N"`, with N = the number of files (floor 13). New vectors are picked up without editing the test. Result: **ok 13**.
+- Verified with a fresh .aar (gomobile bind, androidapi 33): `testDebugUnitTest` ran 80 tests in 10 classes, 0 failures. `assembleDebug` OK. No release build was made.
