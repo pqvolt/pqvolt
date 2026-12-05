@@ -59,6 +59,11 @@ cd ~/dev/work/nvolt-pkcs11/mobile/android
 
 ## 4. Install the app
 
+**rc2 (1.0.25.2, versionCode 1002503)** is built at `~/dev/work/out/rc2/nvolt-android.apk` (same nvolt signing
+key, so it installs as an update over rc1: `adb install -r ~/dev/work/out/rc2/nvolt-android.apk`, or from the rc2
+release once it is cut). **An rc1 install keeps working after the update; it does NOT need to rejoin**: see 4a.
+The rc1 instructions below stay valid for a fresh install.
+
 **Without adb (simplest):** on the Pixel, open the GitHub release `v1.0.25.2-rc1` of `vanlid/nvolt-pkcs11` in the
 browser (logged in to GitHub; the repo is private), download `nvolt-android.apk`, open it, allow
 "Install unknown apps" for the browser once, and confirm Play Protect's warning ("Install anyway").
@@ -81,6 +86,20 @@ Expected: `Success`. The launcher shows **nvolt**. Either way the APK is signed 
 - To rebuild: `scripts/android-release.sh` (decodes the key from nvolt to a temp file, builds, verifies the
   certificate, copies to `~/dev/work/out/nvolt-android.apk`).
 
+## 4a. Updating an rc1 install to rc2 (no rejoin)
+
+rc1 named the phone `wvanl-pixel-<8 hex>` (e.g. `wvanl-pixel-1dc14f18`) and stored no name. rc2 recognises that
+machine by its key: a repo machine whose ID ends in this phone's 8-hex key suffix AND whose sealing key exists on
+this phone is adopted and kept unchanged.
+
+1. Install rc2 over rc1 (do **not** uninstall: that deletes the keys).
+2. Open the app > tap `vanlid_nvolt-test-vault`.
+   Expected: "Joined as wvanl-pixel-1dc14f18" (the old ID). GREETING > **Reveal** > fingerprint > the value.
+   No Join screen, no `nvolt machine grant` needed.
+3. Rejoin is needed **only** if the repo screen says "not registered in this repo any more" (the rc1 machine was
+   removed with `nvolt machine rm`) or after an uninstall. Then the Join screen asks for a name (step 5.4) and the
+   new machine must be granted again (step 6.2). Note it in the report if this happens without either cause.
+
 ## 5. App setup
 
 1. On github.com: Settings > Developer settings > Fine-grained tokens > **Generate new token**.
@@ -89,15 +108,52 @@ Expected: `Success`. The launcher shows **nvolt**. Either way the APK is signed 
    - Copy the token (`github_pat_...`).
 2. In the app: **Settings** > paste it into **GitHub token** > **Save token**.
    Expected: "Token saved" and "A token is stored." (it is encrypted with a StrongBox key).
-   **Back**. Note the line "This phone: wvanl-pixel-xxxxxxxx": that is the phone's machine ID.
+   Settings also shows "This phone's key: SHA256:…" (the device key fingerprint). **Back**.
+   The repo list shows "This phone: Pixel 10" (the device name from Settings > About phone > Device name).
+   The machine ID is chosen when joining (step 5.4). Instead of pasting, you can scan the token: step 5a.
 3. **Before adding the repo:** if the test vault on GitHub is still empty (only a README, no `machines/`),
    do the Mac setup and step 6.1 now, so the CLI creates the vault. Then come back here.
 4. Type `https://github.com/vanlid/nvolt-test-vault` into **GitHub repo URL** > **Add repo**.
    Expected: the entry `vanlid_nvolt-test-vault` appears with "org vault" (detected from `machines/` in the clone).
-   Tap the repo. Expected: "Not joined: this phone (wvanl-pixel-…) is not in this repo yet." > **Join this phone** > **Join**.
-   Touch the sensor when asked ("Protect this phone's vault key").
-   Expected: "Joined. Ask another machine to grant wvanl-pixel-xxxxxxxx:" with the `nvolt machine grant …` command.
-   On GitHub the repo now has `machines/wvanl-pixel-xxxxxxxx.json`.
+   (Or **Scan QR**: step 5a.)
+   Tap the repo. Expected: "Not joined: this phone is not in this repo yet." > **Join this phone**.
+   The Join screen has a **Machine name** field, prefilled: `wvanl-pixel-10` when at least two machines in the repo
+   share the `wvanl-` prefix, else the CLI default `m-pixel-10`. Below it: "Machine ID: <name>-<7 chars>" (the
+   7 chars come from the phone's key fingerprint and may include `+`).
+   - Name check: type `a/b`. Expected: the field turns red with "invalid machine name … must not contain '/', '\' or
+     '..'" and **Join** is disabled. Clear it: "enter a machine name", Join disabled. Put the suggested name back.
+   **Join**. Touch the sensor when asked ("Protect this phone's vault key").
+   Expected: "Joined. Ask another machine to grant <machine-id>:" with the `nvolt machine grant …` command.
+   On GitHub the repo now has `machines/<machine-id>.json`. Use this ID as `<machine-id>` below
+   (an rc1 install updated per 4a keeps `wvanl-pixel-1dc14f18`).
+
+## 5a. QR onboarding (rc2)
+
+On the Mac (CLI from this branch, see step 6 for `nv`):
+
+1. Repo only:
+   ```sh
+   nv mobile link --repo vanlid/nvolt-test-vault
+   ```
+   Expected: a QR code in the terminal plus the link `nvolt://add?repo=https%3A%2F%2Fgithub.com%2Fvanlid%2Fnvolt-test-vault`.
+   Phone: repo list > **Scan QR**. First time: a screen explains the camera is used only to read the QR > **Allow camera**
+   > Android asks for the camera permission > Allow. Point it at the QR.
+   Expected: a dialog "Add this repo?" with `https://github.com/vanlid/nvolt-test-vault` and no token line.
+   **Cancel** first: nothing is added. Scan again > **Add**: the repo appears (or the add reports it already exists).
+2. Repo + token (fine-grained token from step 5.1):
+   ```sh
+   nv mobile link --repo vanlid/nvolt-test-vault --with-token
+   ```
+   Paste the token at the hidden prompt (or set `NVOLT_GITHUB_TOKEN`; never as an argument). Expected: the QR plus a
+   WARNING that it contains a secret; the printed link has no token.
+   Phone: **Settings** > **Scan QR** > scan. Expected: the dialog shows the repo URL and
+   "A GitHub token (hidden) will be stored on this phone … replacing the current token". The token itself is never shown.
+   **Add**. Expected: "Added https://github.com/vanlid/nvolt-test-vault; token saved", Settings shows "A token is stored."
+   Clear the terminal afterwards (`clear`), the QR stays on screen otherwise.
+3. Negative: scan any other QR (e.g. a website QR) or an `http://` variant.
+   Expected: "Not an nvolt link: …" (no token text in it); no dialog, nothing added, the stored token unchanged.
+4. Camera denied: Settings > Apps > nvolt > Permissions > Camera > Don't allow, then **Scan QR** > **Allow camera** >
+   deny. Expected: a message saying how to allow it or type the URL instead; **Cancel** returns. The app keeps working.
 
 ## 6. End to end with the CLI on the Mac
 
@@ -120,10 +176,10 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    Expected: init reports the repo cloned and this Mac's machine added. The push reports the secret encrypted, committed and pushed.
 2. Grant the phone. Use the ID from the app:
    ```sh
-   nv machine grant wvanl-pixel-xxxxxxxx -p phonetest -e default
+   nv machine grant '<machine-id>' -p phonetest -e default
    ```
-   Answer `y`. Expected: "Access granted to wvanl-pixel-xxxxxxxx" and "Changes committed and pushed".
-3. Phone: open the repo (opening it syncs) or tap **Sync**. Expected: "Joined as wvanl-pixel-…", project **phonetest**.
+   Answer `y`. Expected: "Access granted to <machine-id>" and "Changes committed and pushed".
+3. Phone: open the repo (opening it syncs) or tap **Sync**. Expected: "Joined as <machine-id>", project **phonetest**.
    Tap phonetest > **default** > **GREETING** > **Reveal** > touch the sensor.
    Expected: `hello-from-mac`, with "Hidden again in 30 s." It disappears after 30 s.
 4. Phone: in **New value** type `hello-from-pixel` > **Save** (fingerprint if the env was locked).
