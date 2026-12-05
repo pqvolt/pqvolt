@@ -1524,6 +1524,26 @@ Granter rows rebuilt after the reset: by-tpm256 (m-Gigabyte-Ir8cY11), by-tpmrsa 
 
 **Finding 4 detail:** the WebAuthn options use only CROSS_PLATFORM attachment, which includes hybrid (phones). Suggested fix: per-credential transports USB|NFC on GetAssertion, the security-key hint on MakeCredential, and refusal of hybrid credentials.
 
+#### 10.P.3 Finding 5 re-verify and Item 29 (dev.377 bb5358b on the PC; dev.370 on the Mac)
+
+**Finding 5 (Git for Windows, autocrlf=true):** PASS.
+- A fresh join clone has `core.autocrlf=false` and LF files.
+- A live race (grant and push from two homes at once): both push cleanly.
+- A forced push failure in an old clone leaves git clean and not ahead, and the upgrade restores the old seed.
+- The "stuck clone heals" case could not be reproduced by hand, so it is inconclusive.
+
+**Item 29:** 29.1a/b PASS on the Mac: the PC-sealed seed opened via libfido2, adopting m-Gigabyte-d1weyF8. The first try timed out on the touch, and nothing changed. 29.2a PASS: the rotation was sealed on the Mac, new pq `TQULi9…`. 29.2b PASS from a fresh PC home: the Mac-sealed seed opened via webauthn.dll, giving `hello-from-tpm`. 29.2c: PIV unchanged; the FIDO list needs admin, so it was not compared.
+
+**Finding 7:** an existing PC home never takes over a pq rotation made on another computer. The local pq stays stale and the old `.sealed` is restored. The error calls the newer key "previous" and blames a TPM migration.
+
+**Smaller:**
+- One command asks for the FIDO2 PIN 3 times.
+- `join` prints a new local ID before the vault check, and leaves it behind when adoption fails.
+- Run from `$HOME`, `~/.nvolt` is taken as a project vault.
+- `human-29.sh` has a wrong env and hid its prompts behind `| tail`.
+- TPM wording in the rotation note for a fido2 machine.
+- A grant prints "Access granted" before its push fails.
+
 ### 10.C Cleanup
 
 - [ ] Test vault: remove the test machines you no longer need (`pqvolt machine rm …` from a machine with access),
