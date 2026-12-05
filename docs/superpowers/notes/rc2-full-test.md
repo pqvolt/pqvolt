@@ -974,6 +974,21 @@ iterations, salt = token seed) on Windows and Linux (24 A). Use scratch homes an
   (PIV/OpenPGP cards cannot): sealing the ML-KEM seed with fido2 (YubiKey FIDO2) instead", then the YubiKey touch.
 - [ ] 24.E.3 An explicit `--sealer tpm` on such a token still fails with the old message (no silent switch).
 
+- [ ] 24.F.1 YubiKey PIV slot 9C (CKA_ALWAYS_AUTHENTICATE): only if 9C already holds a key you may use (never
+  generate into 9D; 9C is a signing slot, so skip this if it is empty and note "skipped"). Scratch home, machine on
+  the 9C key: `pqvolt machine init --pkcs11 --pkcs11-uri "pkcs11:token=...;id=%02" --pin-mode prompt`, grant it, then
+  `pqvolt run -e <env> -- env` -> one PIN prompt, works (pqvolt repeats the PIN per operation itself, no second
+  prompt). With `--pin-mode none` instead -> "this key needs the PIN for every use (CKA_ALWAYS_AUTHENTICATE, e.g.
+  YubiKey PIV slot 9C) and no PIN was given ...". `ykman piv info` afterwards: PIN tries unchanged (3).
+- [ ] 24.F.2 Token removed mid-run: with the YubiKey machine, start `pqvolt run -e <env> -- sleep 1` and pull the
+  YubiKey while it waits for the touch/PIN (or right after the PIN prompt) -> an error ending in "the token was
+  removed or its session was lost during the operation: reconnect it and run the command again" (not a bare
+  "unwrap failed"). Plug it back in, the same command works.
+- [ ] 24.F.3 Two tokens with one label (only if you have a second YubiKey; skip otherwise): both plugged in,
+  `pqvolt pkcs11 list` -> under each "warning: 2 connected tokens are labelled ..."; any command using the
+  YubiKey machine -> "2 connected tokens are labelled \"...\" ... connect only the one you mean"; with one
+  unplugged it works.
+
 ---
 
 ## 10. Results

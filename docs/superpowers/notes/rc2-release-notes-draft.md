@@ -156,6 +156,12 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
   PIV/OpenPGP cards cannot; pqvolt then uses fido2 (Windows) or, for a machine with an SSH key file, the software
   sealer, and says so in one line, instead of failing after the fact. An explicit `--sealer` is used as given.
 
+- **Robustness on PKCS#11 tokens:** keys that need the PIN for every use (CKA_ALWAYS_AUTHENTICATE, e.g. YubiKey PIV
+  slot 9C) now work (pqvolt repeats the PIN per operation; with `pin_mode none` it says why it cannot); a token
+  pulled mid-run gives "the token was removed ... reconnect it and run the command again"; two connected tokens
+  with the same label are refused instead of silently using the first one; a module that marks the ECDH result
+  sensitive gets an error naming the module and its setting.
+
 ### wolfPKCS11 2.2 token format
 
 The built-in TPM module (Windows and Linux `pqvolt` builds with the TPM module, and the
