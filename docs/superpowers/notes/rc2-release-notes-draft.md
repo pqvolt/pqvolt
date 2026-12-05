@@ -140,7 +140,8 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
 - **TPM token: PIN checked by the TPM.** The built-in TPM module now keeps the token's storage key as a TPM-sealed
   object whose authorization is the PIN (item 24 B). The TPM checks the PIN and counts wrong PINs toward its
   dictionary-attack lockout; a copy of the token files no longer allows offline PIN guessing and does not open on
-  another computer, even with the PIN. The lockout is TPM-wide: many wrong PINs can also delay other TPM-PIN users
+  another computer, even with the PIN. The PIN is proven to the TPM through an encrypted policy session (an HMAC,
+  never the PIN itself), so it does not cross the bus to a discrete TPM in cleartext. The lockout is TPM-wide: many wrong PINs can also delay other TPM-PIN users
   on that PC (e.g. Windows Hello) until the TPM's recovery time passes. Logins are fast again. Builds without the
   TPM-sealed key (none shipped) use PBKDF2-HMAC-SHA256, 600000 iterations, salted with the token seed (item 24 A).
 - **Existing TPM tokens (p11 / rc1) are migrated** at the first rc2 command that logs in (item 24 C):
