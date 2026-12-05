@@ -1017,3 +1017,30 @@ PC worker task docs-assets (branch feat/hybrid-mobile-pc-docs-assets), follow-up
 
 - Ruling: replaces "PC is the default for heavy work": use the Mac when it is idle (the M4 is faster per test run); use the PC when the Mac is busy or when the work needs Windows, the real TPM, the YubiKey or the Hyper-V VM. When the PC is offline (heartbeat older than 300 s), the Mac does everything and PC-only work waits. `~/dev/work/pc-worker/PROTOCOL.md` was updated by the user — user ruling — cost if wrong: slower turnaround only. Rest of the protocol (task files, branch `feat/hybrid-mobile-pc-<name>`, claimed/done/failed, 15 min stale takeover, controller merges, never tags) is unchanged. "Mac busy" = subagents or builds running there now (check running agents/`ps` before choosing).
 - Post-rc2 task (do NOT start; user decision): the signer setup (the `deploy/signer/README.md` user steps: machine identity, grant, token wiring, topics, `PQVOLT_SIGNER_TOPIC` secret, pinning the rc2 pqvolt binary, starting the container) is done by the PC session once the code no longer changes, i.e. after rc2 is cut and pinned. The user creates only the fine-grained GitHub token. Never start it before the user cuts rc2.
+## rc2 item 27 dev run 2
+
+Run 47522205874 (CI, workflow_dispatch, feat/hybrid-mobile 5dbdc2c): failure.
+
+| Job | Result |
+| --- | --- |
+| Build, vet, and test (incl. SoftHSM2 PKCS#11 integration) | passed |
+| Go tests (ubuntu-24.04-arm) | passed |
+| Go tests (macos-latest) | FAILED (fixed below) |
+| Go tests (windows-latest) | FAILED (Windows test home, PC worker task windows-tests) |
+| Go tests (windows-11-arm) | FAILED (same, PC worker task windows-tests) |
+| TPM tests on swtpm (ubuntu-latest) | passed |
+| TPM tests on swtpm (ubuntu-24.04-arm) | passed |
+| tpm2-pkcs11 module on swtpm | FAILED (fixed below) |
+| Windows TPM probe (windows-latest) | passed (probe ran; see below) |
+| Windows TPM probe (windows-11-arm) | passed (probe ran; see below) |
+| Android app (gomobile bind, assembleDebug, unit tests) | passed |
+| Android emulator tests (connectedAndroidTest) | passed |
+| iOS app (gomobile bind, simulator unit tests) | passed |
+| iOS UI tests (iPhone 17) | passed |
+| iOS UI tests (iPad Air 11-inch (M3)) | passed |
+| Heavy jobs gate | passed |
+
+- Go tests (macos-latest), step "PKCS#11 build tests": TestForgetSoftHSMRetiredAfterRebind, TestForgetSoftHSMMachine (internal/cli) and TestForgetTokenObjectsSoftHSM (internal/keyprovider) failed. Cause: test-side parsing, not the product. Homebrew installed OpenSC 0.27.1 (softhsm 2.7.0), whose `pkcs11-tool --list-objects` prints the object ID as `ID: 1 (0x01)` instead of `ID: 01` (OpenSC <= 0.26, Debian/Ubuntu). The tests counted objects by `ID:` lines with exactly two fields, so they saw 0 objects and reported "rebind touched the token key" / "refusal destroyed something" while the listing showed the keys intact (destroy and search were correct). The `-q, --quiet` usage text in the log is pqvolt's own `--help` output from another test in the package, unrelated. Fix: `hsmtest.CountObjectsWithID` accepts both formats (unit test with both listings); both test files use it. Reproduced on the Mac with Homebrew softhsm 2.7.0 + opensc 0.27.1 (all three failed before, pass after). Note: earlier "passed locally on the Mac" runs had no pkcs11-tool installed, so these tests skipped there.
+- tpm2-pkcs11 module on swtpm: `ubuntu-latest` is now Ubuntu 26.04 (image ubuntu26 20261129.15); its libtpm2-pkcs11-1 1.9.1-0.1ubuntu1 installs the module only as `/usr/lib/<triplet>/pkcs11/libtpm2_pkcs11.so*` (bookworm and Ubuntu 24.04: `/usr/lib/<triplet>/libtpm2_pkcs11.so*`), so `scripts/tpm2pkcs11-ci-tests.sh` printed "tpm2-pkcs11 module not found" after swtpm, abrmd and tpm2_ptool had worked. Fix: the module search also looks in `/usr/lib/*/pkcs11/`. `scripts/tpm2pkcs11-test.sh` gained `NVOLT_TPM2_UBUNTU=26.04` (ubuntu image + Go copied from the golang image, t64 package names) to mirror the hosted runner's packages; checked locally (arm64 container) with both bases.
+- Windows TPM probe (artifacts tpm-probe-X64, tpm-probe-ARM64): neither hosted Windows runner exposes a TPM. windows-latest (Windows Server 2025 Datacenter 10.0.26100, image win25-vs2026 20261129.326.1) and windows-11-arm (Windows 11 Enterprise 10.0.26200, win11-vs2026-arm64 20261127.230.1) both report Get-Tpm TpmPresent=False, no Win32_Tpm instance, no `tbs` service (tbs.dll exists), `tpmtool getdeviceinformation` 0x800710df (device not ready), and the wolfPKCS11 TPM module fails `C_Initialize` with CKR_FUNCTION_FAILED ("TPM Init failed! -2144845809" = 0x8028400F TBS_E_TPM_NOT_FOUND). So TBS has no TPM on hosted Windows runners (amd64 and arm64); a Windows TPM test needs a self-hosted runner or the PC.
+- Open until the next CI run: the macOS job with the parser fix on the runner, and the tpm2-pkcs11 job on the real ubuntu-latest (26.04 amd64) runner.
