@@ -913,3 +913,10 @@ Verified locally (2026-12-05): iOS `scripts/ios-build.sh test` on iPhone 16 (Nvo
 
 - `SECURITY.md` (private vulnerability reporting via GitHub, supported versions = latest release, scope, upstream/wolf split, known limits that match our docs) and the README "Reporting Vulnerabilities" pointer (replaces the upstream security@nvolt.io mail) merged from `feat/hybrid-mobile-pc-security-md` (d5873f9). Docs only.
 - GitHub settings the user enabled: private vulnerability reporting ON, CodeQL default setup ON (go, actions). `secret_scanning_non_provider_patterns` was requested but GitHub left it disabled (probably needs a paid license); not pursued. CodeQL adds its own runs on PRs/pushes: they count against the 27 H "no unneeded runs" goal only through GitHub's default setup (not our workflows).
+
+## rc2 item 27 dev run 1
+
+- Run 47520316992 (Build and Release Binaries, dev, c09654f): darwin smoke passed; Smoke linux-amd64, linux-arm64, windows-amd64 and windows-arm64 failed.
+- Windows: `pkcs11 list --pkcs11-module embedded` refused the TPM token store path (70 bytes, `C:\Users\RUNNER~1\AppData\Local\Temp\pqsmoke.X\home\.nvolt\pkcs11`; wolfPKCS11 2.2 limit is 64). Fix: `scripts/smoke-artifact.sh` now puts its work tree under a short root (`C:\pqs.XXXXXX`) on Windows, falling back to the temp dir. The built-in module's long-path refusal itself is unchanged.
+- linux `-tpm-static` (amd64 and arm64): `pkcs11 list` with no TPM exits 0 and printed `Could not list this module: C_Initialize: 0x6`, which the smoke regex (`C_Initialize: CKR_*`) rejected. Fix: `internal/pkcs11/loader_cgo.go` formats C_Initialize / C_GetFunctionList failures through `cryptokiCallError` (CKR names, `CKR_FUNCTION_FAILED` for 0x6); the smoke script's no-TPM branch already accepts exit 0 or 1, and `scripts/test-smoke.sh` now covers the exit-0 form and a bare-hex regression.
+- Ruling: smoke fix done on the Mac because the PC queue was full. The tpm-static build was not run locally (needs the wolf static archives); covered by the Go unit test and the fixture tests, to be confirmed by the next dev run.
