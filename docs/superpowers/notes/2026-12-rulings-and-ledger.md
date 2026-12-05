@@ -913,3 +913,49 @@ Verified locally (2026-12-05): iOS `scripts/ios-build.sh test` on iPhone 16 (Nvo
 
 - `SECURITY.md` (private vulnerability reporting via GitHub, supported versions = latest release, scope, upstream/wolf split, known limits that match our docs) and the README "Reporting Vulnerabilities" pointer (replaces the upstream security@nvolt.io mail) merged from `feat/hybrid-mobile-pc-security-md` (d5873f9). Docs only.
 - GitHub settings the user enabled: private vulnerability reporting ON, CodeQL default setup ON (go, actions). `secret_scanning_non_provider_patterns` was requested but GitHub left it disabled (probably needs a paid license); not pursued. CodeQL adds its own runs on PRs/pushes: they count against the 27 H "no unneeded runs" goal only through GitHub's default setup (not our workflows).
+
+## rc2 item 28 (KEEP list)
+
+User decision 2026-12-05: everything user-facing describes pqvolt; names that programs, data or the law depend on
+keep nvolt. Machine-checked by `scripts/check-user-facing-names.sh` with `scripts/user-facing-names.allow` (one
+entry per KEEP name: path glob + pattern + reason), run in the fast `test` job of ci.yml.
+
+KEEP (never renamed):
+- LICENSE copyright and licensor lines (legal; never touched).
+- Go module path `github.com/iluxav/nvolt` (upstream merges); Go identifiers such as `NvoltDir`, `NvoltError`, package
+  names, Xcode targets `Nvolt*` (renaming is churn only).
+- Vault layout `.nvolt/` and `~/.nvolt` (format compatibility with upstream nvolt); paths printed in messages stay
+  the real ones (`~/.nvolt/...`). The extracted built-in module cache `~/.cache/nvolt/`.
+- `NVOLT_*` environment variables (`PQVOLT_*` is an alias and wins when both are set); messages may name both.
+- The `nvolt` alias binary (`cmd/nvolt`, install.sh symlink, `nvolt-windows-*.exe` release copies, `make
+  nvolt-alias`, `make nvolt-se`), the rc1 SE helper name `nvolt-se` (still looked up). Where a message tells the
+  user what to run it says `pqvolt ...`.
+- On-disk, on-token and key-store names (pinned by internal/compat/pinned_strings_test.go): crypto labels
+  (`nvolt/wrap/v2`, `nvolt/wrap/classical-v1`, `nvolt/seal/software[-ssh]`, `nvolt/seal/bind/v1`, `nvolt/seal/tpm|`,
+  `nvolt/seal/fido2|`, `nvolt/fido2/user|`), PKCS#11 `nvolt-pq-seal-<id>` and the default key label `nvolt`, FIDO2 RP
+  ID `nvolt.local`, keychain service `nvolt-pq`, app key-store names, the marker `machines/!requires-nvolt-hybrid.json`
+  with its text (read by upstream nvolt users), the QR link scheme `nvolt://add?`, test-vector schema
+  `nvolt-vector/1`, mobile commit author `nvolt-mobile` and messages `nvolt: ...`.
+- Upstream attribution ("pqvolt, based on nvolt by iluxav", nvolt.io / iluxav/nvolt as the ORIGINAL project) and
+  the "not affiliated" notice. nvolt.io / install.nvolt.io are never shown as this fork's install source or contact;
+  workflow COMMENTS about the upstream R2 channel stay accurate.
+- This fork's GitHub slug `vanlid/nvolt-pkcs11` (a repo rename is a separate decision).
+- Android signer: vault project `nvolt-android-signing`, keystore key alias `nvolt`, data dir `/data/nvolt`.
+- CI internals: build tag `nvolt_dev`, Gradle properties `-Pnvolt.aar` / `-Pnvolt.unsigned`, `nvoltcore.aar`,
+  CI temp dirs.
+
+Rulings (PC worker task item28b-strings):
+- Ruling (scope of the check): scanned = non-test Go/Swift under cmd/, internal/, pkg/, tools/ (minus
+  internal/hsmtest, internal/tools, internal/compat, testdata), install.sh, Makefile, SECURITY.md, docs/*.md (not
+  docs/README.md), build/pkcs11/README.md, deploy/signer (not its tests), .github/workflows. Comment-only lines and
+  trailing comments are skipped (not user-facing); Markdown is checked in full. Not scanned: scripts/ (developer
+  and CI tooling), tests/testdata, docs/superpowers (notes), go.mod, LICENSE. TODO: add README.md, docs/*.html,
+  docs/README.md once item 28a is merged, and mobile/ once the app rename is merged. — cost if wrong: an nvolt
+  mention in a skipped file (or a comment that is shown to users) is not caught.
+- Ruling (shared-core hints): `pkg/` messages shown by the apps now say `pqvolt machine upgrade` (supersedes the
+  item 14 "left for a follow-up"); the apps' fakes are the Mac agent's (their tests match their own fake text).
+- Ruling (undecided, left as is): the FIDO2 credential's user entity name `nvolt` (Windows Hello may show it) and
+  the keychain item label "nvolt ML-KEM-768 seed needed for v2 wraps" (Keychain Access shows it). Both are stored
+  with existing credentials/items; changing them affects only new ones. Allowlisted with "undecided".
+- Note: ci.yml ignores docs-only pushes/PRs (`paths-ignore: docs/**, **/*.md`), so a docs-only change runs the check
+  only with the next code change or a manual run.
