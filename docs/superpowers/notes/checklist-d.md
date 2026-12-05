@@ -200,6 +200,8 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    Expected: "Pushed" (no Push now button any more). (The repo screen's **Push** still works the same way.)
    Delete shows the same "Deleted … locally, not pushed yet" + **Push now**; messages without a pending change
    ("Already up to date", "Token saved", "Pushed") never show it.
+   Below the repo screen (environments, keys, secret, Access) the header has **Sync** (no fingerprint) and, only
+   while a local change waits ("Local changes not pushed" under the title), **Push**: same messages as the repo screen.
 5. Mac:
    ```sh
    nv pull -p phonetest -e default

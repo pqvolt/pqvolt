@@ -183,6 +183,8 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
    Go back without saving.
 6. Edit: open **GREETING** again, type `hello-from-iphone` in **New value** > **Save**. Expected: "Saved GREETING locally. Push to publish it."
    Tap **Push now**. Expected: "Pushed".
+   Below the repo screen the navigation bar has a Sync icon (no Face ID) and, only while a local change waits, a Push
+   icon: same messages as the repo screen's buttons.
 7. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and the `pqvolt` alias set):
    ```sh
    pqvolt pull -p phonetest -e default

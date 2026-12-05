@@ -686,6 +686,11 @@ pq m-ed push -p schemes -e by-pixel -k WHO=by-pixel && echo y | pq m-ed machine 
 - [ ] 5.4c New value `hello-from-pixel` > **Save** -> "Saved GREETING locally, not pushed yet" + **Push now** >
   tap -> "Pushed". Mac: `pq m-ed pull -p phonetest -e default` -> `GREETING=hello-from-pixel`.
 - [ ] 5.4d After a Save without push, Sync shows " · 1 local change(s) not pushed".
+- [ ] 5.4e Sync/Push below the repo screen: environments, keys, secret and Access screens show **Sync** at the top
+  right (no fingerprint; same "Updated: …" / "Already up to date" message there, the list refreshes). **Push** shows
+  next to it only after a local change (Save/Delete/Grant/Re-wrap, or a Sync reporting local changes) with "Local
+  changes not pushed" / "N local change(s) not pushed" under the title; Push -> "Pushed", then it disappears. Both
+  greyed while busy; the labels never wrap.
 
 **5.5 Grant screen (Pixel granter row, env `schemes/by-pixel`)**
 
@@ -762,6 +767,10 @@ pq m-ed push -p schemes -e by-ipad -k WHO=by-ipad && echo y | pq m-ed machine gr
   "Face ID unlocks your pqvolt vault keys."), value shown, row **Unlocked**, hidden after 30 s.
 - [ ] 6.3c Visible **Add secret** button below the keys (the toolbar + does the same). Save a new GREETING > **Push
   now** -> "Pushed"; Mac `pq m-ed pull -p phonetest -e default` shows it.
+- [ ] 6.3c2 Sync/Push below the repo screen: environments, keys, secret and Grant screens have a Sync icon
+  (arrows) in the navigation bar (no Face ID; same message in the banner). A Push icon (arrow up) appears next to it
+  only after a local change (on iPadOS/iOS 26 with "Local changes not pushed" under the title); tap -> "Pushed",
+  the icon goes away. Both disabled while busy.
 - [ ] 6.3d App switcher shows only the lock cover. (Back from Home -> value gone, **Locked**: covered by the
   simulator UI tests, item 27 G.)
 - [ ] 6.3e Unlock phonetest/default, then open schemes/by-ipad and Reveal (Face ID prompt): back on
