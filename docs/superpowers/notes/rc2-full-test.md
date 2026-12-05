@@ -679,8 +679,13 @@ pq m-ed push -p schemes -e by-pixel -k WHO=by-pixel && echo y | pq m-ed machine 
 
 - [ ] 5.4a Repo screen **Sync** -> "Updated: N new change(s) (latest: <subject>)"; Sync again -> "Already up to
   date". Never a bare "Up to date".
-- [ ] 5.4b phonetest > default: **Locked** + disabled **Lock**. GREETING > **Reveal** > fingerprint ->
-  `hello-from-mac`, "Hidden again in 30 s." Back: **Unlocked**; **Lock** -> **Locked**, next Reveal asks again.
+- [ ] 5.4b phonetest > default: **Locked**. GREETING > **Reveal** > fingerprint -> `hello-from-mac`. After **Lock**
+  the next Reveal shows the fingerprint prompt again. (Lock button/state, reveal text and the Copy flow are
+  covered by the CI emulator tests, item 27 G.)
+- [ ] 5.4b2 **Copy**, switch to another app within a few seconds and paste: the value pastes. Wait over a minute
+  (pqvolt in the background), paste: still the secret (pqvolt cannot read the clipboard from the background).
+  Open pqvolt again, then paste elsewhere: empty (cleared on return). Copy again, then copy some other text in
+  another app within 60 s: after a minute and a return to pqvolt that other text is still there (item 27 G).
 - [ ] 5.4c New value `hello-from-pixel` > **Save** -> "Saved GREETING locally, not pushed yet" + **Push now** >
   tap -> "Pushed". Mac: `pq m-ed pull -p phonetest -e default` -> `GREETING=hello-from-pixel`.
 - [ ] 5.4d After a Save without push, Sync shows " · 1 local change(s) not pushed".
@@ -715,8 +720,8 @@ echo y | pq m-ed machine grant $(jq -r .id ~/.pq/m-spare/machines/machine-info.j
 - [ ] 5.7a Settings > About: exactly "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io).
   Not affiliated with nvolt.io.", "Version 1.0.25.2 (1002503)", the github.com/vanlid/nvolt-pkcs11 link,
   **License** (MIT with Commons Clause, both copyright lines).
-- [ ] 5.7b Screenshot in the app -> blocked / black (FLAG_SECURE); blank in Recents. Home and back -> value gone,
-  **Locked**.
+- [ ] 5.7b Screenshot in the app -> blocked / black (FLAG_SECURE); blank in Recents. (Home and back -> value
+  gone, **Locked**: covered by the CI emulator tests, item 27 G.)
 - [ ] 5.7c Fingerprint **Cancel** -> "Fingerprint: cancelled. Nothing was unlocked."
 
 ---
@@ -757,7 +762,11 @@ pq m-ed push -p schemes -e by-ipad -k WHO=by-ipad && echo y | pq m-ed machine gr
   "Face ID unlocks your pqvolt vault keys."), value shown, row **Unlocked**, hidden after 30 s.
 - [ ] 6.3c Visible **Add secret** button below the keys (the toolbar + does the same). Save a new GREETING > **Push
   now** -> "Pushed"; Mac `pq m-ed pull -p phonetest -e default` shows it.
-- [ ] 6.3d App switcher shows only the lock cover; back from Home -> value gone, **Locked**.
+- [ ] 6.3d App switcher shows only the lock cover. (Back from Home -> value gone, **Locked**: covered by the
+  simulator UI tests, item 27 G.)
+- [ ] 6.3e Unlock phonetest/default, then open schemes/by-ipad and Reveal (Face ID prompt): back on
+  phonetest/default it shows **Locked** again (by design: the prompt makes the app inactive, which locks the
+  other environments; the decision is unit-tested, item 27 G, the real prompt only here).
 
 **6.4 Grant screen (iPad granter row, env `schemes/by-ipad`)**
 
@@ -1292,6 +1301,22 @@ ykman piv info > yk-i26-after.txt; Compare-Object (gc yk-i26-before.txt) (gc yk-
   "sealed seed: …/pq/<id>.sealed" and machine-info, then the refusal naming the clone under `~/.pq/m-se/orgs/…` and
   "git -C … pull". Over ssh with a locked login keychain the keychain line is under "Not touched" with "could not
   check the login keychain (…); unlock it and run forget again".
+
+---
+
+## Item 27 G (app tests on hosted emulators/simulators)
+
+CI jobs `android-emulator` and `ios-ui` (ci.yml) run on non-draft PRs that touch the apps, pushes, tags and
+manual runs. What they cover, so the phone sections above no longer test it by hand: repo list (names only),
+join with the machine ID, reveal, copy (Android: sensitive clip), clipboard expiry, Lock, background -> locked
+and value gone, re-unlock; on BOTH platforms one path runs the real Go core on a local fixture vault with a
+software key. Not covered (stays above): Secure Enclave, StrongBox, real Face ID/fingerprint prompts, camera
+QR scanning, FLAG_SECURE/app-switcher cover, install/signing, real GitHub.
+
+- [ ] 27G.a After 27 A–F/H merged (top-level `on:` with workflow_dispatch), when you authorize it:
+  `gh workflow run ci.yml --ref feat/hybrid-mobile` -> jobs **Android emulator tests (connectedAndroidTest)**,
+  **iOS UI tests (iPhone 17)** and **iOS UI tests (iPad Air 11-inch (M3))** green. In the Android job log:
+  "Starting 10 tests" / "Finished 10 tests" (HwTest is filtered on the emulator).
 
 ---
 
