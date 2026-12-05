@@ -543,3 +543,8 @@ Merge of feat/hybrid-mobile-p (PKCS#11 EC provider) into feat/hybrid-mobile (whi
   - keyprovider: fido2 and tpm bound sealers with the same refusals (fake authenticator / fake token), fido2 payload version, cache preference, missing/corrupt cache, vault copy, refusal of other-machine/unbound/bad-version/wrong-sealer/non-base64 copies.
   - cli: software opt-in publish/unpublish/idempotence/pull from each source, keychain refusal, fresh home with the same fake authenticator (adopts and pulls; another authenticator cannot), tampered vault copy, vault verify.
   - Not run: the real webauthn/TPM paths. The swtpm tpm-sealer harness was not extended (the tpm AAD change is covered by the seam tests).
+
+## rc2 item 20 D (Android scheme display)
+
+- Grant screen shows the classical scheme like iOS: "has access (hybrid v2, p256-ecdh)", "(classical-v1, x25519)", "(v1, rsa-oaep-sha256)"; `wrap_scheme` "classical" understood, `classical_alg` absent (older core) shows the wrap scheme alone. Grantable machines show "host · key_type · classical_alg · no access · will get a hybrid v2 | classical-v1 wrap · tap to grant" (hybrid when has_pq). Refused machines keep their reason line. BiometricPrompt text ("fingerprint") unchanged on purpose.
+- Fake client: ListAccess gains an x25519 classical machine (`x-srv`, classical-v1 wrap) and a p384 hybrid machine (`p384-box`). Tests: testDebugUnitTest 80 passed, 0 failed; assembleDebug OK (no release APK).
