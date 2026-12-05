@@ -2,7 +2,7 @@
 
 The one test run for rc2: nobody tests rc2 separately. Work top to bottom, tick each box, note anything
 odd in section 10. Every command was checked against `--help` of the test build
-(`pqvolt v1.0.25.2-dev.205.g203d37c`, feat/hybrid-mobile at 203d37c). Strings in "quotes" are what the
+(`pqvolt v1.0.25.2-dev.336.g4c1f01e`, feat/hybrid-mobile at 4c1f01e). Strings in "quotes" are what the
 build prints (taken from the code, the build's own output on the Mac, or the swtpm runs). If the wording
 differs a little but the meaning is the same, tick it and note it.
 
@@ -57,21 +57,13 @@ Read once; these rules apply to every section.
 - [ ] **`run` does not git-pull** (only `pull`, `push`, `sync`, `rotate`, `machine …` and `vault policy` do).
   After another home or device granted you, run `pqvolt pull -p <project> -e <env>` once in the grantee home
   before `run`.
-- [ ] **File hashes.** Mac: `cd ~/dev/work/out/rc2 && shasum -a 256 -c SHA256SUMS` -> three `OK`. Test builds
+- [ ] **File hashes.** Mac: `cd ~/dev/work/out/rc2 && shasum -a 256 -c SHA256SUMS` -> every line `OK`. Test builds
   (Mac `shasum -a 256 <file>`, PowerShell `Get-FileHash <file> -Algorithm SHA256`, Linux `sha256sum <file>`):
 
-  | File | SHA-256 |
-  |---|---|
-  | tpm2/pqvolt-windows-amd64.exe (= nvolt-windows-amd64.exe) | `f632bbb4c92a2bc90dcdb8226cf1d3023e9a5b92a7e5fb09be6ce9caa5dcca4d` |
-  | tpm2/pqvolt-linux-amd64 (= nvolt-linux-amd64) | `e808c9d6b7c86ca9119d1e99c7364a933344a35f39eb968b111bcad7b951031e` |
-  | tpm2/pqvolt-linux-amd64-tpm-static | `413f13aaec6e3614ae4b796747c41ce4eb70749a7023aade0a213ea9cd739bf0` |
-  | tpm2/mac/pqvolt (= mac/nvolt) | `cb040d45e09fcc671bbfbf4f5827e10eb1e5e5f23a5d599af2d8067a4fb69d83` |
-  | tpm2/mac/pqvolt-se | `27c3c78063a59a7011b8b38d2a0dd57674e21e7d2af7c2a5a6e418f941fe8aec` |
-  | pqvolt-android.apk (signed, release key) | `52122a8e297237447bcdcbde7149d2461ae5374c61bcf31ae349fb56e8f41c54` |
-  | pqvolt-android-unsigned.apk | `60178c9078f9e43d6da949e9a9195ad5231136cbaa8ff5eb7066adbc343893c0` |
-  | pqvolt-ios.ipa (unsigned) | `d8a65247af1a0a9dfb9b08f183c5eb352670b8216ac07b13fc4525d2ea0d8856` |
+  The current hashes are in `~/dev/work/out/rc2/README.md` and `SHA256SUMS` (written at build time; the
+  README also names the exact commit). Compare each file against them.
 
-- [ ] **Version:** `<binary> version` shows `v1.0.25.2-dev.205.g203d37c` under the pqvolt banner.
+- [ ] **Version:** `<binary> version` shows `v1.0.25.2-dev.336.g4c1f01e` under the pqvolt banner.
 - [ ] **Vault state:** the test vault's policy is `hybrid` today and still lists the rc1 phones
   (`wvanl-pixel-1dc14f18`, `wvanl-iphone-4672ac1e`). Step 1.3 sets the policy to v1, step 2.H removes the
   old phones, section 8 tests hybrid again.
@@ -273,9 +265,9 @@ cd ~/pqtest/keys                                                          # back
 PowerShell, normal user, in the folder with the copied `tpm2` files.
 
 ```powershell
-Get-FileHash .\pqvolt-windows-amd64.exe -Algorithm SHA256     # f632bbb4…a4d (section 0)
+Get-FileHash .\pqvolt-windows-amd64.exe -Algorithm SHA256     # compare with ~/dev/work/out/rc2/README.md
 $exe = ".\pqvolt-windows-amd64.exe"
-& $exe version                                                # v1.0.25.2-dev.205.g203d37c
+& $exe version                                                # v1.0.25.2-dev.336.g4c1f01e
 $TPMPIN = "<the .nvolt-c-test token PIN>"     # use the SAME PIN for every new TPM store below
 $PIVPIN = "<YubiKey PIV PIN>"                 # 3 wrong tries lock the PIV: always switch with Home
 function Home($h, $pin) { $env:NVOLT_CONFIG = "$env:USERPROFILE\$h"; $env:NVOLT_PKCS11_PIN = $pin; "$env:NVOLT_CONFIG"; ("$env:NVOLT_CONFIG\pkcs11").Length }
