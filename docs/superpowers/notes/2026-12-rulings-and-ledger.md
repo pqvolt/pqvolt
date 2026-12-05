@@ -266,3 +266,22 @@ Scope: pure-Go core only (pkg/core, pkg/types, pkg/mobile, genvectors, testdata/
 
 - genvectors now keeps existing files and writes only missing ones. Added: p384-default, p521-default, x25519-default, rsa3072-default, rsa4096-default (org vault, same schema, test_only). The rc1 four are unchanged byte for byte. `RunVectors` on the directory now returns **ok 9**. Follow-up for the app agents: iOS VectorsTests bundles the whole directory, so it now gets "ok 9" and must update its assertion. Android VectorsTest lists the four files explicitly: it stays "ok 4" until it adds the five new names.
 - The Go-only p384 golden test (`vaultops.TestP384Golden`) stays as an extra pin.
+
+### Item 20F: classical-only wraps (ML-KEM never forced by the key type)
+
+- Rule: only the vault policy decides. Policy v1 is decided per machine: a machine with a pq block gets a hybrid wrap, a machine without one gets a classical wrap. Policy hybrid requires a pq block from everyone. RSA without pq keeps the upstream v1 format, unchanged and with no marker. EC/X25519 without pq gets the new classical-only wrap.
+- Format: a version-2 wrap file with `"scheme": "classical-v1"`. Fields: version 2, scheme, machine_id, `classical {alg, public_key_fingerprint, ct}`, nonce, wrapped_key, granted_by, granted_at. There is no `pq` member (model.WrappedKeyV2.PQ is `omitzero`, so hybrid files marshal byte for byte as before). classical.alg must be p256-ecdh, p384-ecdh, p521-ecdh or x25519. rsa-oaep-sha256 is refused, because RSA without ML-KEM uses v1. ct and c are as in the scheme table above.
+  - `info = "nvolt/wrap/classical-v1" || u16be(len) || machine_id || u16be(len) || project || u16be(len) || environment || u16be(len) || classical_ct`
+  - `KEK = HKDF-SHA256(ikm = c, salt = none, info, 32)`, AES-256-GCM with `aad = info`.
+  - The label differs from the hybrid label, so a key derived for one format never opens the other. The hybrid labels are unchanged.
+  - API: `hybrid.WrapClassical(r, ctx, mk)` and `hybrid.UnwrapClassical(s, ctx, ck)`; `model.SchemeClassical`, `WrappedKeyV2.IsClassical()`.
+- Policy hybrid refuses to WRITE classical wraps (CheckWrappable: "machine X needs `nvolt machine upgrade` (vault policy: hybrid)"). Unwrap still READS an existing classical wrap under hybrid policy. Reason: refusing reads would lock the machine out, and upgrading/rewrapping needs to read it. Audit reports `classical-wrap-under-hybrid-policy` and `classical-wrap-for-pq-machine`. `vault policy --min-scheme hybrid` refuses while a classical-only EC machine has access, because it is pq-less (CLI test added).
+- No-downgrade: a pq-less machine that holds a hybrid wrap (scheme hybrid-v1) in any env of the vault is refused, as before. The older heuristic "EC machine without pq in a marker vault = lost pq block" is dropped: such machines are now legitimate. A machine with a pq block always gets a hybrid wrap.
+- Marker: every version-2 write (hybrid or classical) writes the marker first. AddMachine writes it for every non-RSA key type. Rotate/RewrapExisting/Grant keep each machine's scheme (`wrapData`).
+- pkg/mobile: ListAccess `wrap_scheme` is "v1", "v2" (hybrid) or "classical". can_grant is true for pq-less EC/X25519 machines under v1, with the policy reason under hybrid. can_rewrap is true for a v1 or classical wrap once the machine has a pq block. Grant writes classical-only wraps for such machines. Unlock opens a classical wrap: the PQ key is loaded but ignored.
+- Fail-closed, verified with aa316be's code against the new classical vector files:
+  - ParseWrapped / Unwrap / WrapVersions: `wrapped key v2: unsupported scheme "classical-v1" (want "hybrid-v1")`.
+  - A pq-less EC machine: `needs nvolt machine upgrade (p256 key without a pq block)`. An old build therefore cannot rotate or push an env where such a machine has access: it stops with these errors and writes nothing. It never treats the machine as RSA.
+  - Pre-hybrid (upstream) builds stop on the marker.
+- Not changed: CLI `status` access cells use WrapVersions, which reports 2 for both hybrid and classical (shown as "v2"). `WrapSchemes(env)` tells them apart, for the CLI agent.
+- Vectors: p256/p384/p521/x25519-classical-default.json (no `pq` object in the vector). RunVectors now returns **ok 13**.
