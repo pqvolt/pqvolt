@@ -1517,3 +1517,23 @@ Rulings: (1) cancel the manual run when it is stale (#90 had already finished); 
 - Cost is spread over ~250 tests (189 s sum): TestOrgPushRaceExhaustedRollsBack 18.6 s, TestOrgPushRaceRetried 12.2 s, TestHomeConfigDirIsNotLocalVault 10.9 s, TestAdoptHardening 7.7 s; the rest under 5 s (git subprocesses).
 - t.Parallel is not a cheap win: tests use t.Setenv/testhome.Set (process env), which panics with t.Parallel; would need per-test env plumbing in production code. Not done.
 - So a "changed package" check costs ~3 min only when internal/cli or a dependency changed; use -run for targeted tests, and the cache for the unchanged re-run.
+
+## rc2 item 27 I follow-up: ci.yml dispatch input only=
+
+User request (2026-12-05): "should we not have a way to trigger just each job we want". `workflow_dispatch` gets an input `only` (string, default `all`): a comma-separated list of job groups. `all` (or empty) keeps the full matrix; other events ignore the input (behaviour identical to before). The `gate` job has a new step `Pick jobs` running `.github/scripts/ci-only.sh`, which reads ONLY/EVENT/GO/MOBILE/HEAVY from `env:` (never interpolated into a script), validates every name against an allowlist (unknown or malformed name: error, gate fails, no job runs) and emits `run_<job>` outputs plus the matrix lists `native_os`, `probe_os`, `swtpm_runners` (fromJSON). No job `needs` another job, so an unselected job breaks nothing.
+
+| group | jobs started |
+|---|---|
+| all (default) | everything, as today |
+| fast | test (Build, vet, and test with SoftHSM2) |
+| build-tags | build-tags |
+| native | test-native on windows-latest, windows-11-arm, ubuntu-24.04-arm, macos-latest |
+| native-windows / native-macos / native-linux-arm | test-native, only those OS entries |
+| swtpm | tpm-swtpm (ubuntu-latest, ubuntu-24.04-arm) |
+| tpm2 | tpm2-pkcs11 |
+| tpm-probe | windows-tpm-probe |
+| android, android-emulator, ios, ios-ui | the job of that name |
+| go | fast, build-tags, native, swtpm, tpm2, tpm-probe |
+| mobile | android, android-emulator, ios, ios-ui |
+
+Examples: `gh workflow run ci.yml --ref <branch> -f only=native-windows`; `-f only=fast,build-tags`. Verified by `scripts/test-ci-changed.sh` (fixture cases for ci-only.sh) and actionlint/shellcheck; the workflow was not run.
