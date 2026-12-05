@@ -657,6 +657,9 @@ nvolt run -p pqvolt-test -- pqvolt mobile link --repo vanlid/nvolt-test-vault --
   App: Settings > **Scan QR** -> "A GitHub token (hidden) will be stored on this phone … replacing the current
   token" > **Add** -> "token saved", "A token is stored." Run `clear` in the terminal.
 - [ ] 5.2c A non-pqvolt QR (any website) -> "Not a pqvolt link: …" (no token text), nothing changes.
+- [ ] 5.2d GitHub only (rc2 decision): type `https://gitlab.com/vanlid/nvolt-test-vault` into **GitHub repo URL** >
+  **Add repo** -> exactly "Only github.com repositories can be added in this release (other git hosts come later). Use https://github.com/<owner>/<repo>." Nothing is added. Then
+  `https://github.com/vanlid/nvolt-test-vault` still adds (or reports the existing `vanlid_nvolt-test-vault`).
 
 **5.3 Join with the name field**
 
@@ -752,6 +755,9 @@ Details: `checklist-e.md`. Same Mac terminal.
   vanlid/nvolt-test-vault` -> sheet "Add from QR code" with the URL and "No token in this code: the token stored
   on this iPad is kept." **Cancel** adds nothing; **Add repo** -> "Added vanlid_nvolt-test-vault". A website QR
   -> "This is not a pqvolt QR code …".
+- [ ] 6.2b2 GitHub only (rc2 decision): type `https://gitlab.com/vanlid/nvolt-test-vault` in the
+  `https://github.com/owner/repo` field > **Add repo** -> exactly "Only github.com repositories can be added in this release (other git hosts come later). Use https://github.com/<owner>/<repo>."
+  Nothing is added. `https://github.com/vanlid/nvolt-test-vault` still adds (or is already there).
 - [ ] 6.2c **Join this iPad**: name prefilled `m-ipad`; `/` or empty -> red error, Join disabled. **Join** (no
   Face ID prompt) -> machine ID `m-ipad-XXXXXXX`; `machines/<ipad-id>.json` has `"hostname": "ipad"`.
 

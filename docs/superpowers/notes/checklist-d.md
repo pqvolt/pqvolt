@@ -117,6 +117,8 @@ rejoin once (step 4). The adoption code stays for pqvolt-to-pqvolt updates and d
 4. Type `https://github.com/vanlid/nvolt-test-vault` into **GitHub repo URL** > **Add repo**.
    Expected: the entry `vanlid_nvolt-test-vault` appears with "org vault" (detected from `machines/` in the clone).
    (Or **Scan QR**: step 5a.)
+   Only github.com repos are accepted in this release: a `https://gitlab.com/...` URL is refused with
+   "Only github.com repositories can be added in this release (other git hosts come later). Use https://github.com/<owner>/<repo>."
    Tap the repo. Expected: "Not joined: this phone is not in this repo yet." > **Join this phone**.
    The Join screen has a **Machine name** field, prefilled: `wvanl-pixel-10` when at least two machines in the repo
    share the `wvanl-` prefix, else the CLI default `m-pixel-10`. Below it: "Machine ID: <name>-<7 chars>" (the
