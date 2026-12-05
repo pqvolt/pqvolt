@@ -914,6 +914,22 @@ Verified locally (2026-12-05): iOS `scripts/ios-build.sh test` on iPhone 16 (Nvo
 - `SECURITY.md` (private vulnerability reporting via GitHub, supported versions = latest release, scope, upstream/wolf split, known limits that match our docs) and the README "Reporting Vulnerabilities" pointer (replaces the upstream security@nvolt.io mail) merged from `feat/hybrid-mobile-pc-security-md` (d5873f9). Docs only.
 - GitHub settings the user enabled: private vulnerability reporting ON, CodeQL default setup ON (go, actions). `secret_scanning_non_provider_patterns` was requested but GitHub left it disabled (probably needs a paid license); not pursued. CodeQL adds its own runs on PRs/pushes: they count against the 27 H "no unneeded runs" goal only through GitHub's default setup (not our workflows).
 
+## rc2 item 27 dev run 1
+
+- Run 47520316992 (Build and Release Binaries, dev, c09654f): darwin smoke passed; Smoke linux-amd64, linux-arm64, windows-amd64 and windows-arm64 failed.
+- Windows: `pkcs11 list --pkcs11-module embedded` refused the TPM token store path (70 bytes, `C:\Users\RUNNER~1\AppData\Local\Temp\pqsmoke.X\home\.nvolt\pkcs11`; wolfPKCS11 2.2 limit is 64). Fix: `scripts/smoke-artifact.sh` now puts its work tree under a short root (`C:\pqs.XXXXXX`) on Windows, falling back to the temp dir. The built-in module's long-path refusal itself is unchanged.
+- linux `-tpm-static` (amd64 and arm64): `pkcs11 list` with no TPM exits 0 and printed `Could not list this module: C_Initialize: 0x6`, which the smoke regex (`C_Initialize: CKR_*`) rejected. Fix: `internal/pkcs11/loader_cgo.go` formats C_Initialize / C_GetFunctionList failures through `cryptokiCallError` (CKR names, `CKR_FUNCTION_FAILED` for 0x6); the smoke script's no-TPM branch already accepts exit 0 or 1, and `scripts/test-smoke.sh` now covers the exit-0 form and a bare-hex regression.
+- Ruling: smoke fix done on the Mac because the PC queue was full. The tpm-static build was not run locally (needs the wolf static archives); covered by the Go unit test and the fixture tests, to be confirmed by the next dev run.
+## rc2 item 28 apps (C, iOS + Android UI texts)
+
+- Done: every user-visible string in `mobile/ios` and `mobile/android` that told the user to run a CLI command now says `pqvolt` (`pqvolt machine grant|rm|upgrade`, `pqvolt rotate`: the Join hint, the Join-failed hint, the rotation-pending hint, the "needs upgrade" reason). Display names (CFBundleDisplayName, `app_name`, Face ID/camera usage texts, `pqvolt mobile link`) and the About text were already pqvolt. The `Brand.swift` comment says `nvolt` stays an alias for the CLI. No mobile README/store text exists under `mobile/`.
+- KEEP (app side; compatibility or legal, never change):
+  - Bundle/application id `dev.vanlid.pqvolt` and the Kotlin package path.
+  - Keychain service names `com.vanlid.nvolt.hw` / `com.vanlid.nvolt.token` and items `nvolt-pq-<id>`, `nvolt-se-<id>`; Keystore aliases `nvolt-token`, `nvolt-seal-<id>`, `nvolt-ec-device`; the sealer reference `keychain:nvolt-pq-<id>` (on-disk format; renaming would orphan existing keys).
+  - Dispatch-queue labels `com.vanlid.nvolt.*`, the app-internal `Application Support/nvolt` directory, the `nvolt://add?...` QR/link scheme (the Go core parses it; tests pin it), repo ids such as `vanlid_nvolt-test-vault`.
+  - The About text "based on nvolt by iluxav (nvolt.io). Not affiliated with nvolt.io", the bundled LICENSE (`Copyright (c) 2025 nvolt.io`) and the repo URL `github.com/vanlid/nvolt-pkcs11`.
+  - Internal identifiers and file/class/target/scheme names (`Nvolt*`, `NvoltUITests`, `NvoltApplication`, `NvoltRoot`, `nvoltcore.aar`, `-Pnvolt.*` gradle properties, `NVOLT_KEYSTORE_FILE`, key alias `nvolt`, `nvolt-android-signing`): renaming is churn only.
+- Ruling: the app's own fake client and tests use the same `pqvolt machine upgrade` text the Go core will print after the Go-strings part of item 28; the real-core UI tests do not assert that text — cost if wrong: if the Go strings keep `nvolt` in that error, the fake and the real core differ by one word until aligned.
 ## rc2 item 28 (KEEP list)
 
 Item 28 A/B (PC worker task item28a-docs, branch feat/hybrid-mobile-pc-item28a-docs). These keep the `nvolt` name on purpose (compatibility or legal); everything else user-facing says pqvolt (item 28 C-F check them):
