@@ -143,7 +143,8 @@ On the Mac (CLI from this branch, see step 6 for `nv`):
    **Cancel** first: nothing is added. Scan again > **Add**: the repo appears (or the add reports it already exists).
 2. Repo + token (fine-grained token from step 5.1):
    ```sh
-   nv mobile link --repo vanlid/nvolt-test-vault --with-token
+   nvolt run -p pqvolt-test -- pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token
+   (the token is read from vanlid/secrets, project pqvolt-test; or paste your own via the hidden prompt)
    ```
    Paste the token at the hidden prompt (or set `NVOLT_GITHUB_TOKEN`; never as an argument). Expected: the QR plus a
    WARNING that it contains a secret; the printed link has no token.

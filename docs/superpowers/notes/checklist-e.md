@@ -139,7 +139,7 @@ Needs the rc2 CLI (the step 3 `go build` from this branch). In the step 3 Termin
    Expected: a sheet "Add from QR code" showing `https://github.com/vanlid/nvolt-test-vault` and "No token in this
    code: the token stored on this iPhone is kept." Nothing has been added yet: tap **Cancel** and check that the
    repo list did not change. Scan again and tap **Add repo**. Expected: "Added vanlid_nvolt-test-vault".
-3. With a token: `NVOLT_GITHUB_TOKEN=<the token from step 2> pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token`
+3. With a token: `nvolt run -p pqvolt-test -- pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token` (token from vanlid/secrets project pqvolt-test; or `NVOLT_GITHUB_TOKEN=<your token> pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token`)
    (or leave out the variable and paste the token at the hidden prompt). Expected: a WARNING that the QR code
    contains a secret. Scan it. Expected: the sheet shows the repo and **"token (hidden) will be stored"**; the
    token itself is never shown. Tap **Store token and add repo**. Expected: "Added … and saved the GitHub token".

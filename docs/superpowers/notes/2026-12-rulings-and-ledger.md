@@ -1208,3 +1208,7 @@ enrolment, explicit-flag join) and the Linux TPM sealer are other agents' work a
   WEBAUTHN_CREDENTIAL_EX with dwTransports via pAllowCredentialList), not a tiny change. Cross-platform includes the
   phone (hybrid) transport; fixing it needs struct version 8+ with `security-key` hints, to be done and tried on the
   PC as its own item.
+
+## Phone-test token location (user decision via PC worker, 2026-12-05)
+
+The phone-test GitHub token (fine-grained, vanlid/nvolt-test-vault only, Contents R/W; checked by the PC: push=true on the test vault, 404 on vanlid/secrets) is stored in vanlid/secrets, project `pqvolt-test`, env default, key `NVOLT_GITHUB_TOKEN`. Phone QR step: `nvolt run -p pqvolt-test -- pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token` (a read of vanlid/secrets for this one token, set up by the user for this purpose; the controller does not run it, the user does). The old rc1 token lived only in the Pixel app. Ruling: docs/checklists updated to this command; the user regenerates the token after rc2 testing (it was pasted in a chat once) — cost if wrong: none.

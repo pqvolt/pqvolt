@@ -643,13 +643,13 @@ Details and screenshots of each screen: `checklist-d.md`. Mac terminal from sect
 ```sh
 pq m-ed push -p phonetest -e default -k GREETING=hello-from-mac       # project for the phones
 pq m-ed mobile link --repo vanlid/nvolt-test-vault
-pq m-ed mobile link --repo vanlid/nvolt-test-vault --with-token        # paste a fine-grained token (test vault only, Contents R/W)
+nvolt run -p pqvolt-test -- pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token   # run from a folder without ./.nvolt, on your normal machine (not a pq home): the phone-test token is in vanlid/secrets, project pqvolt-test, key NVOLT_GITHUB_TOKEN (test vault only, Contents R/W); no pasting. Regenerate it after rc2 testing.
 ```
 
 - [ ] 5.2a Repo-only QR: printed link `nvolt://add?repo=https%3A%2F%2Fgithub.com%2Fvanlid%2Fnvolt-test-vault`.
   App: repo list > **Scan QR** > rationale > **Allow camera** > scan -> "Add this repo?" with the URL, no token
   line. **Cancel** adds nothing; scan again > **Add** -> repo `vanlid_nvolt-test-vault` "org vault".
-- [ ] 5.2b `--with-token`: hidden prompt, a WARNING that the QR contains a secret, the printed link has no token.
+- [ ] 5.2b `--with-token` (token injected by `nvolt run -p pqvolt-test`, so no hidden prompt; without the injection it prompts): a WARNING that the QR contains a secret, the printed link has no token.
   App: Settings > **Scan QR** -> "A GitHub token (hidden) will be stored on this phone … replacing the current
   token" > **Add** -> "token saved", "A token is stored." Run `clear` in the terminal.
 - [ ] 5.2c A non-pqvolt QR (any website) -> "Not a pqvolt link: …" (no token text), nothing changes.
