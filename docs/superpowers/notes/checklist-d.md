@@ -179,19 +179,30 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    nv machine grant '<machine-id>' -p phonetest -e default
    ```
    Answer `y`. Expected: "Access granted to <machine-id>" and "Changes committed and pushed".
-3. Phone: open the repo (opening it syncs) or tap **Sync**. Expected: "Joined as <machine-id>", project **phonetest**.
+3. Phone: open the repo (opening it syncs) or tap **Sync**. Expected: "Joined as <machine-id>", project **phonetest**,
+   and a sync message from the core: "Updated: N new change(s) (latest: <commit subject>)" right after the grant was
+   pushed, "Already up to date" when nothing came in, plus " · N local change(s) not pushed" when the phone has
+   unpushed edits. Never a bare "Up to date".
    Tap phonetest > **default** > **GREETING** > **Reveal** > touch the sensor.
    Expected: `hello-from-mac`, with "Hidden again in 30 s." It disappears after 30 s.
 4. Phone: in **New value** type `hello-from-pixel` > **Save** (fingerprint if the env was locked).
    Expected: "Saved GREETING locally, not pushed yet" with a **Push now** button in the message. Tap **Push now**.
    Expected: "Pushed" (no Push now button any more). (The repo screen's **Push** still works the same way.)
    Delete shows the same "Deleted … locally, not pushed yet" + **Push now**; messages without a pending change
-   ("Up to date", "Token saved", "Pushed") never show it.
+   ("Already up to date", "Token saved", "Pushed") never show it.
 5. Mac:
    ```sh
    nv pull -p phonetest -e default
    ```
    Expected: `GREETING=hello-from-pixel`.
+6. **Grant screen:** phonetest > default > **Grant access**. Each machine shows its access to `default`:
+   machines without access come first and are tappable ("no access · tap to grant"); granted ones are greyed with
+   "has access (v1)" or "has access (hybrid v2)" and tapping them does nothing; a machine the vault policy refuses
+   (e.g. no ML-KEM under a hybrid policy) is greyed with the reason (e.g. "machine … needs `nvolt machine upgrade`
+   (vault policy: hybrid)"). This phone itself is not listed. A machine with a v1 wrap that can take hybrid shows
+   **Re-wrap as v2**: tap it > fingerprint (if locked) > "Re-wrapped … as hybrid v2 on default locally, not pushed yet"
+   + **Push now**; the row then shows "has access (hybrid v2)". In the test vault (everyone granted) expect only greyed
+   rows; that is correct, not an empty grant list.
 
 ## 7. Negative checks
 
