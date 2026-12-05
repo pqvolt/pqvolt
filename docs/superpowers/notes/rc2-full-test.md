@@ -1003,6 +1003,12 @@ q a vault verify | tail -3
   and, if any are left, "⚠ N classical-v1 wraps remain (policy hybrid)". Machines listed by a "remain" line can
   no longer read those environments (I25.B); run `machine upgrade` on them or rewrap from another machine.
 
+- [ ] I25.F5 Known, no step needed: a machine file whose `id` contains `/`, `\`, `..` or control characters
+  (only a broken or malicious writer makes one) stops every command that lists machines, with "machine file
+  <name>.json: invalid machine name …; fix or remove that file". That includes `status`, `machine list`,
+  `machine rm` of that entry, the apps' access screens, and reads by pq-less machines in a hybrid-marker vault.
+  The fix is manual: delete `machines/<name>.json` in the vault clone, commit and push.
+
 ### I25.A release gate (after the dev-channel run)
 
 - [ ] I25.A1 The dev release lists all 6 `pqvolt-{linux,windows,darwin}-{amd64,arm64}[.exe]`, the 4
