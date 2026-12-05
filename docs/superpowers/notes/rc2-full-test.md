@@ -1613,6 +1613,13 @@ Granter rows rebuilt after the reset: by-tpm256 (m-Gigabyte-Ir8cY11), by-tpmrsa 
 - `human-29.sh` has a wrong env and hid its prompts behind `| tail`.
 - TPM wording in the rotation note for a fido2 machine.
 - A grant prints "Access granted" before its push fails.
+- 7.3 PC rows PASS (after the PC's granter-rows-ready note, vault pulled): by-tpm256, by-tpmrsa, by-vm, then by-yk last (pulled again right before; no owner wrap mid-change, no retry needed). All 28 pulls (7 grantees x 4 envs) print `WHO=<env>`. Wraps in every one: rsa2k/3k/4k `1 v1 -`; p256/p384/p521 `2 classical-v1 p*-ecdh`; ed `2 classical-v1 x25519`. Owners hold `hybrid-v1` (tpm256 p256-ecdh, tpmrsa rsa-oaep-sha256, yk p256-ecdh, vm p256-ecdh).
+- 7.Ha PASS: 7 `machine upgrade --sealer software` (ed: "7 wrap(s) rewritten as v2", the other six "6 wrap(s) rewritten as v2"), each "upgraded: pq SHA256:... (sealer software)".
+- 7.Hb PASS: all 6 envs x 7 grantees pull `WHO=<env>`; every wrap of the 7 grantees in by-mac/by-se/by-tpm256/by-tpmrsa/by-yk/by-vm is `2 hybrid-v1` (6 p256-ecdh, 6 p384-ecdh, 6 p521-ecdh, 18 rsa-oaep-sha256, 6 x25519). Still non-hybrid in by-mac: edpp/rsapp/ecpp (not upgraded at that point, expected).
+- 7.Hc PASS: `by-mac-h` pushed, 6 grants ("Access granted"), the 6 pulls `WHO=by-mac-h`; all 7 wraps `hybrid-v1` (ed x25519, rsa* rsa-oaep-sha256, p* p*-ecdh).
+- 7.Hd skipped (phones).
+- 8.2a PASS: `vault policy --min-scheme hybrid` -> "Error: cannot set min_scheme hybrid: 5 machine(s) with access have no pq key; run `pqvolt machine upgrade` on each (or remove their access):" + m-Gigabyte-GTGOzHu (pctest/default), m-Gigabyte-uZwLzyt (pctest/default), mac-ecpp-WvbRvln, mac-edpp-R+YKHRr, mac-rsapp-0SDfsOG (schemes/by-mac). Differs from the doc's expected list: the doc did not foresee the two PC machines with pctest/default access (and the VM RSA machine is not listed).
+- 8.2b PARTIAL / BLOCKED: upgraded edpp, rsapp, ecpp (`--sealer software`, "1 wrap(s) rewritten as v2" each; passphrase via env var). The command still refuses, now with 2 machines: m-Gigabyte-GTGOzHu and m-Gigabyte-uZwLzyt (pctest/default). They are PC machines and were not touched (upgrade needs the PC; removal is the PC owner's call). 8.2b success line, 8.2c, 8.2d, 8.2e NOT RUN. Policy never changed: final policy v1.
 
 ### 10.C Cleanup
 
