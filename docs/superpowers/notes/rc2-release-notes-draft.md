@@ -233,5 +233,5 @@ proven on swtpm with the 2.1 and 2.2 modules.)**
 - The Android themed (monochrome) icon has no bolt outline.
 - Messages from the shared core (also shown in the apps) still say `nvolt machine upgrade`; `nvolt` is an alias, so
   the command works as written.
-- The signed APK appears a few minutes after the release (the signer service is moving to an ntfy trigger instead of polling; being added, topics will be in `deploy/signer/README.md`).
+- The signed APK appears a few minutes after the release (the signer service is woken by an ntfy trigger from the release workflow, no polling; daily fallback; topics and setup in `deploy/signer/README.md`).
 - GitHub links still point at `vanlid/nvolt-pkcs11` (redirects keep working after a repo rename).

@@ -915,8 +915,7 @@ pq m-ed vault policy --min-scheme hybrid
 
 ## 9. Signer service dry run (optional; only after you set it up per `deploy/signer/README.md`)
 
-Nothing here touches a vault. The signer is moving to an ntfy trigger (no polling); the trigger is being added (see `deploy/signer/README.md`
-for topics once it lands). The earlier build polls every 5 minutes (`INTERVAL=300` in `signer.conf`).
+Nothing here touches a vault. The signer is ntfy-triggered (no polling): `release.yml` posts `release <tag> ready` to a separate trigger topic, the container also checks at start and once a day; topics and the user steps are in `deploy/signer/README.md`.
 
 - [ ] 9.1 Before rc2: `cd deploy/signer && docker compose run --rm signer signer.sh --once` -> one pass, log lines
   on stdout, nothing to sign (rc1 has no `pqvolt-android-unsigned.apk`), no ntfy message.
