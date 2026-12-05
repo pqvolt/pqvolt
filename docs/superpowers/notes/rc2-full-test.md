@@ -1176,6 +1176,127 @@ Covered by CI (job tpm2-pkcs11: swtpm + tpm2-abrmd; local `scripts/tpm2pkcs11-te
   `pqvolt pkcs11 generate --pkcs11-module <that path> --token nvolt-t2 --key-type rsa2048` and a scratch
   init/push/run work; `pqvolt machine upgrade` -> "... cannot hold AES-GCM secret keys ... this machine stays v1".
 
+## Item 26 (machine forget)
+
+Needs a build that contains item 26 (feat/hybrid-mobile-y from 7bc0ed5 or later; the dev.205 test builds above do
+NOT have it): Mac `go build -o ~/pqtest/i26/pqvolt ./cmd/pqvolt`; PC/VM a TPM build of the same commit
+(`$exe` below). `pqvolt machine forget <id>` deletes this computer's copy of a machine's keys; `--retired` only
+what the current identity no longer uses. Vaults are never changed by it. Scratch homes only.
+
+### 26.M Mac: active refusal, confirmation, full forget (local vault)
+
+```sh
+P26=~/pqtest/i26/pqvolt
+q() { local h=$1; shift; NVOLT_CONFIG=~/.pq/i26-$h "$P26" "$@"; }
+rm -rf ~/pqtest/i26/v ~/.pq/i26-*; mkdir -p ~/pqtest/i26/v && cd ~/pqtest/i26/v
+q a machine init --name i26a && q a init && q a push -e default -k A=1
+q b machine init --name i26b && q b join
+B=$(jq -r .id ~/.pq/i26-b/machines/machine-info.json)
+q b machine forget $B --yes; echo "exit=$?"
+q b machine forget $B --force </dev/null; echo "exit=$?"
+echo yes | q a machine rm $B
+q b machine forget $B          # first answer y, then run it again and type yes
+ls -a ~/.pq/i26-b ~/.pq/i26-b/machines
+```
+
+- [ ] 26.M1 First forget: the plan "Forget machine i26b-… on this computer (local only; vaults are not changed)",
+  "Will delete:" with "private key file: …/i26-b/private_key.pem (pqvolt's copy, in its config folder)" and
+  "machine info: …/machine-info.json (this computer's identity)"; then exit 1: "refusing: machine i26b-… is still
+  in …/pqtest/i26/v/.nvolt; remove it first ('pqvolt machine rm i26b-…' from a machine with access), or pass
+  --force. These are this computer's copies as last pulled; they may be stale (nothing deleted)".
+- [ ] 26.M2 `--force` without a terminal: "--force: machine i26b-… is still in …" warning, then "refusing to delete
+  without confirmation: stdin is not a terminal; pass --yes (nothing deleted)", exit 1; both files still there.
+- [ ] 26.M3 After `machine rm`: no refusal; "Delete the 2 item(s) above? This cannot be undone. (type yes)". `y` ->
+  "Aborted", "aborted at the confirmation prompt: nothing deleted", exit 1. Again with `yes` -> "✓ Deleted
+  …/private_key.pem", "✓ Deleted …/machine-info.json", "This computer has no pqvolt identity any more; 'pqvolt
+  init' or 'pqvolt join' creates a new one." `ls`: no `private_key.pem`, `machines/` empty.
+- [ ] 26.M4 `q b machine forget $B` once more -> "Nothing to forget: this computer holds no key material of machine
+  i26b-…", exit 0.
+
+### 26.K Mac: SSH key file referenced with --privkey is never touched
+
+```sh
+ssh-keygen -q -t rsa -b 3072 -m PEM -N '' -f ~/pqtest/i26/rsa
+cp ~/pqtest/i26/rsa ~/pqtest/i26/rsa-ossh && ssh-keygen -q -p -N '' -P '' -f ~/pqtest/i26/rsa-ossh   # same key, OpenSSH format
+q r machine init --name i26r --privkey ~/pqtest/i26/rsa && q r join
+R=$(jq -r .id ~/.pq/i26-r/machines/machine-info.json); echo y | q a machine grant $R -e default
+q r machine upgrade --sealer software
+shasum -a 256 ~/pqtest/i26/rsa-ossh > ~/pqtest/i26/before.txt
+q r rebind --software --privkey ~/pqtest/i26/rsa-ossh       # answer n at "Forget it now?"
+q r machine forget --retired                                # type yes
+ls -ld ~/.pq/i26-r/private_key.pem; shasum -a 256 -c ~/pqtest/i26/before.txt
+q r run -e default -c 'echo A=$A'
+echo yes | q a machine rm $R && q r machine forget $R --yes
+shasum -a 256 -c ~/pqtest/i26/before.txt; ls ~/pqtest/i26/rsa-ossh
+```
+
+- [ ] 26.K1 rebind: "✓ i26r-… now backed by the key file …/rsa-ossh", "…/private_key.pem still holds a copy of the
+  same key; …", then "This computer still holds key material machine i26r-… no longer uses (1 item(s)); it can
+  still open old wraps in the vault's git history.", the plan with the private key file, "Forget it now? [y/N]:";
+  `n` -> "Kept. Remove it later with: pqvolt machine forget --retired".
+- [ ] 26.K2 `forget --retired`: one item "private key file: …/private_key.pem (pqvolt's software copy; the machine
+  now uses another backing; replaced by the folder that names the key file, …)"; `yes` -> "✓ Deleted …". `ls -ld`
+  shows a directory (the key-file guard); `shasum -c` -> `OK`; `run` prints `A=1`.
+- [ ] 26.K3 Full forget after `machine rm`: "Not touched: - key file: …/rsa-ossh  your key file (referenced in place
+  with --privkey): never touched"; the guard, sealed seed and machine-info are deleted; `shasum -c` -> `OK`, the file
+  is still there.
+
+### 26.T PC: TPM key, rebind both ways, objects destroyed (PowerShell, scratch home)
+
+```powershell
+Home .pq-i26 $TPMPIN                                  # new, empty
+ssh-keygen -q -t rsa -b 2048 -m PEM -N '""' -f "$env:TEMP\pq-i26.pem"   # RSA-2048 (every TPM imports it)
+& $exe machine init --name pc-i26 --privkey "$env:TEMP\pq-i26.pem"        # pqvolt keeps a copy in private_key.pem
+& $exe pkcs11 import --pkcs11-module embedded --token wolfPKCS11 --id 26 --privkey "$env:NVOLT_CONFIG\private_key.pem" --pkcs11-pin-mode prompt
+& $exe rebind --pkcs11 --pkcs11-module embedded --pkcs11-uri "pkcs11:token=wolfPKCS11;id=%26;type=private" --pkcs11-pin-mode prompt
+#   answer n at "Forget it now?"
+& $exe rebind --software
+#   answer y at "Forget it now?" (asks for the token PIN)
+& $exe pkcs11 list
+Get-Content "$env:NVOLT_CONFIG\retired\*.json" -ErrorAction SilentlyContinue
+```
+
+- [ ] 26.T1 `rebind --pkcs11`: the offer lists "private key file: …\private_key.pem (pqvolt's software copy; …)"
+  (no `rm …` line any more); `n` -> "Kept. Remove it later with: pqvolt machine forget --retired".
+- [ ] 26.T2 `rebind --software`: the offer lists "token key: key pair id 26 on token "wolfPKCS11" (the old copy of
+  this machine's key), and nvolt-pq-seal-<id> / nvolt-pq-seal-<id>.old there if present"; `y` + PIN -> "✓ Destroyed
+  key pair id 26 on token "wolfPKCS11" (2 object(s))" and "✓ Deleted …\retired\<id>.json". `pkcs11 list` no
+  longer shows id 26 (other keys unchanged); the `retired` folder is empty; `private_key.pem` is still there.
+- [ ] 26.T3 pin_mode env: repeat 26.T on a fresh home with `--pkcs11-pin-mode env` -> no question, one line "…
+  Remove it with: pqvolt machine forget --retired"; `$env:NVOLT_PKCS11_PIN=$TPMPIN; & $exe machine forget
+  --retired --yes` destroys id 26.
+- [ ] 26.T4 Hybrid TPM machine: on `.pq-p256` (tpm sealer, from T4) `& $exe machine upgrade --rotate-pq`: after
+  "Destroyed the previous post-quantum sealing key on the token." no forget offer (a finished rotation leaves
+  nothing); `& $exe machine forget --retired` -> "Nothing to forget: …".
+
+### 26.Y PC: YubiKey slot untouched
+
+```powershell
+ykman piv info > yk-i26-before.txt
+Home .pq-yk $PIVPIN
+& $exe machine forget <yk-id>                          # the Y2 machine; answer anything but yes
+ykman piv info > yk-i26-after.txt; Compare-Object (gc yk-i26-before.txt) (gc yk-i26-after.txt)
+```
+
+- [ ] 26.Y1 The plan lists "Only pqvolt's local reference is removed (hardware untouched): - PIV key: key pair id 18
+  on token "<label>"  PIV card / YubiKey: the slot is untouched (managing it is the owner's job, e.g. ykman); only
+  pqvolt's reference goes" and nothing under "Will delete" on the card (if `<yk-id>` is still in the test vault it
+  is refused first: fine, the plan was shown). Abort. `Compare-Object` prints nothing.
+- [ ] 26.Y2 (Done for real in 10.C.) After the machine is removed from the vault, `machine forget <yk-id> --yes`
+  prints "… : untouched (PIV/YubiKey); pqvolt's reference is removed"; slot 95 still listed by `pkcs11 list`.
+
+### 26.S Mac: Secure Enclave + keychain item (done for real in 10.C)
+
+- [ ] 26.S1 `pq m-se machine forget <mac-se id>` while mac-se is still in the test vault: the plan lists "keychain
+  item: login keychain item nvolt-pq / <id>", "Secure Enclave key: …/se/<id>.key (the key is unusable without it)",
+  "sealed seed: …/pq/<id>.sealed" and machine-info, then the refusal naming the clone under `~/.pq/m-se/orgs/…` and
+  "git -C … pull". Over ssh with a locked login keychain the keychain line is under "Not touched" with "could not
+  check the login keychain (…); unlock it and run forget again".
+
+---
+
+## 10. Results
+
 ---
 
 ## Item 27 (CI runs what we ship)
@@ -1230,14 +1351,29 @@ table: `2026-12-rulings-and-ledger.md`, "rc2 item 27".
 | 9 | signer (optional) | | |
 | I25 | item 25: B1-B3, D1-D2, F1-F4, A1 | | |
 | I27 | item 27: smoke summaries, Windows TPM probe | | TPM on hosted Windows: yes / no |
+| 26 | machine forget: M1-M4, K1-K3, T1-T4, Y1-Y2, S1, 10.C forget | | |
 
 ### 10.C Cleanup
 
-- [ ] Keychain: `security delete-generic-password -s nvolt-pq -a <mac-se id>` and `-a <mac-kc id>` (login
-  keychain); `security dump-keychain ~/Library/Keychains/login.keychain-db | grep -c '"svce"<blob>="nvolt-pq"'` -> 0
-  (unless your real identity uses the keychain sealer).
 - [ ] Test vault: remove the test machines you no longer need (`pqvolt machine rm …` from a machine with access),
   or reset the repo to README.md only. Revoke the fine-grained test tokens on GitHub.
+- [ ] Item 26 on the full-test machines (needs the item 26 build; after the vault step above). Per scratch home,
+  forget its identity, so no test key stays in a TPM store, the keychain or the Secure Enclave:
+  - Mac: `for h in m-se m-kc m-spare m-t1 m-t2 m-t3 m-ed m-rsa2k m-rsa3k m-rsa4k m-p256 m-p384 m-p521 m-edpp m-rsapp m-ecpp; do
+    id=$(jq -r .id ~/.pq/$h/machines/machine-info.json 2>/dev/null) && NVOLT_CONFIG=~/.pq/$h ~/pqtest/i26/pqvolt machine forget "$id"; done`
+    (type `yes` per home). mac-se: keychain item, SE key, sealed seed, machine-info deleted; mac-kc: keychain item;
+    the SSH-key homes: "never touched" for `~/pqtest/keys/*` (check `shasum` of a few before/after).
+    Then `security dump-keychain ~/Library/Keychains/login.keychain-db | grep -c '"svce"<blob>="nvolt-pq"'` -> 0
+    (unless your real identity uses the keychain sealer). This replaces the manual `security
+    delete-generic-password -s nvolt-pq -a <id>` step.
+  - PC: `.pq-p256`, `.pq-p384`, `.pq-fresh` (TPM: "✓ Destroyed key pair id … on token "wolfPKCS11"" and the seal
+    keys), `.pq-yk`, `.pq-yk2`, `.pq-yk9d` (YubiKey: "untouched (PIV/YubiKey)"; afterwards `ykman piv info` equals
+    `yk-before.txt` and 9D is unchanged), `.pq-i26*`. Not `.nvolt-c-test` until you are done with rc1 comparisons.
+  - VM: `~/.pq-vm`, `~/.pq-vm-rsa`, `~/.pq-vm-emb` (vTPM objects destroyed). WSL: `~/pqtest/home-*` (file keys).
+  - A refusal "still in …/orgs/…" means that home's clone still lists the machine: `git -C <clone> pull` (named in
+    the refusal); if the test repo was reset by force-push the clone cannot fast-forward: pass `--force` (the
+    warning names the clone) or delete the home after checking its TPM objects with `pkcs11 list`.
+  - Each home's `pkcs11.backup-*` folders are listed under "Not touched": delete them with the home.
 - [ ] Delete scratch homes: Mac `~/.pq`, `~/pqtest`; PC `.pq-*` (keep `.nvolt-c-test` and the manual token copy
   until you are done with rc1 comparisons); WSL `~/pqtest`; VM `~/.pq-vm*`.
 - [ ] Phones: keep pqvolt installed (it is the rc2 app); delete it only if you want to start over.
