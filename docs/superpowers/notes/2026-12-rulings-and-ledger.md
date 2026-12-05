@@ -930,3 +930,19 @@ Verified locally (2026-12-05): iOS `scripts/ios-build.sh test` on iPhone 16 (Nvo
   - The About text "based on nvolt by iluxav (nvolt.io). Not affiliated with nvolt.io", the bundled LICENSE (`Copyright (c) 2025 nvolt.io`) and the repo URL `github.com/vanlid/nvolt-pkcs11`.
   - Internal identifiers and file/class/target/scheme names (`Nvolt*`, `NvoltUITests`, `NvoltApplication`, `NvoltRoot`, `nvoltcore.aar`, `-Pnvolt.*` gradle properties, `NVOLT_KEYSTORE_FILE`, key alias `nvolt`, `nvolt-android-signing`): renaming is churn only.
 - Ruling: the app's own fake client and tests use the same `pqvolt machine upgrade` text the Go core will print after the Go-strings part of item 28; the real-core UI tests do not assert that text — cost if wrong: if the Go strings keep `nvolt` in that error, the fake and the real core differ by one word until aligned.
+## rc2 item 28 (KEEP list)
+
+Item 28 A/B (PC worker task item28a-docs, branch feat/hybrid-mobile-pc-item28a-docs). These keep the `nvolt` name on purpose (compatibility or legal); everything else user-facing says pqvolt (item 28 C-F check them):
+
+- Go module path `github.com/iluxav/nvolt` (upstream merges; ldflags `-X github.com/iluxav/nvolt/internal/cli.version`).
+- Vault and config directories `.nvolt/` and `~/.nvolt` (format compatibility with upstream nvolt), and the files in them (`machines/!requires-nvolt-hybrid.json` and its message, `policy.json`, `.rotation-pending.json`, `machine-info.json`).
+- `NVOLT_*` environment variables (the names the code reads; `PQVOLT_*` are aliases that win).
+- The `nvolt` alias binary (symlink from install.sh / `make build`, `cmd/nvolt`, the `nvolt-windows-<arch>.exe` release copies).
+- Names already on disk or on devices: PKCS#11 `nvolt-pq-seal-<id>` (and `.old`) and the default key label `nvolt`, keychain `nvolt-pq` / iOS `nvolt-pq-<id>` / `nvolt-se-<id>`, Android `nvolt-seal-<id>` / `nvolt-ec-device` / `nvolt-token`, crypto labels (`nvolt/wrap/v2`, `nvolt/wrap/classical-v1`, `nvolt/seal/...`, `NVPQ1`/`NVPQ2`), FIDO2 RP ID `nvolt.local`, the QR link scheme `nvolt://add?`. Pinned by `internal/compat/pinned_strings_test.go` (must not change).
+- LICENSE copyright and licensor lines (`Copyright (c) 2025 nvolt.io`, `Licensor: nvolt.io`): legal, never change.
+- Upstream attribution: "based on nvolt by iluxav (nvolt.io)", links to github.com/iluxav/nvolt and nvolt.io as the ORIGINAL project, and the "not affiliated with nvolt.io" notice (README, docs site, app About texts).
+- Internal identifiers where a rename is churn only (Swift module/targets `Nvolt*`, Kotlin classes `Nvolt*`, Go package-internal names).
+
+- Ruling (28 A): `docs/CNAME` (nvolt.io, upstream's domain) deleted; no user-facing text uses nvolt.io or install.nvolt.io as an install source or contact any more. Install = the fork's `install.sh` (dist branch, or the copy in each release) and GitHub Releases. Whether the fork's docs get Pages (github.io or own domain) is a separate user decision — cost if wrong: none (Pages is off).
+- Ruling (28 B): README.md, docs/docs.html, docs/index.html, docs/README.md rewritten for rc2 from the `--help` output of builds of c09654f (plain `CGO_ENABLED=0` and `-tags pkcs11`) and this ledger; CSS/JS/logo unchanged. The upstream vendor comparison (pricing, other products) is replaced by a pqvolt-vs-nvolt table (only claims backed by code). Docs say the v1.0.25.2 features are in the rc/dev channels until a v1.0.25.2 `-p11` exists — cost if wrong: docs to update at the stable release.
+- Finding (28 B): the dist branch's `install.sh` is still the pre-rename nvolt-pkcs11 installer (installs `nvolt`, reads only `NVOLT_TAG`, asset names `nvolt-<os>-<arch>`); with `NVOLT_TAG=dev` it fails on Linux/macOS because the dev release has `pqvolt-*` assets. The docs therefore also show the per-release installer (`releases/download/<tag>/install.sh | PQVOLT_TAG=<tag> sh`). Merging rc2 into dist fixes the dist URL.
