@@ -1177,3 +1177,34 @@ Mac side run by an agent (results in rc2-full-test.md section 10.M): sections 0,
 - Bug (Mac full test 1.4a): Enter at the prompt for a bcrypt-KDF encrypted SSH key made `sshkey.Parse` return `bcrypt_pbkdf: empty password` instead of `ErrWrongPassphrase`, so `LoadKeyFile` aborted instead of retrying 3x.
 - Fix: `Parse` returns `ErrWrongPassphrase` for an empty passphrase without calling the parser, and maps the x/crypto "empty password" text defensively; the env path already ignores an empty `NVOLT_SSH_PASSPHRASE`.
 - Tests: `TestParseEncryptedEd25519EmptyAndWrongPassphrase` (sshkey), `TestKeyFileEmptyPassphraseCountsAsWrong` (keyprovider, 3 empty answers -> "(3 attempts)", key file untouched).
+
+## rc2 PC small findings
+
+Source: full-test-pc findings 2-4, "Other small findings" a-e and FINDING 4. Findings 2 and 3 (YubiKey EC
+enrolment, explicit-flag join) and the Linux TPM sealer are other agents' work and untouched here.
+
+- a) `run` printed the user's command through a format string ("%!G(MISSING)REETING%!"). Now `announceRunning`
+  prints it as an argument (`ui.Info("Running: %s\n", ...)`). Same hole fixed in `ui.Success`, which passed its
+  message as a format. Test: `TestInfoKeepsPercentInCommand`.
+- b) `run -c` runs `sh -c` on every OS (internal/cli/run.go); on Windows that needs sh on PATH and `%VAR%` is not
+  expanded by sh. Behaviour unchanged. Added a note to `run --help` and to the Item 24.C steps of rc2-full-test.md
+  (use `pqvolt run cmd /c echo %REH%` on Windows).
+- c) `pkcs11 generate` with a key type the hardware table refuses (EC P-521 on the TPM, P-521/X25519 on PIV) is now
+  refused before the module is opened, a PIN asked or the token initialized, so the home keeps no new store. Only EC
+  types are pre-checked: RSA sizes depend on the module's reported mechanisms, which need a session. A refusal that
+  needs the probe (e.g. RSA-4096 on a TPM without it) still happens after the token was initialized; nothing is
+  deleted there (a pre-existing store or one with objects must never be removed). Test:
+  `TestGenerateP521OnTPMLeavesNoStore` (tag pkcs11).
+- d) `pinentry.Read("prompt")` checks the terminal first (same `term.IsTerminal` as the passphrase path) and says "a PIN
+  is needed but stdin is not a terminal (set NVOLT_PKCS11_PIN for non-interactive use)"; covers /dev/null, pipes and
+  a Windows without console. Test: `TestReadPromptWithoutTerminal`.
+- e) `pkcs11 list -v` reveal: the PC could not be reproduced here (no TPM). Changes: the reveal also works without a
+  terminal when NVOLT_PKCS11_PIN is set; an error from re-reading an EC key after login is no longer swallowed (shown
+  at -v) and the keys that did resolve are kept. Test: `TestRevealPINFromEnvWhenNotInteractive`. If the curve is
+  still missing on the PC, the -v output now carries the reason.
+- FINDING 4 (Windows dialog offers "Android"): NO CODE CHANGE. The calls already send
+  dwAuthenticatorAttachment = cross-platform (2). The structs in use (MakeCredential options v4, GetAssertion options
+  v6) have no hints field; dwCredentialHints / transports need a newer struct version (and for assertions
+  WEBAUTHN_CREDENTIAL_EX with dwTransports via pAllowCredentialList), not a tiny change. Cross-platform includes the
+  phone (hybrid) transport; fixing it needs struct version 8+ with `security-key` hints, to be done and tried on the
+  PC as its own item.

@@ -1124,6 +1124,9 @@ The first successful vault decrypt afterwards prints "Deleted the pre-migration 
 item 19 B backup). Hybrid machines with the tpm sealer also get a post-quantum key rotation (warning first; prompt:
 asked; env/none: only with `--rotate-pq`). Older binaries cannot use the migrated store.
 
+Windows note: `run -c "..."` runs `sh -c` (not `cmd /c`) and fails with "sh: executable file not found" when no sh is
+on PATH. On Windows write the 24.C `run -c "echo %REH%"` steps as `pqvolt run cmd /c echo %REH%`.
+
 Rehearsal first (24.C.1-24.C.3) on a store made by the rc1 binary in a scratch home; the real token only in
 24.C.4. Keep the rc1 exe (`nvolt-windows-amd64.exe` from v1.0.25.2-rc1) and the rc2 exe side by side.
 
