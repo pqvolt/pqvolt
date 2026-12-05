@@ -6,22 +6,23 @@ login shell (`zsh -lc` sets DEVELOPER_DIR, GOCACHE, ...).
 ## 1. Build and install the Secure Enclave helper
 
 ```sh
-cd ~/dev/work/nvolt-b && make nvolt-se
-cp bin/nvolt-se "$(dirname "$(command -v nvolt)")/"
+cd ~/dev/work/nvolt-b && make pqvolt-se
+cp bin/pqvolt-se "$(dirname "$(command -v pqvolt)")/"
 ```
 
-Expected: `swiftc -swift-version 6 -O -o bin/nvolt-se tools/nvolt-se/main.swift`,
-no warnings. `nvolt-se version` prints `{"version":"1"}`. nvolt looks for the
+Expected: `swiftc -swift-version 6 -O -o bin/pqvolt-se tools/pqvolt-se/main.swift`,
+no warnings. `pqvolt-se version` prints `{"version":"1"}`. nvolt looks for the
 helper next to its own executable, then in PATH (`NVOLT_SE_HELPER` overrides).
-Without it, `nvolt machine init --key-type p256 --secure-enclave` stops with
-`Secure Enclave helper nvolt-se not found (...): build it with `make nvolt-se` ...`.
+Without it, `pqvolt machine init --key-type p256 --secure-enclave` stops with
+`Secure Enclave helper pqvolt-se not found (...; the old name nvolt-se is accepted too): build it with `make pqvolt-se` ...`.
+(An already installed `nvolt-se` from rc1 keeps working: pqvolt looks for `pqvolt-se` first, then `nvolt-se`.)
 
 ## 2. Integration tests (Secure Enclave + login keychain)
 
 Ran green unattended on 2026-12-04 (Task 4). Re-run after changes:
 
 ```sh
-zsh -lc 'cd ~/dev/work/nvolt-b && make nvolt-se && go test -tags integration -v -run "SecureEnclave|KeychainSealerRoundTrip|InitSecureEnclaveMachineLive" ./internal/keyprovider/'
+zsh -lc 'cd ~/dev/work/nvolt-b && make pqvolt-se && go test -tags integration -v -run "SecureEnclave|KeychainSealerRoundTrip|InitSecureEnclaveMachineLive" ./internal/keyprovider/'
 ```
 
 Expected:
@@ -43,12 +44,12 @@ last command deletes it. Real `~/.nvolt` is not touched (temp HOME).
 
 ```sh
 T=$(mktemp -d); mkdir -p "$T/bin" "$T/proj"
-cd ~/dev/work/nvolt-b && go build -o "$T/bin/nvolt" ./cmd/nvolt && cp bin/nvolt-se "$T/bin/"
+cd ~/dev/work/nvolt-b && go build -o "$T/bin/pqvolt" ./cmd/pqvolt && cp bin/pqvolt-se "$T/bin/"
 cd "$T/proj"
-HOME="$T" NVOLT_CONFIG= "$T/bin/nvolt" machine init --key-type p256 --secure-enclave --name smoke
-HOME="$T" NVOLT_CONFIG= "$T/bin/nvolt" init
-HOME="$T" NVOLT_CONFIG= "$T/bin/nvolt" push -k A=1
-HOME="$T" NVOLT_CONFIG= "$T/bin/nvolt" pull
+HOME="$T" NVOLT_CONFIG= "$T/bin/pqvolt" machine init --key-type p256 --secure-enclave --name smoke
+HOME="$T" NVOLT_CONFIG= "$T/bin/pqvolt" init
+HOME="$T" NVOLT_CONFIG= "$T/bin/pqvolt" push -k A=1
+HOME="$T" NVOLT_CONFIG= "$T/bin/pqvolt" pull
 ID=$(sed -n 's/.*"id": "\(.*\)".*/\1/p' "$T/.nvolt/machines/machine-info.json" | head -1)
 security delete-generic-password -s nvolt-pq -a "$ID" ~/Library/Keychains/login.keychain-db >/dev/null && echo deleted
 ```
@@ -65,7 +66,7 @@ From another machine: `ssh mac-mini` (keychain locked in that session), then
 in a vault where this machine holds a v2 wrap:
 
 ```sh
-nvolt pull
+pqvolt pull
 ```
 
 Expected, exit status 1:
@@ -83,7 +84,7 @@ Full log: `docs/superpowers/notes/2026-12-B-live-check.md`. Nothing for you to
 do unless you want to re-run it. Two setup facts you need for any temp-HOME
 run against GitHub:
 
-- `nvolt init --repo` / `nvolt join` accept only `org/repo` and clone over SSH
+- `pqvolt init --repo` / `pqvolt join` accept only `org/repo` and clone over SSH
   (`git@github.com:`). A full `https://` URL is rejected. With a temp HOME, use
   HTTPS via gh credentials:
   `GIT_CONFIG_GLOBAL=~/.gitconfig GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=git@github.com:`
@@ -94,14 +95,14 @@ run against GitHub:
 To confirm the run left nothing in the keychain:
 `security dump-keychain ~/Library/Keychains/login.keychain-db | grep -c '"svce"<blob>="nvolt-pq"'` → `0`.
 (Only true while the real `~/.nvolt` machine has no keychain sealer. Once you
-run `nvolt machine upgrade` on your real identity with the keychain sealer,
+run `pqvolt machine upgrade` on your real identity with the keychain sealer,
 expect exactly your own machine id.)
 
 The test vault `vanlid/nvolt-test-vault` now holds test data: policy hybrid,
 marker, 2 test machines, project `demo`. Reset it by removing everything
 except README.md if you want a clean slate.
 
-Pre-existing issues found (not plan B): `nvolt machine rm`/`machine add` in an
+Pre-existing issues found (not plan B): `pqvolt machine rm`/`machine add` in an
 org vault failed at `git add .nvolt`, and rm left project wraps in place (both
 fixed in the plan B fix wave); `vault verify` does not understand org vaults;
 aborted confirmations exit 0 (not fixed). Details are in F1-F6 of the
@@ -111,23 +112,23 @@ live-check notes.
 
 - **Secure Enclave machine that lost its keychain seed** (login keychain
   reset, item `nvolt-pq`/<machine-id> deleted, or a new macOS user profile):
-  the machine cannot open its v2 wraps any more, and `nvolt machine upgrade
+  the machine cannot open its v2 wraps any more, and `pqvolt machine upgrade
   --force` cannot help. Upgrade is for RSA machines only; it refuses a p256
   machine, so it can never replace a keychain seed. Re-initialise instead:
   move `~/.nvolt/machine-info.json`, `~/.nvolt/se/<id>.key` and
   `~/.nvolt/pq/<id>.sealed` aside, run
-  `nvolt machine init --key-type p256 --secure-enclave`, join the vaults again
-  (`nvolt init` / `nvolt join`) and have a machine with access grant the new
-  id. Remove the old machine id from each vault with `nvolt machine rm` and
-  run `nvolt rotate` there.
+  `pqvolt machine init --key-type p256 --secure-enclave`, join the vaults again
+  (`pqvolt init` / `pqvolt join`) and have a machine with access grant the new
+  id. Remove the old machine id from each vault with `pqvolt machine rm` and
+  run `pqvolt rotate` there.
 - **RSA machine with `pq_sealer: software`**: `~/.nvolt/private_key.pem` keys
-  the sealer of the ML-KEM seed. Keep it even after `nvolt rebind --pkcs11`
+  the sealer of the ML-KEM seed. Keep it even after `pqvolt rebind --pkcs11`
   (rebind now says so); without it the v2 wraps are lost.
-- **Project vaults in other directories**: `nvolt machine upgrade` only sees
+- **Project vaults in other directories**: `pqvolt machine upgrade` only sees
   `./.nvolt` and the org vaults. In any other project directory, run it again
   there; until then push/grant/sync/rotate in that vault refuse with
-  "run `nvolt machine upgrade` in this directory first".
-- **A failed `nvolt machine upgrade --force`** (no vault took the new key)
+  "run `pqvolt machine upgrade` in this directory first".
+- **A failed `pqvolt machine upgrade --force`** (no vault took the new key)
   restores the old seed and keeps the new one as `~/.nvolt/pq/<id>.sealed.new`.
   If no vault lists its key, delete it; the next `--force` refuses until you do.
 

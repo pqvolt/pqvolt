@@ -11,19 +11,25 @@ iOS 1.0.25.2.
 
 | # | Where | What | Details |
 |---|---|---|---|
-| 1 | Windows PC with TPM | `nvolt.exe` from the release: `machine upgrade --sealer tpm` (PIN). Confirms AES-GCM on the wolfPKCS11 TPM token (AES-256, or the AES-128 fallback warning, or a clean refusal) | `checklist-c.md` item 1 |
+| 1 | Windows PC with TPM | `pqvolt.exe` from the release (`pqvolt-windows-amd64.exe`; `nvolt-windows-amd64.exe` is the same file): `machine upgrade --sealer tpm` (PIN). Confirms AES-GCM on the wolfPKCS11 TPM token (AES-256, or the AES-128 fallback warning, or a clean refusal) | `checklist-c.md` item 1 |
 | 2 | Windows PC + YubiKey | `machine upgrade --sealer fido2` (touch + PIN, one FIDO2 credential; PIV 9D untouched — `ykman piv info` before/after) | `checklist-c.md` item 2 |
 | 3 | Pixel 10 | adb Wi-Fi pairing, run `HwTest` on the device (StrongBox P-256 `AGREE_KEY`?), install `nvolt-android.apk`, join test vault, fingerprint | `checklist-d.md` |
 | 4 | iPhone | Sideloadly installs the unsigned `nvolt-ios.ipa` (bundle `com.vanlid.nvolt`), trust developer, join, Face ID | `checklist-e.md` |
 | 5 | End to end | phone joins → Mac/PC grants → phone reveals `HELLO` → phone adds a secret → PC/Mac reads it | `checklist-d.md` §6, `checklist-e.md` §6–7 |
-| 6 | Mac (optional) | install `nvolt-se`, re-run integration tests, locked-keychain-over-ssh message | `checklist-b.md` §1–4 |
+| 6 | Mac (optional) | install `pqvolt-se` (`make pqvolt-se`; an installed `nvolt-se` still works), re-run integration tests, locked-keychain-over-ssh message | `checklist-b.md` §1–4 |
 
 ## Things to know before you start
+
+- **rc2 renames the CLI to `pqvolt`** (based on nvolt by iluxav). Commands below use `pqvolt`;
+  `nvolt` still works everywhere: install.sh adds an `nvolt` symlink (a copy on Windows), the
+  release carries `nvolt-windows-<arch>.exe` copies, and `NVOLT_*` variables keep working
+  (`PQVOLT_*` is accepted too and wins). Vaults, `~/.nvolt`, keychain items and token labels
+  keep their nvolt names.
 
 - **Every writer needs the new build before the first v2 machine joins a vault.** Old binaries
   cannot be made to refuse every write; the fail-closed marker `machines/!requires-nvolt-hybrid.json`
   stops old `push`/`sync` before they write, but an old `machine grant` of an RSA machine that has
-  no wrap yet can still write a v1 wrap (`Vault.Audit` / `nvolt status` report it).
+  no wrap yet can still write a v1 wrap (`Vault.Audit` / `pqvolt status` report it).
   Work-repo vaults (colleagues on upstream) must not get v2 machines.
 - A software machine's ML-KEM seed is sealed with a key derived from the private-key PEM *text*:
   after `machine upgrade`, keep that PEM as is (`rebind` warns).
