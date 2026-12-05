@@ -196,8 +196,9 @@ pq m-se machine upgrade --publish-sealed
 - [ ] 1.6a init: "Machine initialized (Secure Enclave, hybrid)", key type p256 (Secure Enclave); one
   keychain item `nvolt-pq` / `<mac-se id>` is created.
 - [ ] 1.6b `--key-type p384`: "unknown --key-type "p384" (rsa or p256)" (the SE holds P-256 only).
-- [ ] 1.6c `machine upgrade`: already has its ML-KEM key, nothing to upgrade. `--publish-sealed`: refused,
-  the seed stays in the login keychain (not exportable).
+- [ ] 1.6c `machine upgrade`: already has its ML-KEM key, nothing to upgrade. `--publish-sealed` on the Secure Enclave
+  machine prints the same "already has its ML-KEM key ... nothing to upgrade" message (it was created hybrid by
+  `machine init`); the "keychain seed not exportable" refusal is seen on the keychain-sealed machine (1.7).
 - [ ] 1.6d SE granter row: `pq m-se push -p schemes -e by-se -k WHO=by-se`, then
   `for id in $(cat ~/pqtest/grantees.txt); do echo y | pq m-se machine grant $id -p schemes -e by-se; done`
   -> 7x "Access granted". (Reading is checked in section 7.)
@@ -230,8 +231,8 @@ pq m-ed status
 pq m-p384 pull -p schemes -e by-mac
 ```
 
-- [ ] 1.8a First `status`: a policy line (v1) and access cells `v1` (RSA) / `v2` (classical and hybrid both
-  show v2).
+- [ ] 1.8a First `status`: a policy line (v1) and access cells `v1` (RSA) / `classical` (classical-v1, no ML-KEM; item 25 F) /
+  `v2` (hybrid).
 - [ ] 1.8b `machine rm $T1 $T2`: asks "(yes/no)", then "Master key rotated once in: schemes/by-mac" and one
   commit + push; both machine files gone.
 - [ ] 1.8c `--no-rotate`: "WARNING: Key rotation pending: …"; `status` shows
@@ -1223,7 +1224,7 @@ R=$(jq -r .id ~/.pq/i26-r/machines/machine-info.json); echo y | q a machine gran
 q r machine upgrade --sealer software
 shasum -a 256 ~/pqtest/i26/rsa-ossh > ~/pqtest/i26/before.txt
 q r rebind --software --privkey ~/pqtest/i26/rsa-ossh       # answer n at "Forget it now?"
-q r machine forget --retired                                # type yes
+q r machine forget --retired                                # type yes at a REAL terminal (piped stdin is refused; use --yes in scripts)
 ls -ld ~/.pq/i26-r/private_key.pem; shasum -a 256 -c ~/pqtest/i26/before.txt
 q r run -e default -c 'echo A=$A'
 echo yes | q a machine rm $R && q r machine forget $R --yes
