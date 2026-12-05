@@ -33,5 +33,7 @@ iOS 1.0.25.2.
   re-locks other environments" behaviour are only confirmable on the devices.
 - 8 GB iOS simulator runtime was installed on the internal disk for the iOS tests
   (`xcrun simctl runtime list`; remove with `xcrun simctl runtime delete`).
-- Android release keystore is `~/dev/work/out/nvolt-android-release.keystore` (password
-  `android`, sideload only, not in git). Keep it: a different key forces an uninstall before update.
+- Android release signing key: nvolt project `nvolt-android-signing` (cert SHA-256 `C5:B2:C9:63:…:2B:9F:F6:5A`).
+  Build with `scripts/android-release.sh` (checks the cert). The rc1 APK was re-signed with it on
+  2026-12-05; the earlier temporary `CN=nvolt sideload` key is retired. A different key forces an
+  uninstall (= re-join) before update.

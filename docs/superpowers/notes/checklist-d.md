@@ -68,9 +68,10 @@ Expected: `Success`. The launcher shows **nvolt**.
 - If you get `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, a build signed with a different key is installed (for example
   the debug build from step 3). Run `adb uninstall dev.vanlid.nvolt` and install again.
   Uninstalling deletes the app's token, its sealed keys and the phone's keys, so the phone has to join again.
-- The APK is signed with the sideload key `~/dev/work/out/nvolt-android-release.keystore` (keep that file:
-  updates must be signed with the same key).
-- To rebuild: `cd ~/dev/work/nvolt-d/mobile/android && ./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk ~/dev/work/out/nvolt-android.apk`
+- The APK is signed with the key from nvolt project `nvolt-android-signing` (cert SHA-256
+  `C5:B2:C9:63:…:2B:9F:F6:5A`); updates must be signed with the same key.
+- To rebuild: `scripts/android-release.sh` (decodes the key from nvolt to a temp file, builds, verifies the
+  certificate, copies to `~/dev/work/out/nvolt-android.apk`).
 
 ## 5. App setup
 
