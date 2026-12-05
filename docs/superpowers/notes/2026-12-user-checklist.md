@@ -4,14 +4,25 @@ Everything below needs hardware or accounts the unattended run could not use. De
 copy-paste steps live in the per-track files next to this one. All live tests use only the
 throwaway vault `vanlid/nvolt-test-vault` (never `vanlid/secrets`, never a work repo).
 
-Release under test: **v1.0.25.2-rc1** (pre-release, same GitHub release holds the CLI binaries,
-the signed APK and the unsigned IPA). `v1.0.25.2-p11` (final) is cut only after this list passes
-and only when you say so. Apps use the CLI version: Android 1.0.25.2 / versionCode 1002502,
-iOS 1.0.25.2.
+Releases:
+- **rc1 = `v1.0.25.2-rc1`** (pre-release, published): what you test now. Its CLI assets are
+  **nvolt-named** (`nvolt-windows-amd64.exe`, ...; the binary is `nvolt`), plus the signed APK and the
+  unsigned IPA. Android 1.0.25.2 / versionCode 1002502, iOS 1.0.25.2. Rows 1 and 2 can run on rc1
+  (type `nvolt` where the row says `pqvolt`); row 6 builds from this branch, not from a release.
+- **rc2 = prepared artifacts, NOT cut yet** (pqvolt-named: `pqvolt-android.apk` versionCode 1002503,
+  `pqvolt-ios.ipa`, in `~/dev/work/out/rc2/`). Rows 3, 4 and 5 need rc2 (new app IDs). For row 1 on
+  rc2, `pqvolt.exe` (`pqvolt-windows-amd64.exe`) comes from the rc2 release once cut, or before that
+  from the dev artifacts of `gh workflow run release.yml --ref feat/hybrid-mobile`.
+- `v1.0.25.2-p11` (final) is cut only after this list passes and only when you say so.
+
+**PRE-RC2 REQUIREMENT:** before tagging rc2, run `gh workflow run release.yml --ref feat/hybrid-mobile`
+(dev channel) and confirm all 6 pkcs11 assets are produced. `build/pkcs11/build-module.sh` gained a
+wolfPKCS11 TPM-caps patch (perl, `or die`) that has only been compiled against a mock; if it fails, a
+tag would publish without the primary pkcs11 binaries (the release job runs with `always()`).
 
 | # | Where | What | Details |
 |---|---|---|---|
-| 1 | Windows PC with TPM | `pqvolt.exe` from the release (`pqvolt-windows-amd64.exe`; `nvolt-windows-amd64.exe` is the same file): `machine upgrade --sealer tpm` (PIN). Confirms AES-GCM on the wolfPKCS11 TPM token (AES-256, or the AES-128 fallback warning, or a clean refusal) | `checklist-c.md` item 1 |
+| 1 | Windows PC with TPM | rc1: `nvolt-windows-amd64.exe` from v1.0.25.2-rc1; rc2: `pqvolt-windows-amd64.exe` (rc2 release or dev artifacts, see above; its `nvolt-windows-amd64.exe` is the same file): `machine upgrade --sealer tpm` (PIN). Confirms AES-GCM on the wolfPKCS11 TPM token (AES-256, or the AES-128 fallback warning, or a clean refusal) | `checklist-c.md` item 1 |
 | 2 | Windows PC + YubiKey | `machine upgrade --sealer fido2` (touch + PIN, one FIDO2 credential; PIV 9D untouched — `ykman piv info` before/after) | `checklist-c.md` item 2 |
 | 3 | Pixel 10 | adb Wi-Fi pairing, run `HwTest` on the device (StrongBox P-256 `AGREE_KEY`?), install `pqvolt-android.apk` (rc2; uninstall the old nvolt app first), join test vault, fingerprint | `checklist-d.md` |
 | 4 | iPhone | Sideloadly installs the unsigned `pqvolt-ios.ipa` (bundle `dev.vanlid.pqvolt`; delete the old Nvolt app first), trust developer, join, Face ID | `checklist-e.md` |

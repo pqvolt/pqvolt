@@ -97,6 +97,9 @@ Android side of rc2 (branch feat/hybrid-mobile-d; versionName 1.0.25.2, versionC
 - Ruling (iOS item 13, About): Settings > About shows exactly "Made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io). Not affiliated with nvolt.io.", a Link to https://github.com/vanlid/nvolt-pkcs11 ("issues go here"), a License screen and the version. The LICENSE is the repo-root file added by project.yml as a resource of the app target (`../../LICENSE`, buildPhase resources): no copy in mobile/ios that could drift. Unit test checks both copyright lines in the bundled file; UI test checks the text and the License screen.
 
 
+- Ruling (stale `.rotation-pending.json` after an upstream rotation): when a colleague on upstream nvolt rotates an environment, upstream does not know the pending file, so the entry stays and `pqvolt status` keeps reporting a pending rotation that already happened. Accepted: the file exists only in vaults this fork manages (policy file / marker), where every writer should run pqvolt anyway; the stale entry is cleared by the next `pqvolt rotate` of that environment (harmless extra rotation). — cost if wrong: one unnecessary rotation and a misleading status line.
+- Ruling (pre-rc2 dev-channel check, NOT run): `build/pkcs11/build-module.sh` gained the wolfPKCS11 TPM-caps patch (perl, `or die`), compiled so far only against a mock. Before tagging rc2, run `gh workflow run release.yml --ref feat/hybrid-mobile` (dev channel) and confirm all 6 pkcs11 assets are produced: the release job runs with `always()`, so a module-build failure on a tag would publish a release without the primary pkcs11 binaries. I did not run it: it publishes the rolling `dev` release; the user decides.
+
 ## rc2 rename (pqvolt)
 
 Item 14, CLI/CI/install/docs half (apps renamed separately in their own branches).
