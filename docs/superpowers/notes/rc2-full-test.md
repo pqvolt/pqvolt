@@ -505,7 +505,7 @@ Home .pq-yk2 $PIVPIN                  # new, empty
   PIN, "Recovered the pq seed from the vault (sealer fido2); cached locally"; no second machine in `machines/`.
 - [ ] Y5b pull prints `GREETING=hello-from-tpm`. Lost cache: delete `$env:NVOLT_CONFIG\pq\<yk-id>.sealed`,
   pull again -> works (touch + PIN), the file is back.
-- [ ] Y5c Note: fido2 is Windows-only, so the same YubiKey on the Mac/VM cannot unseal (expected).
+- [ ] Y5c Since item 29 the same YubiKey also unseals on the Mac (and Linux): see "Item 29" below.
 
 **Y6. Optional: the real 9D RSA key, read-only use** (C_Decrypt only; nothing is written to the card)
 
@@ -1371,6 +1371,72 @@ binary next to you; every command quoted in a doc must exist with those flags (`
   is not a KEEP name (e.g. "needs `pqvolt machine upgrade`" in CLI and apps).
 - [ ] 28.7 `scripts/check-user-facing-names.sh --all` on the merged tree: exit 0; skim the "ok" lines (allowed
   mentions) for anything that is not a KEEP name.
+
+---
+
+## Item 29 (fido2 sealer on macOS and Linux)
+
+Needs a build with item 29 on the PC and the Mac (Mac: the `pqvolt-darwin-<arch>` binary, i.e. `-tags pkcs11`;
+Linux: `pqvolt-linux-<arch>`, never `-no-pkcs11-static`). The ONE YubiKey moves between the PC and the Mac; this
+is the only part that proves the byte compatibility on real hardware (CI and the fixed vectors in
+`testdata/fido2/` use a fake authenticator and an emulated webauthn.dll). Before you start:
+`ykman fido credentials list > fido-i29-before.txt` and `ykman piv info > piv-i29-before.txt` (either OS).
+
+Mac setup: `brew install libfido2 opensc` (OpenSC for the PIV key, libfido2 for the seal). The FIDO2 PIN is asked
+in the terminal on the Mac ("🔑 Enter the security key's FIDO2 PIN"), in the Windows Security dialog on the PC.
+Never type it wrong more than once in a row (3 in a row block it until re-insert; 8 in total lock FIDO2).
+
+**29.1 Sealed on Windows, opened on the Mac**
+
+The PC sealed `<yk-id>`'s seed in Y4 (fido2, published in the vault). Move the YubiKey to the Mac:
+
+```sh
+pq m-yk join --pkcs11 --pkcs11-module "$(brew --prefix)/lib/opensc-pkcs11.so" \
+  --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private" --pkcs11-pin-mode prompt vanlid/nvolt-test-vault
+pq m-yk pull -p wintest -e default
+pq m-yk run -p wintest -e default -- sh -c 'echo $GREETING'
+```
+
+- [ ] 29.1a join: "This key is already registered in the vault as machine <yk-id>; using that identity", then
+  "Touch the security key to unlock the ML-KEM seed...", the FIDO2 PIN prompt, one touch, "Recovered the pq
+  seed from the vault (sealer fido2); cached locally". No second machine in `machines/`.
+- [ ] 29.1b pull/run print `hello-from-tpm` (hybrid-v1 wrap, opened with the seed the PC sealed).
+- [ ] 29.1c Optional: `pq m-yk machine info` shows sealer fido2; `~/.pq/m-yk/pq/<yk-id>.sealed` is byte-identical
+  to the PC's `.pq-yk\pq\<yk-id>.sealed` (`shasum` / `Get-FileHash`): both are the published blob.
+
+**29.2 Sealed on the Mac, opened on Windows (the reverse)**
+
+```sh
+pq m-yk machine upgrade --rotate-pq      # on the Mac: new ML-KEM key, sealed with fido2 here, published
+```
+
+- [ ] 29.2a The Mac creates a NEW non-resident credential: "Touch the security key to create the FIDO2
+  credential ..." (PIN once for the run), then touches to derive/verify; the rotation completes and the vault's
+  `machines/<yk-id>.json` has a new `pq.fingerprint` and a new `pq.sealed_seed` (sealer fido2).
+- [ ] 29.2b Move the YubiKey back to the PC. In `.pq-yk2` (or `.pq-yk`): delete `pq\<yk-id>.sealed`, then
+  `& $exe pull -p wintest -e default` -> Windows Security prompt (touch + PIN), "Recovered the pq seed from the
+  vault (sealer fido2)", `hello-from-tpm`. This is the Mac-sealed blob opening through webauthn.dll.
+- [ ] 29.2c `ykman fido credentials list` equals `fido-i29-before.txt` (non-resident credentials are not stored
+  on the key) and `ykman piv info` equals `piv-i29-before.txt` (9D untouched).
+
+**29.3 Auto choice and the missing-library message (Mac)**
+
+- [ ] 29.3a A fresh PIV home with the YubiKey: `pq m-yk3 machine init --pkcs11 --pkcs11-module
+  "$(brew --prefix)/lib/opensc-pkcs11.so" --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private"` then
+  `pq m-yk3 machine upgrade` (auto) -> sealer fido2 (no "needs Windows"). Cancel at the first touch prompt if
+  you do not want another machine in the vault (do not `join`).
+- [ ] 29.3b `LIBFIDO2_PATH=/nonexistent pq m-yk3 machine upgrade` -> error: the token cannot hold AES-GCM keys,
+  "the fido2 sealer needs libfido2 ... `brew install libfido2`", the machine stays v1. Nothing written.
+
+**29.4 Linux (optional, only with a Linux box where the YubiKey can be plugged in; not the Hyper-V VM)**
+
+- [ ] 29.4a `sudo apt install libfido2-1 opensc` (libfido2-1 also installs the udev rules `70-u2f.rules`;
+  re-plug the key). Same as 29.1 with `--pkcs11-module /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so` -> recovers
+  and pulls. Without the udev rules (as a normal user) the error names them.
+- [ ] 29.4b The `pqvolt-linux-<arch>-no-pkcs11-static` binary: `--sealer fido2` -> "this pqvolt build has no
+  FIDO2 support ... use the pqvolt-linux-<arch> release binary".
+
+Report: which prompts appeared, 29.1b/29.2b output, the two ykman comparisons, and the 29.3b message.
 
 ---
 

@@ -51,9 +51,10 @@ nvolt uses **PRF mode** (the flag is not set):
 - It is the path browsers use. Raw-salt mode may be restricted to privileged callers, and
   the spec requires that no admin rights are needed. The header does not settle this either
   way, so PRF mode avoids the question.
-- Consequence for a future libfido2 fallback: it has to send
+- Consequence for libfido2 (macOS/Linux, rc2 item 29, `seal_fido2_ctap.go`): it sends
   `SHA-256("WebAuthn PRF" || 0x00 || salt)` as the hmac-secret salt to reproduce the same
-  output. A raw salt gives a different key and the blob will not open.
+  output. A raw salt gives a different key and the blob will not open. Fixed cross vectors:
+  `testdata/fido2/cross-v1.json`.
 
 ## Credential lifecycle
 

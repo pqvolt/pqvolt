@@ -171,3 +171,9 @@ Needs a build with item 26. On the scratch home of the fido2 machine above, at t
    anyway; nothing on the key changed) and `ykman piv info` is unchanged.
 
 Report: the plan as printed and the two comparisons.
+
+## Item 29: fido2 sealer on macOS/Linux (libfido2)
+
+The fido2 sealer now also runs on macOS and Linux (libfido2, loaded at runtime) and is byte-compatible with the
+Windows path. The real-key check is `rc2-full-test.md`, "Item 29": seal on the PC and open on the Mac, then the
+reverse (`machine upgrade --rotate-pq` on the Mac, pull on the PC); Linux optional. Report what that section asks.
