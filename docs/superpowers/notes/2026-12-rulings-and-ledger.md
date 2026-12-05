@@ -1550,3 +1550,66 @@ Controller status at this ruling: all rc2 PRODUCT code is done: `git diff 7d85b8
 - join-ok (retry with touch): PASS. "This key is already registered in the vault as machine m-Gigabyte-d1weyF8; using that identity", "✓ Recovered the pq seed from the vault (sealer fido2); cached locally", only that Machine ID, "Machine already registered in vault", exit 0; one PIV PIN prompt, one FIDO2 PIN prompt, one touch.
 - shared PIN, PINs equal: PASS. First attempt typed the FIDO2 PIN at the PKCS#11 prompt -> `C_Login: CKR_PIN_LEN_RANGE` (PIV PIN is 6-8 chars; refused before the card, no try consumed as far as known); my script piped output through `tail`, which hid prompts: fixed (human-ux3.sh). Second attempt: PIV PIN, question "Is your FIDO2 PIN the same as the PIV PIN? [y/N]" y, "Saved: the PIV PIN is tried once as the FIDO2 PIN", NO FIDO2 PIN prompt (touch only) in the same command, secrets decrypted; status "FIDO2 PIN: same as the PIV PIN (one try, then asked ...)"; key_source has "fido2_pin": "same-as-pkcs11", no PIN anywhere. shared-again: PIV PIN + touch only, no question, no FIDO2 prompt: PASS.
 - Not exercised on hardware: the wrong-shared-PIN path (PINs are equal; covered by the fake-authenticator tests; the real check = change the FIDO2 PIN on the PC with `ykman fido access change-pin`, then `human-ux3.sh shared-again`: expect the "differs" line, one try spent, setting "ask").
+## rc2 CI speed (goal ~1 min per job)
+
+User goal (2026-12-05): "yes split it, I think the goal should be 1 min actual time in each job, if we remove waiting and any none cached parts". Branch `feat/hybrid-mobile-cispeed` (worktree `nvolt-pkcs11-cispeed`), ci.yml only (release.yml out of scope). No job became required; permissions/secrets unchanged; no new third-party action (only the already pinned actions/cache v4.3.0 restore/save and setup-go v6.5.0, now inside two local composite actions).
+
+### Measured before (step timings from `gh api .../runs/<id>/jobs`)
+
+Runs: 47569780552 (draft-PR light run, 7d85b8a), 47569775883 (full dispatch, 7d85b8a), 47567601784 (full dispatch, c765f2a). Seconds; "queue" = created -> started.
+
+| job | light | full / full | what dominates |
+|---|---|---|---|
+| Build, vet, and test (SoftHSM2) | 437 (+168 queue) | 614 / 588 | `go test ./...` software 171 / 253 / 236 + pkcs11 190 / 274 / 261 = internal/cli 168 + 185 (one serial test binary); fixtures + builds + vet ~60; apt SoftHSM 9-15 |
+| Build tags | 131 | 132 / 176 | `check-build-tags.sh --all` 124-167: 15 cold `go vet` runs (5 tag sets x 3 GOOS) |
+| TPM swtpm amd64 / arm64 | 97 | 118 / 115; arm 129 / 96 | swtpm tests 52-83 (-count=1), smoke 6-18, legacy 10-15, apt 10-21 |
+| tpm2-pkcs11 | 131 | 122 / 124 | apt 100-102, of which 90 s is tpm2-abrmd's postinst starting tpm2-abrmd.service until systemd's job timeout (no TPM); tests 15-19 |
+| Android app | 186 (+127 queue) | 221 / 219 | gomobile bind 4 ABIs 63-87; gradle 73-92 (config ~10, Kotlin 17, dex 10, Robolectric 15); SDK cache restore 15-23 s for NOTHING (764 MB, tar fails over the preinstalled dirs, "Cache not found"; only NDK 28.2 is missing from the image) |
+| iOS app | 489 | 174 / 569 | one step 422 / 142 / 507: bind ~21, simulator boot + bootstatus 106, build-for-testing 160 (77 s before xcodebuild printed anything), 58 s gap, test-without-building 72 (launch ~65, tests 5) |
+| Go tests native | - | win 229 (fail) / 431, win-arm 279 (fail) / 416, mac 697 / 709, linux-arm 674 / 697 | two full `go test ./...` passes, internal/cli each time (mac 331 + 310, linux-arm 305 + 325) |
+| Windows TPM probe | - | 38-53 | checkout + setup-go 16-26 |
+| Android emulator | - | 340 / 417 | NDK download 22-29 (no cache), bind 59-87, APKs 43-68, emulator step 197-227 (system image install ~36, boot ~30, settle, 10 tests ~70) |
+| iOS UI iPhone / iPad | - | 761 / 493; iPad 866 / 1135 | simulator boot 185, build 90, 17 XCUITests 6.5-15 min (10-60 s each) |
+
+Setup steps are small (checkout 1-2 s Linux, 6-9 Windows; setup-go 2-4 Linux, 10-17 macOS/Windows). setup-go's own cache was one entry per OS + go.sum (whichever job saved first, never updated), so builds and tests ran cold every time; no `(cached)` test anywhere. The 127-168 s queue of the light run came from the dispatch run on the same commit running at the same time (fixed earlier by the one-group-per-branch concurrency).
+
+### What was done
+
+1. Split `test` into `checks` (all fixture-test, build and vet steps, plus the new sharding fixture test) and `go-test`, a matrix variant {software, pkcs11} x part {rest, 1/4, 2/4, 3/4, 4/4}: rest = every package except internal/cli, K/4 = internal/cli tests i (sorted `go test -list`) with i mod 4 = K-1 (`scripts/go-test-shard.sh`). Each run first proves that shards 1..N hold every listed test exactly once (incl. examples/fuzz seeds; separately per -tags), `checks` runs `scripts/test-go-test-shard.sh` (temp module: union of the tests that actually RAN with -v = `go test -list`, plain and -tags; example output still checked; rest excludes the package; bad args and a broken build fail) and `go-test-shard.sh check-matrix ci.yml` (every `part:` list is rest + 1/N..N/N, so a shard cannot be dropped from a matrix). Comments of the old job kept. Software jobs no longer install SoftHSM2 (the only consumer, hsmtest.Provision, skips on the unset NVOLT_TEST_PKCS11_MODULE first, as before). Locally all 8 shards pass (4 in parallel, SoftHSM via brew): software 47-58 s, pkcs11 38-70 s per shard (M4).
+2. Go caches: `./.github/actions/go-setup` = setup-go (cache off) + shared GOMODCACHE entry (os/arch/go/go.sum) + per-job GOCACHE (`gocache-v1-<job>-<os>-<arch>-<ImageOS>-<go>[-extra]-<go.sum hash>-<source hash>`, restore-keys = same job's newest entry) + `.github/scripts/git-mtime.sh`; `./.github/actions/go-cache-save` saves on success and failure (not cancel), skipping exact hits. The key-extra of SoftHSM jobs is the softhsm2/opensc package version, so a new SoftHSM starts with an empty test cache. Finding: Go's test cache compares size + MTIME of every repo file a test opens (cmd/go hashOpen, no content hash), and checkout sets every mtime to now, so keyprovider (31 s), pkg/mobile, pkg/core, compat, model, genvectors re-ran even with a warm cache. git-mtime.sh sets each tracked file's mtime from its blob id (directories from the tree id): checked locally, a fresh clone with a restored cache reports `(cached)` for all 24 test packages, and a same-size content change of testdata/vectors/p256-default.json re-runs (and fails) pkg/core. -count=1 tests (swtpm, tpm2-pkcs11, Windows packing) still always run.
+3. internal/cli sharded 4 ways in go-test and 3 ways in test-native (OS x {rest, 1/3, 2/3, 3/3}, both passes per job; Windows packing + smoke in rest). Local shard sums (plain): 53 / 50 / 46 / 40 s.
+4. Mobile: the gomobile bind outputs are cached by `.github/scripts/mobile-bind-key.sh` (git blob ids of every non-test file in each repo dir `go list -deps ./pkg/mobile` reaches for host, android/arm64 and ios/arm64, embedded files, go.mod, go.sum, `go version`, plus a label with the bind flags, NDK, `java -version` resp. `xcodebuild -version` + SDK versions, and scripts/ios-build.sh for iOS). android + android-emulator share the .aar entry, ios + ios-ui the xcframework entry. Android SDK: `scripts/android-env.sh --check` lists what the image lacks; only those packages are cached/restored (today just NDK 28.2), also in the emulator job (was a 22-29 s download). iOS: the simulator boots in the background from the first step (`scripts/ios-build.sh sim-udid` + `simctl bootstatus -b`, SIM_UDID handed to `test`), bind is its own step (bind vs xcodebuild visible). DerivedData is NOT cached (Xcode invalidates by mtime/inode, a restored DerivedData rebuilds anyway; the clang module cache could be a later try); Gradle's build cache is NOT enabled (it would also cache testDebugUnitTest, whose host libgojni input is a path string, not content).
+5. Waiting: tpm2-pkcs11 installs with a temporary `policy-rc.d` (exit 101) so tpm2-abrmd.service is not started (saves ~90 s; the tests run their own tpm2-abrmd on a session bus). apt downloads are 2-3 MB (no .deb cache needed); man-db triggers are already off on the image. No `needs:` chains besides `gate`; no sleeps added.
+
+`only=` groups: `fast` now = `checks` + `unit` + `softhsm` (new groups; gate outputs run_checks, run_unit, run_softhsm, test_variants replace run_test); README table and scripts/test-ci-changed.sh fixtures updated (50 cases). Go version pinned once as ci.yml `env: GO_VERSION` (eol-watch finds it there).
+
+### Expected after (estimates; warm caches, typical push that changes Go code under internal/)
+
+| job | expected | floor / why not 1 min |
+|---|---|---|
+| gate | 5-10 s | |
+| checks | ~60-70 s | fixture scripts ~45 s (smoke 8, build-tags fixture 15, sharding fixture ~20: temp modules never hit the cache) |
+| go-test software K/4 | ~60-75 s | ~45-55 s of internal/cli tests (rerun whenever cli or a dep changed: cli imports everything) |
+| go-test pkcs11 K/4 | ~70-90 s | + apt SoftHSM 10-15 s; local shard 1/4 = 70 s (TestOrgPushRace* 18 + 12 s land in different shards) |
+| go-test rest (both) | 20-60 s | changed packages only; keyprovider 26-31 s when it changed |
+| build-tags | ~30-60 s | go vet re-vets only changed packages (x 15 sets) |
+| tpm-swtpm | ~75-90 s | -count=1 swtpm tests ~45-55 s by design + apt 10-20 |
+| tpm2-pkcs11 | ~35-45 s | |
+| windows-tpm-probe | ~30-40 s | Windows checkout/setup |
+| android | ~100-120 s | gradle assembleDebug + Robolectric ~70 s; bind 0 on cache hit, ~30-60 on a Go change |
+| android-emulator | ~4-5 min | emulator (image install + boot + settle) + 10 instrumented tests ~3 min; AVD snapshot caching not done (the focus-settle workarounds were tuned on cold boots) |
+| ios | ~3-4 min | floor ~2.5-3 min: xcodebuild build-for-testing (55-90 s compile + up to 77 s xcodebuild/CoreSimulator start) + test-without-building (~60 s launch for 5 s of tests); boot now overlaps |
+| ios-ui (x2) | ~9-15 min | 17 XCUITests take 6.5-15 min themselves; sharding them would need more macOS runners (free plan: 5 concurrent) |
+| test-native per part | win ~2-3 min, mac/linux-arm ~3-4 min | internal/cli/3 x 2 passes on slower runners (mac 330 s per pass); 4 OS x 4 parts = 16 jobs (heavy runs only) |
+
+Job counts: light run 17 jobs (gate, checks, 10 go-test, build-tags, swtpm, tpm2, android, ios), under the 20 concurrent standard runners of the free plan; a full run is ~39 jobs, so some start in a second wave, and macOS jobs (4 native + ios + 2 ios-ui) exceed the 5 macOS slots. Runner minutes go up (~15-20 s setup per extra job); wall clock goes down. Cache budget: the repo is at ~8 of 10 GB; a GOCACHE entry is ~40-50 MB compressed per job; the dead entries (setup-go-*, android-sdk-* 2 x 764 MB) are no longer used and age out (LRU).
+
+### What to look at in the first real CI runs
+
+- The first run after the merge into the PR is cold (new cache keys; PR runs only read caches of refs/pull/5/merge and dist, dispatch runs only their branch's): judge the speed on the SECOND push. In each job: "Go cache state" line (exact hit / restored prefix), `(cached)` lines in rest jobs, `go-test-shard:` lines (tests per shard, union ok), git-mtime count.
+- go-test: all 10 jobs green; shard sizes 44 / 53 each; no "no tests listed". If a shard fails but the old serial run passed, suspect a test that depended on an earlier test's leftovers (none seen locally).
+- tpm2-pkcs11: the install step should be ~10-15 s; the tests still find and start tpm2-abrmd themselves.
+- android/emulator: "Android SDK packages missing from the image" lists only ndk;28.2.13676358; the restore is ~0.6 GB once; the bind step is skipped on the second run (aar cache hit) and gradle still passes.
+- ios/ios-ui: "Boot the simulator" returns at once; in "Build + unit tests" the "booting simulator" phase should be short; the bind step says "xcframework up to date" on a hit.
+- Windows native: git-mtime.sh under Git Bash perl (non-fatal ::warning:: if it cannot set mtimes); go-test-shard.sh under bash.
+- Cache usage (`gh api repos/vanlid/nvolt-pkcs11/actions/cache/usage`) after a few pushes.
