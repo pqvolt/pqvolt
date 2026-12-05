@@ -675,8 +675,9 @@ pq m-ed push -p schemes -e by-pixel -k WHO=by-pixel && echo y | pq m-ed machine 
   the next Reveal shows the fingerprint prompt again. (Lock button/state, reveal text and the Copy flow are
   covered by the CI emulator tests, item 27 G.)
 - [ ] 5.4b2 **Copy**, switch to another app within a few seconds and paste: the value pastes. Wait over a minute
-  (pqvolt in the background), paste again: nothing / not the secret (item 27 G: cleared after 60 s; the
-  emulator test covers only the foreground case).
+  (pqvolt in the background), paste: still the secret (pqvolt cannot read the clipboard from the background).
+  Open pqvolt again, then paste elsewhere: empty (cleared on return). Copy again, then copy some other text in
+  another app within 60 s: after a minute and a return to pqvolt that other text is still there (item 27 G).
 - [ ] 5.4c New value `hello-from-pixel` > **Save** -> "Saved GREETING locally, not pushed yet" + **Push now** >
   tap -> "Pushed". Mac: `pq m-ed pull -p phonetest -e default` -> `GREETING=hello-from-pixel`.
 - [ ] 5.4d After a Save without push, Sync shows " · 1 local change(s) not pushed".
@@ -1189,7 +1190,7 @@ QR scanning, FLAG_SECURE/app-switcher cover, install/signing, real GitHub.
 - [ ] 27G.a After 27 A–F/H merged (top-level `on:` with workflow_dispatch), when you authorize it:
   `gh workflow run ci.yml --ref feat/hybrid-mobile` -> jobs **Android emulator tests (connectedAndroidTest)**,
   **iOS UI tests (iPhone 17)** and **iOS UI tests (iPad Air 11-inch (M3))** green. In the Android job log:
-  "Starting 7 tests" / "Finished 7 tests" (HwTest is filtered on the emulator).
+  "Starting 10 tests" / "Finished 10 tests" (HwTest is filtered on the emulator).
 
 ---
 
