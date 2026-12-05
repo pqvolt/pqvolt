@@ -8,8 +8,9 @@ The rc2 app is `~/dev/work/out/rc2/pqvolt-ios.ipa` (rc1 was `~/dev/work/out/nvol
 - App name **pqvolt** (new icon: a shield with a lattice and a bolt), bundle ID `dev.vanlid.pqvolt`,
   version 1.0.25.2 (1002503), unsigned.
 - Sideloadly signs it with your free Apple ID.
-- To rebuild it: `cd ~/dev/work/nvolt-e && IPA_OUT=~/dev/work/out/rc2/pqvolt-ios.ipa scripts/ios-build.sh ipa`.
-- The command-line tool is still called `nvolt` in these steps (the `nv` alias below); pqvolt ships `nvolt` as an alias.
+- To rebuild it: `cd ~/dev/work/nvolt-pkcs11 && IPA_OUT=~/dev/work/out/rc2/pqvolt-ios.ipa scripts/ios-build.sh ipa`.
+- The command-line tool is `pqvolt` in these steps (built in step 3; the old `nvolt` name still works as an alias).
+- Build from the merged checkout `~/dev/work/nvolt-pkcs11` (branch `feat/hybrid-mobile`); the old `nvolt-e` worktree is stale.
 
 ### Updating from rc1 (Nvolt) to rc2 (pqvolt): fresh install, re-join once
 
@@ -17,7 +18,7 @@ rc2 renamed the app to pqvolt and changed the bundle ID from `com.vanlid.nvolt` 
 is a **different app**: it cannot see the old app's data or Keychain items (those are tied to the bundle ID).
 1. **Delete the old Nvolt app first**: long-press **Nvolt** on the Home Screen > **Remove App** > **Delete App**.
    This also deletes its Keychain items (`nvolt-se-<id>`, `nvolt-pq-<id>`, the token).
-2. On the Mac (step 3 Terminal), remove the old phone machine from the test vault: `nv machine rm wvanl-iphone-xxxxxxxx`
+2. On the Mac (step 3 Terminal), remove the old phone machine from the test vault: `~/dev/work/out/pqvolt machine rm wvanl-iphone-xxxxxxxx` (the binary built in step 3; or run step 3 first)
    (type `yes`). Otherwise it stays registered with a key that no longer exists.
 3. Install pqvolt fresh (step 4), add the token and the repo again, and **join once** (step 5) under a new machine ID.
    Grant it again from the Mac (step 6).
@@ -41,18 +42,18 @@ only the app's identity changed.
    - Copy the token (`github_pat_...`).
 ## 3. Test vault on the Mac (skip if checklist D already did it)
 
-Use a separate nvolt home so nothing touches your real `~/.nvolt`, and build the CLI from this branch:
+Use a separate pqvolt home so nothing touches your real `~/.nvolt`, and build the CLI from this branch:
 
 ```sh
 source ~/.zprofile
-cd ~/dev/work/nvolt-e && go build -o ~/dev/work/out/nvolt ./cmd/nvolt
+cd ~/dev/work/nvolt-pkcs11 && go build -o ~/dev/work/out/pqvolt ./cmd/pqvolt
 export NVOLT_CONFIG=$HOME/.nvolt-phone-test
-alias nv=~/dev/work/out/nvolt
+alias pqvolt=~/dev/work/out/pqvolt
 mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
 ```
 
-The `go build` overwrites `~/dev/work/out/nvolt` (a scratch binary, harmless). Keep this Terminal open: steps 6,
-7.7, 10.4 and the cleanup use its `NVOLT_CONFIG` and `nv` alias. In a new Terminal, run the `source`, `export`,
+The `go build` overwrites `~/dev/work/out/pqvolt` (a scratch binary, harmless). Keep this Terminal open: steps 6,
+7.7, 10.4 and the cleanup use its `NVOLT_CONFIG` and `pqvolt` alias. In a new Terminal, run the `source`, `export`,
 `alias` and `cd` lines again first.
 
 If checklist D already created the vault, `vanlid/nvolt-test-vault` already has project `phonetest` with
@@ -60,8 +61,8 @@ If checklist D already created the vault, `vanlid/nvolt-test-vault` already has 
 Otherwise:
 
 ```sh
-nv init --repo vanlid/nvolt-test-vault
-nv push -p phonetest -e default -k GREETING=hello-from-mac
+pqvolt init --repo vanlid/nvolt-test-vault
+pqvolt push -p phonetest -e default -k GREETING=hello-from-mac
 ```
 
 Expected: init reports the repo cloned and this Mac's machine added. The push reports the secret encrypted, committed and pushed.
@@ -104,9 +105,9 @@ Expected: init reports the repo cloned and this Mac's machine added. The push re
    Expected:
    - The screen shows **This iPhone's machine ID** `<name>-XXXXXXX`, e.g. `wvanl-iphone-HdFPGJ+`: your name plus
      7 characters of the key fingerprint (base64, so mixed case and maybe `+` or `_`). Same rule as
-     `nvolt machine init --name`. Below, `wvanl-iphone-XXXXXXX` stands for this ID.
+     `pqvolt machine init --name`. Below, `wvanl-iphone-XXXXXXX` stands for this ID.
    - It says "Ask another machine to grant wvanl-iphone-XXXXXXX access to an environment:" with the
-     `nvolt machine grant …` command.
+     `pqvolt machine grant …` command.
    - On GitHub the repo now has `machines/wvanl-iphone-XXXXXXX.json`.
    - The iPhone has one machine ID per repo it joins.
 
@@ -129,16 +130,16 @@ Do not remove Face ID from your iPhone for this.
 
 Needs the rc2 CLI (the step 3 `go build` from this branch). In the step 3 Terminal:
 
-1. Without a token: `nv mobile link --repo vanlid/nvolt-test-vault`.
+1. Without a token: `pqvolt mobile link --repo vanlid/nvolt-test-vault`.
    Expected: a QR code in the Terminal, then the repo `https://github.com/vanlid/nvolt-test-vault` and the link
    `nvolt://add?repo=…` (no token).
 2. App: **Scan QR** (under Add repo on the start screen, or in Settings > Add from QR code).
-   The first time iOS asks for the camera: "pqvolt uses the camera to scan the QR code from `nvolt mobile link` to add a vault repo."
+   The first time iOS asks for the camera: "pqvolt uses the camera to scan the QR code from `pqvolt mobile link` to add a vault repo."
    Tap **Allow**. Point the camera at the Terminal.
    Expected: a sheet "Add from QR code" showing `https://github.com/vanlid/nvolt-test-vault` and "No token in this
    code: the token stored on this iPhone is kept." Nothing has been added yet: tap **Cancel** and check that the
    repo list did not change. Scan again and tap **Add repo**. Expected: "Added vanlid_nvolt-test-vault".
-3. With a token: `NVOLT_GITHUB_TOKEN=<the token from step 2> nv mobile link --repo vanlid/nvolt-test-vault --with-token`
+3. With a token: `NVOLT_GITHUB_TOKEN=<the token from step 2> pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token`
    (or leave out the variable and paste the token at the hidden prompt). Expected: a WARNING that the QR code
    contains a secret. Scan it. Expected: the sheet shows the repo and **"token (hidden) will be stored"**; the
    token itself is never shown. Tap **Store token and add repo**. Expected: "Added … and saved the GitHub token".
@@ -153,7 +154,7 @@ Needs the rc2 CLI (the step 3 `go build` from this branch). In the step 3 Termin
 In the same Terminal as step 3, using the ID shown on the iPhone:
 
 ```sh
-nv machine grant wvanl-iphone-XXXXXXX -p phonetest -e default
+pqvolt machine grant wvanl-iphone-XXXXXXX -p phonetest -e default
 ```
 
 Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes committed and pushed".
@@ -182,16 +183,16 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
    Go back without saving.
 6. Edit: open **GREETING** again, type `hello-from-iphone` in **New value** > **Save**. Expected: "Saved GREETING locally. Push to publish it."
    Tap **Push now**. Expected: "Pushed".
-7. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and `nv` set):
+7. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and the `pqvolt` alias set):
    ```sh
-   nv pull -p phonetest -e default
+   pqvolt pull -p phonetest -e default
    ```
    Expected: `GREETING=hello-from-iphone`.
 8. Optional, **grant from the phone**: on the key list > **Grant another machine…**.
    Expected (rc2): the screen shows each machine's access to phonetest/default:
    - "Can be granted": machines without access that can be granted. Only these can be selected.
    - "Cannot be granted": machines without access that the vault refuses, with the reason in orange (e.g.
-     "… needs `nvolt machine upgrade` (vault policy: hybrid)").
+     "… needs `pqvolt machine upgrade` (vault policy: hybrid)").
    - "Already have access": greyed, "has access (v1)" or "has access (hybrid v2)". The Mac is here, so there is no
      re-grant. If a machine's wrap is v1 and it has ML-KEM, there is a **Re-wrap … as v2 and push** row.
      Tapping it unlocks (Face ID if locked), re-wraps and pushes: "Re-wrapped … as v2 on phonetest/default and pushed",
@@ -205,13 +206,13 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
    - **Revoke without rotating** > the alert says the machine "will lose access … but its key is NOT rotated: the
      removed machines still know the old key until you rotate". Tap **Revoke without rotating**; Face ID if locked.
      Expected: "Revoked … without rotating (rotation pending) and pushed", and an orange **Rotation pending: <spare>**
-     banner on the Grant screen and the key list. It is still there after **Sync**; `nv status` on the Mac shows it too.
+     banner on the Grant screen and the key list. It is still there after **Sync**; `pqvolt status` on the Mac shows it too.
    - Re-grant the spare machine from the Mac, Sync, select it again > **Revoke selected (rotate key)** > the alert
      says the key is rotated > **Revoke and rotate**. Expected: "Revoked …, rotated its key and pushed"; the banner
-     is gone; **Reveal** still works (this iPhone stays unlocked with the new key); `nv pull` on the Mac still works.
+     is gone; **Reveal** still works (this iPhone stays unlocked with the new key); `pqvolt pull` on the Mac still works.
    - A refusal is shown verbatim, e.g. revoking the last other holder where nobody would keep access:
      "revoke: no machine would keep access to default".
-   Afterwards re-grant `<spare>` from the Mac (`nv machine grant <spare> -p phonetest -e default`).
+   Afterwards re-grant `<spare>` from the Mac (`pqvolt machine grant <spare> -p phonetest -e default`).
 
 ### 7a. About and license (rc2)
 
@@ -241,7 +242,7 @@ nvolt.io" and "Portions Copyright (c) 2025-2026 vanlid"), and Version `1.0.25.2 
    Expected: an error containing "the GitHub token needs contents: write on this repo", plus **Open Settings**.
    Put the read/write token back.
 4. Optional, **sync conflict:** change GREETING on the phone (**Save**, no Push). On the Mac run
-   `nv push -p phonetest -e default -k GREETING=from-mac-again`. On the phone, tap **Push**.
+   `pqvolt push -p phonetest -e default -k GREETING=from-mac-again`. On the phone, tap **Push**.
    Expected: a message starting "sync conflict …" with **Discard local changes** and **Retry**. Nothing is force-pushed.
    **Discard local changes** > confirm keeps the remote value.
 
@@ -252,14 +253,14 @@ The Secure Enclave key is `biometryCurrentSet`: changing the enrolled face inval
 1. Settings > Face ID & Passcode > **Reset Face ID**, then **Set Up Face ID** again.
 2. App: phonetest > default > GREETING > **Reveal** (Face ID).
    Expected: no cryptic error, but a message like "The device key for wvanl-iphone-XXXXXXX is gone (Face ID was changed,
-   …)". It includes "Afterwards, on another machine: nvolt machine rm wvanl-iphone-XXXXXXX" and a **Re-join this iPhone** button.
+   …)". It includes "Afterwards, on another machine: pqvolt machine rm wvanl-iphone-XXXXXXX" and a **Re-join this iPhone** button.
    **Note what the message says exactly**: this mapping is not confirmed on hardware yet (task 2 concern).
    If you see a different error instead, copy its text into the report.
 3. Tap **Re-join this iPhone**, keep or edit the name, then **Join**. Expected: a **new** machine ID
    (`<name>-XXXXXXX`; an rc1 phone gets the new form here).
-4. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and `nv` set): `nv machine rm wvanl-iphone-<old>`. It asks
+4. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and the `pqvolt` alias set): `pqvolt machine rm wvanl-iphone-<old>`. It asks
    "(yes/no)": type the full word `yes` (a plain `y` cancels). Then
-   `nv machine grant wvanl-iphone-<new> -p phonetest -e default` and answer `y`.
+   `pqvolt machine grant wvanl-iphone-<new> -p phonetest -e default` and answer `y`.
 5. Phone: **Sync**, then **Reveal** works again.
 
 ## 11. Seven-day re-sign keeps the Keychain items
@@ -277,7 +278,7 @@ The Secure Enclave key is `biometryCurrentSet`: changing the enrolled face inval
 hardware. The simulator cannot run it. It needs a development-signed build from Xcode with **your own** free team.
 
 1. Xcode > Settings > **Accounts** > add your Apple ID (you, not the agent). Note your Personal Team.
-2. `cd ~/dev/work/nvolt-e && scripts/ios-build.sh project`, then `open mobile/ios/Nvolt.xcodeproj`.
+2. `cd ~/dev/work/nvolt-pkcs11 && scripts/ios-build.sh project`, then `open mobile/ios/Nvolt.xcodeproj`.
 3. For the targets **Nvolt** (product pqvolt) and **NvoltDeviceTests**: Signing & Capabilities > **Automatically manage signing** on >
    Team = your Personal Team. Do not commit these changes: the project is generated and git-ignored anyway.
 4. Pick the scheme **NvoltDevice** and your iPhone as the destination, then **Product > Test** (⌘U).
@@ -290,5 +291,5 @@ hardware. The simulator cannot run it. It needs a development-signed build from 
 Cleanup when done:
 - `rm -rf ~/nvolt-phone-test ~/.nvolt-phone-test`.
 - Revoke the test tokens on GitHub.
-- On the Mac, in the step 3 Terminal, run `nv machine rm <id>` for each `wvanl-iphone-…` you no longer use.
+- On the Mac, in the step 3 Terminal, run `pqvolt machine rm <id>` for each `wvanl-iphone-…` you no longer use.
   Type the full word `yes` at the prompt.
