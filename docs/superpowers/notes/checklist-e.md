@@ -158,7 +158,10 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
 ## 7. Reveal with Face ID (first use)
 
 1. App: **Back** to the repo screen (it syncs again) or tap **Sync**.
-   Expected: "Joined as wvanl-iphone-XXXXXXX".
+   Expected: "Joined as wvanl-iphone-XXXXXXX". The message at the bottom says what the sync did (rc2, same
+   wording as Android): here "Updated: 1 new change(s) (latest: …)" because the grant commit was pulled.
+   Tap **Sync** again. Expected: "Already up to date". After a local **Save** without Push it adds
+   " · 1 local change(s) not pushed". A bare "Up to date" never appears any more.
 2. Tap **phonetest** > **default**. Expected: the key list shows `GREETING` (names only) and a row **Locked** with **Unlock**.
 3. Tap **GREETING** > **Reveal**.
    - The **first time**, iOS asks "Do you want to allow "Nvolt" to use Face ID?". The text is "Face ID unlocks your
@@ -181,9 +184,17 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
    nv pull -p phonetest -e default
    ```
    Expected: `GREETING=hello-from-iphone`.
-8. Optional, **grant from the phone**: on the key list > **Grant another machine…** > tap the Mac's machine >
-   **Grant phonetest/default and push**.
-   Expected: "Granted … and pushed". The Mac already has access, so this is a no-op grant.
+8. Optional, **grant from the phone**: on the key list > **Grant another machine…**.
+   Expected (rc2): the screen shows each machine's access to phonetest/default:
+   - "Can be granted": machines without access that can be granted. Only these can be selected.
+   - "Cannot be granted": machines without access that the vault refuses, with the reason in orange (e.g.
+     "… needs `nvolt machine upgrade` (vault policy: hybrid)").
+   - "Already have access": greyed, "has access (v1)" or "has access (hybrid v2)". The Mac is here, so there is no
+     re-grant. If a machine's wrap is v1 and it has ML-KEM, there is a **Re-wrap … as v2 and push** row.
+     Tapping it unlocks (Face ID if locked), re-wraps and pushes: "Re-wrapped … as v2 on phonetest/default and pushed",
+     and the row then says "has access (hybrid v2)".
+   If a machine is in "Can be granted": select it > **Grant phonetest/default and push**. Expected: "Granted … and
+   pushed", and it moves to "Already have access".
 
 ## 8. Background re-locks
 
