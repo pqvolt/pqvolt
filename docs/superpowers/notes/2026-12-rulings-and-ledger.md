@@ -908,3 +908,8 @@ What the emulators/simulators CANNOT test (stays in the full test on the phones,
 
 Verified locally (2026-12-05): iOS `scripts/ios-build.sh test` on iPhone 16 (NvoltTests 58 incl. LifecycleTests 6; NvoltUITests 19: 16 run + 3 screenshot skips, incl. testCopyExpiresFromClipboard and RealCoreUITests 2) and on iPad Air 11-inch (M3) (same counts, all green); `device-build` and the Release `ipa` build compile. Android on an arm64 emulator on the Mac (API 34 google_apis arm64-v8a, `emulator -avd … -no-window -no-snapshot`): `assembleDebug testDebugUnitTest connectedDebugAndroidTest` green (80 unit tests; 10 instrumented: AppFlowsTest 8 incl. replaced/same-label-other-text clips left alone, RealCoreTest 2; HwTest filtered). `actionlint` clean. The two CI jobs themselves only run on GitHub (not dispatched: no `gh workflow run` in this item).
 
+
+## PC worker task security-md (user request, done on the PC, reviewed by the controller)
+
+- `SECURITY.md` (private vulnerability reporting via GitHub, supported versions = latest release, scope, upstream/wolf split, known limits that match our docs) and the README "Reporting Vulnerabilities" pointer (replaces the upstream security@nvolt.io mail) merged from `feat/hybrid-mobile-pc-security-md` (d5873f9). Docs only.
+- GitHub settings the user enabled: private vulnerability reporting ON, CodeQL default setup ON (go, actions). `secret_scanning_non_provider_patterns` was requested but GitHub left it disabled (probably needs a paid license); not pursued. CodeQL adds its own runs on PRs/pushes: they count against the 27 H "no unneeded runs" goal only through GitHub's default setup (not our workflows).
