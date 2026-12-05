@@ -65,6 +65,21 @@ done (they only hold test keys; the test vault keeps two test machines and the p
 
    Report which of the three you got.
 
+   **wolfPKCS11 2.2 token format (rc2 and later).** rc2's built-in TPM module is wolfPKCS11
+   2.2, which rewrites the token store one-way. On a machine whose token store was written by
+   rc1 (e.g. the real `%USERPROFILE%\.nvolt\pkcs11`), the first rc2 command that opens the
+   built-in TPM module first copies that folder to
+   `<config>\pkcs11.backup-wolfpkcs11-2.1-<YYYYMMDD>` (once; a marker file
+   `<config>\pkcs11.backup-done` stops repeats) and prints exactly one line:
+   `Backed up your TPM token store to <path>. wolfPKCS11 2.2 rewrites it, so pqvolt/nvolt rc1 and older cannot use the token afterwards (to go back, restore that folder).`
+   Check that the line appears exactly once and the folder exists; a second command must not
+   print it again. The scratch home above starts blank, so it prints nothing there (nothing to
+   back up). If the backup cannot be made (disk full, permissions), pqvolt refuses to open the
+   TPM token with an error instead of converting an unbacked store. To go back to rc1, restore
+   the backup folder as `<config>\pkcs11`. pqvolt also refuses a token store path longer than
+   64 characters (a wolfPKCS11 2.2 limit; a longer path would silently lose key changes): keep
+   `NVOLT_CONFIG` short.
+
    Note on the unsupported case: if the token could create the AES key but then refused
    CKM_AES_GCM, an unused key object labelled `nvolt-pq-seal-<machineID>` stays on the TPM
    token. It is harmless: it is non-extractable, nothing else uses that label, and a

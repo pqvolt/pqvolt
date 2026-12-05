@@ -42,6 +42,12 @@ tag would publish without the primary pkcs11 binaries (the release job runs with
   stops old `push`/`sync` before they write, but an old `machine grant` of an RSA machine that has
   no wrap yet can still write a v1 wrap (`Vault.Audit` / `pqvolt status` report it).
   Work-repo vaults (colleagues on upstream) must not get v2 machines.
+- **wolfPKCS11 2.2 token format (rc2):** rc2's built-in TPM module rewrites the TPM token store
+  one-way. The first rc2 command that opens the built-in TPM module on a store written by rc1 copies
+  `<config>/pkcs11` to `<config>/pkcs11.backup-wolfpkcs11-2.1-<YYYYMMDD>` once and prints exactly one line:
+  `Backed up your TPM token store to <path>. wolfPKCS11 2.2 rewrites it, so pqvolt/nvolt rc1 and older cannot use the token afterwards (to go back, restore that folder).`
+  If the copy fails, pqvolt does not open the token. Token store paths over 64 characters are refused
+  (wolfPKCS11 2.2 limit). Details: `checklist-c.md` item 1.
 - A software machine's ML-KEM seed is sealed with a key derived from the private-key PEM *text*:
   after `machine upgrade`, keep that PEM as is (`rebind` warns).
 - `rotate`, `vault policy --min-scheme hybrid`, `machine upgrade --force` are in
