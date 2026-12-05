@@ -152,6 +152,11 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
     `pqvolt pkcs11 set-pin`. **A new PIN is recommended**: copies of the token store taken before the migration
     (Windows File History, OneDrive or other backups of the user folder, disk images) keep the old, weak
     protection forever (rc1 Windows: unsalted SHA-256 of the PIN).
+    What a new PIN does NOT do: an old copy of the token store still opens with the OLD PIN on the same computer
+    (same TPM), and that copy holds the same TPM machine key (RSA/EC; the migration does not change it) and, on a
+    hybrid machine whose post-quantum key was not rotated, the same AES sealing key, so on that computer it still
+    opens the current wraps. Only a new machine key (`pqvolt rebind`) plus `pqvolt machine upgrade --rotate-pq` and
+    `pqvolt rotate` of the environments take that away; delete old copies of `~/.nvolt` where you can.
   - The backup has that old protection too, so it is deleted after the first successful vault decrypt with the
     migrated token (one line). `--keep-backup` or `NVOLT_KEEP_TOKEN_BACKUP=1` keep it. On an SSD a deleted folder
     is not guaranteed to be erased physically.
