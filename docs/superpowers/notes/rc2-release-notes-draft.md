@@ -135,6 +135,23 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
 - The TPM sealer error for a PKCS#11 machine no longer suggests `--sealer software` (such a machine has no
   `private_key.pem`); it says the machine stays v1 or to use a YubiKey or another machine.
 
+### PIN and protection levels (item 24)
+
+- **TPM token PIN hashing:** the built-in TPM module now derives the PIN hash and the token key with
+  PBKDF2-HMAC-SHA256, 600000 iterations, salted with the token's seed, on Windows and Linux alike (rc1: unsalted
+  SHA-256 on Windows, light scrypt on Linux). A login now takes about a second. Existing rc1/p11 token stores are
+  migrated on first use (item 24 C, described with C).
+- **Protection level per token**, shown by `pqvolt pkcs11 list` ("Protection: ...") and `pqvolt status`
+  ("Protection:" for this machine's PKCS#11 key):
+  - "PIN in hardware": smart card, YubiKey, HSM (the device checks the PIN and locks itself).
+  - "TPM-bound, PIN checked by TPM": a TPM module where the TPM enforces the PIN (tpm2-pkcs11).
+  - "TPM-bound key, PIN in software": the built-in wolfPKCS11 TPM token. The RSA/EC key cannot leave the TPM,
+    but the PIN is checked in software, so someone with a copy of the token files can guess the PIN offline;
+    software objects on the token (the AES key that seals the ML-KEM seed) are protected by PIN + PBKDF2 only.
+  - "software token": SoftHSM and other tokens that do not report a hardware slot.
+  Per key, `pkcs11 list` says "key: made on the token" or "key: existed outside the token (imported)"
+  (`pkcs11 import`, SSH keys), and warns when a private key is not CKA_SENSITIVE or is extractable.
+
 ### wolfPKCS11 2.2 token format
 
 The built-in TPM module (Windows and Linux `pqvolt` builds with the TPM module, and the
@@ -216,9 +233,8 @@ proven on swtpm with the 2.1 and 2.2 modules.)**
 
 ## Known limits
 
-- **Windows TPM PIN hashing:** the Windows wolfPKCS11 module hashes the token PIN with unsalted, unstretched
-  SHA-256, as rc1's did (wolfSSL's CMake build has no scrypt option); the Linux modules use scrypt. Changing it would
-  make existing Windows token stores unreadable. Decision pending; until then use a long token PIN on Windows.
+- **TPM token PIN in software:** the built-in TPM module checks the token PIN in software (PBKDF2, above); a copy
+  of the token files allows offline guessing of a weak PIN. Use a long PIN, or `pin_mode env` with a long secret.
 - **No TPM2 sealed-object fallback:** a TPM without AES-GCM on its PKCS#11 token cannot use the TPM sealer (TPM2
   seal is not built); such a machine stays v1 or uses a YubiKey (fido2) or another machine.
 - **64-character token store path** for the built-in TPM module (wolfPKCS11 2.2); longer paths are refused.

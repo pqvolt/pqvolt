@@ -952,6 +952,17 @@ iterations, salt = token seed) on Windows and Linux (24 A). Use scratch homes an
 - [ ] 24.A.3 Note for C (not testable before C lands): a token store made by rc1/p11 does NOT log in with an
   A-only build ("CKR_PIN_INCORRECT"); the shipped rc2 migrates it (item 24 C steps, added with C).
 
+- [ ] 24.D.1 Mac/PC with the YubiKey: `pqvolt pkcs11 list` -> under the PIV token "Protection: PIN in hardware";
+  the 9D key shows "key: made on the token" if it was generated with ykman on the card, or "key: existed outside the
+  token (imported)" if it was imported (note which; no line at all = the card does not expose CKA_LOCAL pre-login).
+- [ ] 24.D.2 PC/VM, built-in TPM: `pqvolt pkcs11 list` -> "Protection: TPM-bound key, PIN in software"; a key made
+  with `pkcs11 generate` -> "key: made on the token" (may only show after login; none shown pre-login is fine), a key
+  from `pqvolt pkcs11 import` (scratch token only) -> "key: existed outside the token (imported)".
+- [ ] 24.D.3 `pqvolt status` on a PKCS#11 machine (scratch home from section 2) -> a "Protection:" line under
+  "Machine:" with the same level; on a software machine there is no such line. With the YubiKey unplugged on the
+  YubiKey machine -> "Protection: unknown (...)" and status still completes.
+- [ ] 24.D.4 VM with SoftHSM (if installed): token -> "Protection: software token".
+
 ---
 
 ## 10. Results
