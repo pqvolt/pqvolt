@@ -4,10 +4,23 @@ These are steps only you can do with the iPhone in hand. Run the Mac commands in
 Use only the test vault `vanlid/nvolt-test-vault`. Never use `vanlid/secrets` for any of this.
 Sideloadly and the Apple ID are yours to drive: the agent never touches them.
 
-The app is `~/dev/work/out/nvolt-ios.ipa`:
-- Bundle ID `com.vanlid.nvolt`, version 1.0.25.2 (1002502), unsigned.
+The rc2 app is `~/dev/work/out/rc2/nvolt-ios.ipa` (rc1 was `~/dev/work/out/nvolt-ios.ipa`, 1002502):
+- Bundle ID `com.vanlid.nvolt`, version 1.0.25.2 (1002503), unsigned.
 - Sideloadly signs it with your free Apple ID.
-- To rebuild it: `cd ~/dev/work/nvolt-e && scripts/ios-build.sh ipa`.
+- To rebuild it: `cd ~/dev/work/nvolt-e && IPA_OUT=~/dev/work/out/rc2/nvolt-ios.ipa scripts/ios-build.sh ipa`.
+
+### Updating an rc1 install to rc2: no re-join
+
+Install the rc2 IPA over rc1 with Sideloadly (same Apple ID, same bundle ID `com.vanlid.nvolt`). An iPhone that
+joined with rc1 as `wvanl-iphone-xxxxxxxx` (8 hex characters) **keeps working without re-joining**:
+- rc2 never recomputes a stored machine ID. The per-repo record `{machineID, sealed blob}` (`identities.json`) and the
+  Keychain items `nvolt-se-<id>` / `nvolt-pq-<id>` are looked up by the stored ID, exactly as in rc1.
+- Only a **new** join (or a re-join) uses the new naming: `<name>-<7 characters of the key fingerprint>`, the same
+  rule as the CLI.
+
+Check after the update: open the repo. Expected: "Joined as wvanl-iphone-xxxxxxxx" (the old ID). **Reveal** works
+with one Face ID. Settings > About shows `1.0.25.2 (1002503)`.
+You only re-join if the data is gone: a different Apple ID or bundle ID, the app deleted, or Face ID re-enrolled (step 10).
 
 ## 1. iPhone prerequisites
 
@@ -36,7 +49,7 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
 ```
 
 The `go build` overwrites `~/dev/work/out/nvolt` (a scratch binary, harmless). Keep this Terminal open: steps 6,
-7.6, 10.4 and the cleanup use its `NVOLT_CONFIG` and `nv` alias. In a new Terminal, run the `source`, `export`,
+7.7, 10.4 and the cleanup use its `NVOLT_CONFIG` and `nv` alias. In a new Terminal, run the `source`, `export`,
 `alias` and `cd` lines again first.
 
 If checklist D already created the vault, `vanlid/nvolt-test-vault` already has project `phonetest` with
@@ -72,30 +85,83 @@ Expected: init reports the repo cloned and this Mac's machine added. The push re
 2. Tap **Back**.
 3. App: in **Add repo**, type `https://github.com/vanlid/nvolt-test-vault` > **Add repo**.
    Expected: the entry `vanlid_nvolt-test-vault` appears, labelled "org vault".
+   Or use the QR code instead of typing (step 5b).
 4. Tap it. The screen syncs.
    Expected: "This iPhone" says "Not joined: this iPhone has no identity in this repo yet." Projects shows **phonetest**.
-5. Tap **Join this iPhone** > **Join**. There is no Face ID prompt: Join only creates the Secure Enclave key and seals.
+5. Tap **Join this iPhone**. The Join screen has a **Machine name** field.
+   - Expected prefill: `wvanl-iphone` when at least two machines in the repo share the first segment `wvanl-`
+     (e.g. your Mac and the Pixel). Otherwise it is `m-iphone`, the CLI default.
+     The device word is the device model, lowercased: `iphone` on an iPhone, `ipad` on an iPad (`wvanl-ipad`),
+     `ipod-touch` on an iPod. iOS gives apps only the model, not your device's own name.
+     The same word is sent as the machine's hostname: in `machines/<id>.json`, `hostname` is `iphone` (or `ipad`).
+     rc1 sent "iPhone" even from an iPad.
+   - Edit check: type a `/` in the name. Expected: a red error below the field, and **Join** is disabled.
+     Clear the name completely: same. Fix the name (e.g. back to `wvanl-iphone`).
+   - Tap **Join**. There is no Face ID prompt: Join only creates the Secure Enclave key and seals.
    Expected:
-   - The screen shows **This iPhone's machine ID** `wvanl-iphone-xxxxxxxx`.
-   - It says "Ask another machine to grant wvanl-iphone-xxxxxxxx access to an environment:" with the
+   - The screen shows **This iPhone's machine ID** `<name>-XXXXXXX`, e.g. `wvanl-iphone-HdFPGJ+`: your name plus
+     7 characters of the key fingerprint (base64, so mixed case and maybe `+` or `_`). Same rule as
+     `nvolt machine init --name`. Below, `wvanl-iphone-XXXXXXX` stands for this ID.
+   - It says "Ask another machine to grant wvanl-iphone-XXXXXXX access to an environment:" with the
      `nvolt machine grant …` command.
-   - On GitHub the repo now has `machines/wvanl-iphone-xxxxxxxx.json`.
+   - On GitHub the repo now has `machines/wvanl-iphone-XXXXXXX.json`.
    - The iPhone has one machine ID per repo it joins.
+
+### 5a. A device without Face ID/Touch ID is refused before Join (rc2)
+
+Join checks, without any prompt, that Face ID/Touch ID can be used **before** it creates a key, a Keychain item or
+pushes anything. Without biometrics the device could join but never unlock.
+
+Optional check, on any device without enrolled biometrics, e.g. the Apple Silicon Mac where Sideloadly installed
+the app as `com.vanlid.nvolt.<team>` and has no Touch ID, or an iPad with no face/fingerprint enrolled.
+Do not remove Face ID from your iPhone for this.
+1. Add the repo, open it, tap **Join this iPhone** > **Join**.
+2. Expected: "Not joined: this device has no Face ID/Touch ID; it can never unlock this vault's keys (<reason>).
+   Nothing was created or pushed." The reason is a short phrase such as "biometry not available" or "no face or
+   fingerprint enrolled".
+3. On GitHub: **no** new `machines/…json`; the repo screen still says "Not joined". On the iPhone itself this check
+   passes (step 5).
+
+### 5b. Add the repo by QR code (rc2)
+
+Needs the rc2 CLI (the step 3 `go build` from this branch). In the step 3 Terminal:
+
+1. Without a token: `nv mobile link --repo vanlid/nvolt-test-vault`.
+   Expected: a QR code in the Terminal, then the repo `https://github.com/vanlid/nvolt-test-vault` and the link
+   `nvolt://add?repo=…` (no token).
+2. App: **Scan QR** (under Add repo on the start screen, or in Settings > Add from QR code).
+   The first time iOS asks for the camera: "The camera scans the QR code from nvolt mobile link to add a vault repo."
+   Tap **Allow**. Point the camera at the Terminal.
+   Expected: a sheet "Add from QR code" showing `https://github.com/vanlid/nvolt-test-vault` and "No token in this
+   code: the token stored on this iPhone is kept." Nothing has been added yet: tap **Cancel** and check that the
+   repo list did not change. Scan again and tap **Add repo**. Expected: "Added vanlid_nvolt-test-vault".
+3. With a token: `NVOLT_GITHUB_TOKEN=<the token from step 2> nv mobile link --repo vanlid/nvolt-test-vault --with-token`
+   (or leave out the variable and paste the token at the hidden prompt). Expected: a WARNING that the QR code
+   contains a secret. Scan it. Expected: the sheet shows the repo and **"token (hidden) will be stored"**; the
+   token itself is never shown. Tap **Store token and add repo**. Expected: "Added … and saved the GitHub token".
+   Settings says "A token is stored on this iPhone." Clear the Terminal afterwards (`clear`).
+4. Bad code: scan any other QR code (e.g. a website's). Expected: "This is not an nvolt QR code …". No sheet
+   opens, and nothing changes (repos, token).
+5. Denied camera: Settings > Privacy & Security > Camera > Nvolt off, then **Scan QR**. Expected: "No camera access"
+   with a hint, no crash. Turn it back on.
 
 ## 6. Grant from the Mac CLI
 
 In the same Terminal as step 3, using the ID shown on the iPhone:
 
 ```sh
-nv machine grant wvanl-iphone-xxxxxxxx -p phonetest -e default
+nv machine grant wvanl-iphone-XXXXXXX -p phonetest -e default
 ```
 
-Answer `y`. Expected: "Access granted to wvanl-iphone-xxxxxxxx" and "Changes committed and pushed".
+Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes committed and pushed".
 
 ## 7. Reveal with Face ID (first use)
 
 1. App: **Back** to the repo screen (it syncs again) or tap **Sync**.
-   Expected: "Joined as wvanl-iphone-xxxxxxxx".
+   Expected: "Joined as wvanl-iphone-XXXXXXX". The message at the bottom says what the sync did (rc2, same
+   wording as Android): here "Updated: 1 new change(s) (latest: …)" because the grant commit was pulled.
+   Tap **Sync** again. Expected: "Already up to date". After a local **Save** without Push it adds
+   " · 1 local change(s) not pushed". A bare "Up to date" never appears any more.
 2. Tap **phonetest** > **default**. Expected: the key list shows `GREETING` (names only) and a row **Locked** with **Unlock**.
 3. Tap **GREETING** > **Reveal**.
    - The **first time**, iOS asks "Do you want to allow "Nvolt" to use Face ID?". The text is "Face ID unlocks your
@@ -108,16 +174,27 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-xxxxxxxx" and "Changes com
    - After 30 s the value disappears.
 4. **Copy**: paste it somewhere on the iPhone within 60 s. Expected: it pastes. After 60 s the clipboard is empty.
    It never reaches the Mac (Universal Clipboard is off for it).
-5. Edit: type `hello-from-iphone` in **New value** > **Save**. Expected: "Saved GREETING locally. Push to publish it."
+5. Add: on the key list, below the keys, tap the **Add secret** button (rc2: a visible, labelled button, also on the
+   iPad; the **+** at the top right does the same). Expected: the "Add secret" screen with **KEY_NAME** and **Value**.
+   Go back without saving.
+6. Edit: open **GREETING** again, type `hello-from-iphone` in **New value** > **Save**. Expected: "Saved GREETING locally. Push to publish it."
    Tap **Push now**. Expected: "Pushed".
-6. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and `nv` set):
+7. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and `nv` set):
    ```sh
    nv pull -p phonetest -e default
    ```
    Expected: `GREETING=hello-from-iphone`.
-7. Optional, **grant from the phone**: on the key list > **Grant another machine…** > tap the Mac's machine >
-   **Grant phonetest/default and push**.
-   Expected: "Granted … and pushed". The Mac already has access, so this is a no-op grant.
+8. Optional, **grant from the phone**: on the key list > **Grant another machine…**.
+   Expected (rc2): the screen shows each machine's access to phonetest/default:
+   - "Can be granted": machines without access that can be granted. Only these can be selected.
+   - "Cannot be granted": machines without access that the vault refuses, with the reason in orange (e.g.
+     "… needs `nvolt machine upgrade` (vault policy: hybrid)").
+   - "Already have access": greyed, "has access (v1)" or "has access (hybrid v2)". The Mac is here, so there is no
+     re-grant. If a machine's wrap is v1 and it has ML-KEM, there is a **Re-wrap … as v2 and push** row.
+     Tapping it unlocks (Face ID if locked), re-wraps and pushes: "Re-wrapped … as v2 on phonetest/default and pushed",
+     and the row then says "has access (hybrid v2)".
+   If a machine is in "Can be granted": select it > **Grant phonetest/default and push**. Expected: "Granted … and
+   pushed", and it moves to "Already have access".
 
 ## 8. Background re-locks
 
@@ -150,11 +227,12 @@ The Secure Enclave key is `biometryCurrentSet`: changing the enrolled face inval
 
 1. Settings > Face ID & Passcode > **Reset Face ID**, then **Set Up Face ID** again.
 2. App: phonetest > default > GREETING > **Reveal** (Face ID).
-   Expected: no cryptic error, but a message like "The device key for wvanl-iphone-xxxxxxxx is gone (Face ID was changed,
-   …)". It includes "Afterwards, on another machine: nvolt machine rm wvanl-iphone-xxxxxxxx" and a **Re-join this iPhone** button.
+   Expected: no cryptic error, but a message like "The device key for wvanl-iphone-XXXXXXX is gone (Face ID was changed,
+   …)". It includes "Afterwards, on another machine: nvolt machine rm wvanl-iphone-XXXXXXX" and a **Re-join this iPhone** button.
    **Note what the message says exactly**: this mapping is not confirmed on hardware yet (task 2 concern).
    If you see a different error instead, copy its text into the report.
-3. Tap **Re-join this iPhone** > **Join**. Expected: a **new** machine ID.
+3. Tap **Re-join this iPhone**, keep or edit the name, then **Join**. Expected: a **new** machine ID
+   (`<name>-XXXXXXX`; an rc1 phone gets the new form here).
 4. Mac, in the step 3 Terminal (`NVOLT_CONFIG` and `nv` set): `nv machine rm wvanl-iphone-<old>`. It asks
    "(yes/no)": type the full word `yes` (a plain `y` cancels). Then
    `nv machine grant wvanl-iphone-<new> -p phonetest -e default` and answer `y`.
