@@ -46,7 +46,7 @@ which are signed with a different key. Gradle removes them after the run. If a r
 run `adb uninstall dev.vanlid.nvolt` first. That deletes the app's data, so the phone has to join again.
 
 ```sh
-cd ~/dev/work/nvolt-d/mobile/android
+cd ~/dev/work/nvolt-pkcs11/mobile/android
 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.vanlid.nvolt.hw.HwTest
 ```
 
@@ -59,11 +59,19 @@ cd ~/dev/work/nvolt-d/mobile/android
 
 ## 4. Install the app
 
+**Without adb (simplest):** on the Pixel, open the GitHub release `v1.0.25.2-rc1` of `vanlid/nvolt-pkcs11` in the
+browser (logged in to GitHub; the repo is private), download `nvolt-android.apk`, open it, allow
+"Install unknown apps" for the browser once, and confirm Play Protect's warning ("Install anyway").
+Optional check: its SHA-256 is listed in the release's `SHA256SUMS`.
+
+**With adb** (after step 2):
+
 ```sh
 adb install -r ~/dev/work/out/nvolt-android.apk
 ```
 
-Expected: `Success`. The launcher shows **nvolt**.
+Expected: `Success`. The launcher shows **nvolt**. Either way the APK is signed with the nvolt key
+(cert `C5:B2:C9:63:…:2B:9F:F6:5A`), so later releases install as updates.
 
 - If you get `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, a build signed with a different key is installed (for example
   the debug build from step 3). Run `adb uninstall dev.vanlid.nvolt` and install again.
@@ -96,7 +104,7 @@ Expected: `Success`. The launcher shows **nvolt**.
 Use a separate nvolt home so nothing touches your real `~/.nvolt`, and build the CLI from this branch:
 
 ```sh
-cd ~/dev/work/nvolt-d && go build -o ~/dev/work/out/nvolt ./cmd/nvolt
+cd ~/dev/work/nvolt-pkcs11 && go build -o ~/dev/work/out/nvolt ./cmd/nvolt
 export NVOLT_CONFIG=$HOME/.nvolt-phone-test
 alias nv=~/dev/work/out/nvolt
 mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
