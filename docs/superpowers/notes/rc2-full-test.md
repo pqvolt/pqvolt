@@ -680,10 +680,11 @@ pq m-ed push -p schemes -e by-pixel -k WHO=by-pixel && echo y | pq m-ed machine 
 **5.5 Grant screen (Pixel granter row, env `schemes/by-pixel`)**
 
 - [ ] 5.5a schemes > by-pixel > **Grant access**: the 7 `mac-*` grantees first, "no access · tap to grant", each
-  row "<hostname> · <key type> · …" (rsa, p256, p384, p521, x25519). Granted rows greyed "has access (v1)" /
-  "(hybrid v2)" / "(classical)". This phone is not listed.
+  row "<hostname> · <key type> · <classical alg> · no access · will get a classical-v1 wrap · tap to grant" (rsa,
+  p256, p384, p521, x25519). Granted rows greyed "<hostname> · <key type> · has access (v1, rsa-oaep-sha256)" /
+  "has access (hybrid v2, p256-ecdh)" / "has access (classical-v1, x25519)". This phone is not listed.
 - [ ] 5.5b Tap each of the 7 > fingerprint once (if locked) > "… locally, not pushed yet" + **Push now** > Push.
-  Rows move to "has access (v1)" (rsa*) / "has access (classical)" (EC, x25519).
+  Rows move to "has access (v1, rsa-oaep-sha256)" (rsa*) / "has access (classical-v1, <alg>)" (EC: p256-ecdh etc., x25519).
 - [ ] 5.5c A v1/classical row of a machine that has ML-KEM shows **Re-wrap as v2** (after section 7.H you will
   see it on these rows; optional there).
 
@@ -914,8 +915,8 @@ pq m-ed vault policy --min-scheme hybrid
 
 ## 9. Signer service dry run (optional; only after you set it up per `deploy/signer/README.md`)
 
-Nothing here touches a vault. The service as built polls every 5 minutes (`INTERVAL=300` in `signer.conf`); the
-ntfy trigger topic is not built yet.
+Nothing here touches a vault. The signer is moving to an ntfy trigger (no polling); the trigger is being added (see `deploy/signer/README.md`
+for topics once it lands). The earlier build polls every 5 minutes (`INTERVAL=300` in `signer.conf`).
 
 - [ ] 9.1 Before rc2: `cd deploy/signer && docker compose run --rm signer signer.sh --once` -> one pass, log lines
   on stdout, nothing to sign (rc1 has no `pqvolt-android-unsigned.apk`), no ntfy message.

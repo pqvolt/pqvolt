@@ -230,9 +230,8 @@ proven on swtpm with the 2.1 and 2.2 modules.)**
 - YubiKey/PIV: no X25519/Ed25519, no P-521; pqvolt never generates or imports on a PIV card. `machine add --pkcs11`
   (registering someone else's token key) is RSA-only.
 - The `pqvolt-se` helper is not a release asset (build it with `make pqvolt-se`).
-- Android's grant screen shows the key type and wrap scheme, not the classical algorithm name (iOS shows both); the
-  Android themed (monochrome) icon has no bolt outline.
+- The Android themed (monochrome) icon has no bolt outline.
 - Messages from the shared core (also shown in the apps) still say `nvolt machine upgrade`; `nvolt` is an alias, so
   the command works as written.
-- The signed APK appears a few minutes after the release (the signer service polls every 5 minutes).
+- The signed APK appears a few minutes after the release (the signer service is moving to an ntfy trigger instead of polling; being added, topics will be in `deploy/signer/README.md`).
 - GitHub links still point at `vanlid/nvolt-pkcs11` (redirects keep working after a repo rename).
