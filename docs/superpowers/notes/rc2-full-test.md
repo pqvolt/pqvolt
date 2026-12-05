@@ -432,7 +432,11 @@ Home .nvolt-c-test $TPMPIN
   `demo`) cannot be rotated by this machine, repeat with `--no-rotate` and note the "Rotation pending" line in
   `& $exe status` (expected for envs this machine cannot rotate).
 
-### 2.Y YubiKey (OpenSC installed; TEST key ECCP256 in retired slot 95 = OpenSC ID 24 = `id=%18`, CN=pqvolt-test-p256; 9D = your real RSA key)
+### 2.Y YubiKey (OpenSC installed; TEST key ECCP256 in retired slot 95 = OpenSC ID "24" = CKA_ID 0x24 = `id=%24` (OpenSC reads the id string as hex; not %18), CN=pqvolt-test-p256; 9D = your real RSA key)
+
+Stop at the first failing command in a block (PowerShell does not stop on a native exit code): after a failed
+`machine init --pkcs11`/`join --pkcs11` (which create nothing), a following plain `join`, `pull`, `run`, `push` or
+`machine grant` in that home creates a SOFTWARE identity ("First-time Machine Setup"), as upstream does.
 
 **Y1. List**
 
@@ -442,7 +446,7 @@ Home .pq-yk $PIVPIN
 ```
 
 - [ ] Y1a "Module: OpenSC (YubiKey, smart cards)" + the full `opensc-pkcs11.dll` path; Token `<label>` (often
-  `PIV_II`); "RSA-2048  id 03 (PIV slot 9d)" and "EC P-256  id 18 (PIV slot 95)", each "usable by pqvolt: yes (…)".
+  `PIV_II`); "RSA-2048  id 03 (PIV slot 9d)" and "EC P-256  id 24 (PIV slot 95)", each "usable by pqvolt: yes (…)".
 - [ ] Y1b If slot 95 is missing: the KEY_HISTORY hint (OpenSC lists 82-95 only with the PIV Key History
   object; first `ykman piv objects export KEY_HISTORY -`, then the `printf`/PowerShell `WriteAllBytes` and
   `ykman piv objects import KEY_HISTORY key-history.bin` lines). Applying it changes only what OpenSC lists
@@ -452,7 +456,7 @@ Home .pq-yk $PIVPIN
 **Y2. P-256 machine, classical-only v1 join + grant**
 
 ```powershell
-& $exe machine init --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private" --pkcs11-pin-mode env
+& $exe machine init --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%24;type=private" --pkcs11-pin-mode env
 & $exe join vanlid/nvolt-test-vault
 Home .nvolt-c-test $TPMPIN; "y" | & $exe machine grant <yk-id> -p wintest -e default
 Home .pq-yk $PIVPIN
@@ -490,7 +494,7 @@ Get-Content .\grantees.txt | % { "y" | & $exe machine grant $_ -p schemes -e by-
 
 ```powershell
 Home .pq-yk2 $PIVPIN                  # new, empty
-& $exe join --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private" --pkcs11-pin-mode env vanlid/nvolt-test-vault
+& $exe join --pkcs11 --pkcs11-uri "pkcs11:token=<label>;id=%24;type=private" --pkcs11-pin-mode env vanlid/nvolt-test-vault
 & $exe pull -p wintest -e default
 ```
 
@@ -516,7 +520,7 @@ Home .pq-yk9d $PIVPIN; & $exe pull -p wintest -e default
 ### 2.S Sealed seed in the vault (item 20G): where it is tested
 
 - PC, YubiKey (fido2 sealer): Y4b (`pq.sealed_seed` with `"sealer": "fido2"`, local blob starts with `NVPQ2`).
-- PC, fresh home + same YubiKey: Y5a/Y5b (always the explicit URI of the TEST key, `id=%18`, so the real 9D key is
+- PC, fresh home + same YubiKey: Y5a/Y5b (always the explicit URI of the TEST key, `id=%24`, so the real 9D key is
   never enrolled; the fresh home gets the same machine ID, the case that failed before 92525b7 with "this machine
   has no PQ key loaded").
 - Lost cache: Y5b and T5b (delete `pq\<id>.sealed`, `pull` works from the vault copy, the file is back).
@@ -1282,7 +1286,7 @@ Home .pq-yk $PIVPIN
 ykman piv info > yk-i26-after.txt; Compare-Object (gc yk-i26-before.txt) (gc yk-i26-after.txt)
 ```
 
-- [ ] 26.Y1 The plan lists "Only pqvolt's local reference is removed (hardware untouched): - PIV key: key pair id 18
+- [ ] 26.Y1 The plan lists "Only pqvolt's local reference is removed (hardware untouched): - PIV key: key pair id 24
   on token "<label>"  PIV card / YubiKey: the slot is untouched (managing it is the owner's job, e.g. ykman); only
   pqvolt's reference goes" and nothing under "Will delete" on the card (if `<yk-id>` is still in the test vault it
   is refused first: fine, the plan was shown). Abort. `Compare-Object` prints nothing.
@@ -1387,7 +1391,7 @@ The PC sealed `<yk-id>`'s seed in Y4 (fido2, published in the vault). Move the Y
 
 ```sh
 pq m-yk join --pkcs11 --pkcs11-module "$(brew --prefix)/lib/opensc-pkcs11.so" \
-  --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private" --pkcs11-pin-mode prompt vanlid/nvolt-test-vault
+  --pkcs11-uri "pkcs11:token=<label>;id=%24;type=private" --pkcs11-pin-mode prompt vanlid/nvolt-test-vault
 pq m-yk pull -p wintest -e default
 pq m-yk run -p wintest -e default -- sh -c 'echo $GREETING'
 ```
@@ -1417,7 +1421,7 @@ pq m-yk machine upgrade --rotate-pq      # on the Mac: new ML-KEM key, sealed wi
 **29.3 Auto choice and the missing-library message (Mac)**
 
 - [ ] 29.3a A fresh PIV home with the YubiKey: `pq m-yk3 machine init --pkcs11 --pkcs11-module
-  "$(brew --prefix)/lib/opensc-pkcs11.so" --pkcs11-uri "pkcs11:token=<label>;id=%18;type=private"` then
+  "$(brew --prefix)/lib/opensc-pkcs11.so" --pkcs11-uri "pkcs11:token=<label>;id=%24;type=private"` then
   `pq m-yk3 machine upgrade` (auto) -> sealer fido2 (no "needs Windows"). Cancel at the first touch prompt if
   you do not want another machine in the vault (do not `join`).
 - [ ] 29.3b `LIBFIDO2_PATH=/nonexistent pq m-yk3 machine upgrade` -> error: the token cannot hold AES-GCM keys,
