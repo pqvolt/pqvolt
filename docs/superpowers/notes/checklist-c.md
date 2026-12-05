@@ -152,3 +152,18 @@ done (they only hold test keys; the test vault keeps two test machines and the p
 
    Report: the two prompt counts, whether pull worked twice, the before/after ykman outputs,
    and the negative-check message if you ran it.
+
+## Item 26 (machine forget) with the fido2 sealer
+
+Needs a build with item 26. On the scratch home of the fido2 machine above, at the very end:
+
+1. `ykman fido credentials list > fido-i26-before.txt` (FIDO2 PIN).
+2. Remove the machine from the test vault (`pqvolt machine rm <id>` from another machine with access), then on
+   this home `pqvolt pull` once (or `git -C <clone> pull`) and `pqvolt machine forget <id>`.
+3. The plan lists "sealed seed: …\pq\<id>.sealed" and machine-info under "Will delete", the YubiKey PIV key (if
+   any) under "Only pqvolt's local reference is removed (hardware untouched)" with "the slot is untouched", and
+   "FIDO2 credential on the security key  on the YubiKey: never touched" under "Not touched". Type `yes`.
+4. `ykman fido credentials list` equals `fido-i26-before.txt` (the non-discoverable credential is not listed
+   anyway; nothing on the key changed) and `ykman piv info` is unchanged.
+
+Report: the plan as printed and the two comparisons.

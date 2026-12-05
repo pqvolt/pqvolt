@@ -124,6 +124,14 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
 - `--no-rotate` removes without rotating and records "rotation pending" (`<project>/.rotation-pending.json`, ignored
   by upstream), shown by `pqvolt status` and the apps until `pqvolt rotate` clears it.
 - The apps can revoke selected machines from an environment, with or without rotation (one biometric prompt).
+- `pqvolt machine forget <id>` deletes this computer's copy of a machine identity's keys (TPM/SoftHSM token key and
+  sealing keys, keychain item, Secure Enclave key, sealed seed, pqvolt's own `private_key.pem`, machine-info for
+  this computer's identity), like forget/leave in the apps. YubiKey/PIV slots, `--privkey` SSH key files and FIDO2
+  credentials are never touched. Refused while the machine is still in `./.nvolt` or an org vault (unless
+  `--force`); lists what it deletes and asks (`--yes` for scripts). `--retired` deletes only what the current
+  identity no longer uses; `rebind`, `machine upgrade --rotate-pq` and `machine rm` offer it (never automatic).
+  `rebind --pkcs11` no longer prints `rm ~/.nvolt/private_key.pem`. **(TPM path: swtpm and SoftHSM only; the real
+  TPM, YubiKey and keychain steps are in the rc2 full test, item 26.)**
 
 ### TPM
 
