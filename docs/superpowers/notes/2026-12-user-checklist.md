@@ -13,8 +13,8 @@ iOS 1.0.25.2.
 |---|---|---|---|
 | 1 | Windows PC with TPM | `pqvolt.exe` from the release (`pqvolt-windows-amd64.exe`; `nvolt-windows-amd64.exe` is the same file): `machine upgrade --sealer tpm` (PIN). Confirms AES-GCM on the wolfPKCS11 TPM token (AES-256, or the AES-128 fallback warning, or a clean refusal) | `checklist-c.md` item 1 |
 | 2 | Windows PC + YubiKey | `machine upgrade --sealer fido2` (touch + PIN, one FIDO2 credential; PIV 9D untouched — `ykman piv info` before/after) | `checklist-c.md` item 2 |
-| 3 | Pixel 10 | adb Wi-Fi pairing, run `HwTest` on the device (StrongBox P-256 `AGREE_KEY`?), install `nvolt-android.apk`, join test vault, fingerprint | `checklist-d.md` |
-| 4 | iPhone | Sideloadly installs the unsigned `nvolt-ios.ipa` (bundle `com.vanlid.nvolt`), trust developer, join, Face ID | `checklist-e.md` |
+| 3 | Pixel 10 | adb Wi-Fi pairing, run `HwTest` on the device (StrongBox P-256 `AGREE_KEY`?), install `pqvolt-android.apk` (rc2; uninstall the old nvolt app first), join test vault, fingerprint | `checklist-d.md` |
+| 4 | iPhone | Sideloadly installs the unsigned `pqvolt-ios.ipa` (bundle `dev.vanlid.pqvolt`; delete the old Nvolt app first), trust developer, join, Face ID | `checklist-e.md` |
 | 5 | End to end | phone joins → Mac/PC grants → phone reveals `HELLO` → phone adds a secret → PC/Mac reads it | `checklist-d.md` §6, `checklist-e.md` §6–7 |
 | 6 | Mac (optional) | install `pqvolt-se` (`make pqvolt-se`; an installed `nvolt-se` still works), re-run integration tests, locked-keychain-over-ssh message | `checklist-b.md` §1–4 |
 
@@ -43,3 +43,14 @@ iOS 1.0.25.2.
   Build with `scripts/android-release.sh` (checks the cert). The rc1 APK was re-signed with it on
   2026-12-05; the earlier temporary `CN=nvolt sideload` key is retired. A different key forces an
   uninstall (= re-join) before update.
+
+## rc2 (prepared, NOT released; cut only when you say so)
+
+Artifacts for rc2 are in `~/dev/work/out/rc2/` (`pqvolt-android.apk`, `pqvolt-ios.ipa`, `SHA256SUMS`).
+Product renamed to **pqvolt** (CLI `pqvolt`, `nvolt` alias kept; apps `dev.vanlid.pqvolt`; vault layout,
+`NVOLT_*` vars, crypto labels, keychain/keystore names unchanged, pinned by `internal/compat`).
+Both apps install as NEW apps: uninstall the old ones, `machine rm` the old phone machines, rejoin once.
+New: name field on Join, QR onboarding (`pqvolt mobile link --repo … [--with-token]`), Android lock state +
+Push now, iOS visible Add secret + biometry pre-check, sync summary, access-aware Grant screen,
+revocation (`machine rm <id>… [--no-rotate]` + apps), About/License, readable `pkcs11 list`.
+Details: `checklist-d.md` / `checklist-e.md` (rc2 sections), `2026-12-rulings-and-ledger.md`.
