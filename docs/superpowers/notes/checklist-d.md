@@ -155,6 +155,14 @@ On the Mac (CLI from this branch, see step 6 for `nv`):
 4. Camera denied: Settings > Apps > nvolt > Permissions > Camera > Don't allow, then **Scan QR** > **Allow camera** >
    deny. Expected: a message saying how to allow it or type the URL instead; **Cancel** returns. The app keeps working.
 
+## 5b. Settings > About (rc2)
+
+**Settings**, scroll down. Expected, under **About**: exactly "Made by vanlid. Unofficial — based on nvolt by iluxav
+(nvolt.io). Not affiliated with nvolt.io.", "Version 1.0.25.2 (1002503)", a link
+`https://github.com/vanlid/nvolt-pkcs11` (opens the browser; issues go there) and **License**. **License** shows the
+full LICENSE (MIT License with Commons Clause) with both lines "Copyright (c) 2025 nvolt.io" and "Portions Copyright
+(c) 2025-2026 vanlid (nvolt-pkcs11 fork changes)".
+
 ## 6. End to end with the CLI on the Mac
 
 Use a separate nvolt home so nothing touches your real `~/.nvolt`, and build the CLI from this branch:
@@ -203,6 +211,18 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    **Re-wrap as v2**: tap it > fingerprint (if locked) > "Re-wrapped … as hybrid v2 on default locally, not pushed yet"
    + **Push now**; the row then shows "has access (hybrid v2)". In the test vault (everyone granted) expect only greyed
    rows; that is correct, not an empty grant list.
+7. **Revoke (needs a spare machine; use a throwaway one, e.g. a second `NVOLT_CONFIG` home on the Mac joined and granted
+   on `default`):** on the Access screen (header "Access to default"), rows with access have a checkbox. Tick the spare
+   machine. **Revoke selected** > the dialog says the key is rotated and every secret re-encrypted > **Yes, revoke and
+   rotate** > fingerprint (if locked). Expected: "Revoked <id> from default and rotated its key; pushed"; the row moves
+   to "no access". On the Mac: `nv pull -p phonetest -e default` (as the Mac machine) still works after `nv sync`.
+   Grant the spare machine again, then **Revoke without rotating** > the dialog says the removed machines still know
+   the old key until you rotate > **Yes, revoke without rotating**. Expected: "… without rotating (rotation pending);
+   pushed" and a red "Rotation pending: <id>" banner on the Access screen and on the keys screen (also after reopening
+   the repo). `nv status` on the Mac shows the same pending entry. A later **Revoke selected** (or `nv rotate -p
+   phonetest -e default`, then Sync on the phone) clears the banner.
+   Refusals come from the core verbatim, e.g. trying to remove every machine with access shows its "would leave no
+   machine with access" error and nothing is pushed. This phone itself is never listed.
 
 ## 7. Negative checks
 
