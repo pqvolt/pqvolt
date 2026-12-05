@@ -2,7 +2,7 @@
 
 The one test run for rc2: nobody tests rc2 separately. Work top to bottom, tick each box, note anything
 odd in section 10. Every command was checked against `--help` of the test build
-(`pqvolt v1.0.25.2-dev.336.g4c1f01e`, feat/hybrid-mobile at 4c1f01e). Strings in "quotes" are what the
+(`pqvolt v1.0.25.2-dev.352.gb57d876`, feat/hybrid-mobile at b57d876). Strings in "quotes" are what the
 build prints (taken from the code, the build's own output on the Mac, or the swtpm runs). If the wording
 differs a little but the meaning is the same, tick it and note it.
 
@@ -63,7 +63,7 @@ Read once; these rules apply to every section.
   The current hashes are in `~/dev/work/out/rc2/README.md` and `SHA256SUMS` (written at build time; the
   README also names the exact commit). Compare each file against them.
 
-- [ ] **Version:** `<binary> version` shows `v1.0.25.2-dev.336.g4c1f01e` under the pqvolt banner.
+- [ ] **Version:** `<binary> version` shows `v1.0.25.2-dev.352.gb57d876` under the pqvolt banner.
 - [ ] **Vault state:** the test vault's policy is `hybrid` today and still lists the rc1 phones
   (`wvanl-pixel-1dc14f18`, `wvanl-iphone-4672ac1e`). Step 1.3 sets the policy to v1, step 2.H removes the
   old phones, section 8 tests hybrid again.
@@ -267,7 +267,7 @@ PowerShell, normal user, in the folder with the copied `tpm2` files.
 ```powershell
 Get-FileHash .\pqvolt-windows-amd64.exe -Algorithm SHA256     # compare with ~/dev/work/out/rc2/README.md
 $exe = ".\pqvolt-windows-amd64.exe"
-& $exe version                                                # v1.0.25.2-dev.336.g4c1f01e
+& $exe version                                                # v1.0.25.2-dev.352.gb57d876
 $TPMPIN = "<the .nvolt-c-test token PIN>"     # use the SAME PIN for every new TPM store below
 $PIVPIN = "<YubiKey PIV PIN>"                 # 3 wrong tries lock the PIV: always switch with Home
 function Home($h, $pin) { $env:NVOLT_CONFIG = "$env:USERPROFILE\$h"; $env:NVOLT_PKCS11_PIN = $pin; "$env:NVOLT_CONFIG"; ("$env:NVOLT_CONFIG\pkcs11").Length }
@@ -950,7 +950,7 @@ Nothing here touches a vault. The signer is ntfy-triggered (no polling): `releas
 
 Needs a build that contains item 25 (feat/hybrid-mobile after the item 25 merge: the dev release from the
 dev-channel run, or `go build -o ~/pqtest/i25/pqvolt ./cmd/pqvolt` from the merged checkout). The
-rebuilt dev.336 test builds (4c1f01e) have it. Mac, local vaults only (no GitHub, no real `~/.nvolt`):
+rebuilt dev.352 test builds (b57d876) have it. Mac, local vaults only (no GitHub, no real `~/.nvolt`):
 
 ```sh
 P25=~/pqtest/i25/pqvolt            # the item-25 build
@@ -1179,7 +1179,7 @@ Covered by CI (job tpm2-pkcs11: swtpm + tpm2-abrmd; local `scripts/tpm2pkcs11-te
 
 ## Item 26 (machine forget)
 
-Needs a build that contains item 26 (feat/hybrid-mobile 4c1f01e or later: the rebuilt dev.336 test builds above have it): Mac `go build -o ~/pqtest/i26/pqvolt ./cmd/pqvolt`; PC/VM a TPM build of the same commit
+Needs a build that contains item 26 (feat/hybrid-mobile 4c1f01e or later: the rebuilt dev.352 test builds above (b57d876) have it): Mac `go build -o ~/pqtest/i26/pqvolt ./cmd/pqvolt`; PC/VM a TPM build of the same commit
 (`$exe` below). `pqvolt machine forget <id>` deletes this computer's copy of a machine's keys; `--retired` only
 what the current identity no longer uses. Vaults are never changed by it. Scratch homes only.
 
