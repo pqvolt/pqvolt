@@ -1571,6 +1571,48 @@ SHA256SUMS all OK. Test vault `vanlid/nvolt-test-vault`, scratch homes `~/.pq/m-
   - 8.1b `push -p schemes -e by-mac -k FROM_RC1=1` fails (exit 1) with, among others: "machine mac-ed-FpZIthQ previously had a v2 wrap but its pq block is missing; re-run `nvolt machine upgrade --force` or restore machines/mac-ed-FpZIthQ.json" (same for edpp, p256, p384, p521). Nothing written: `git status --short` empty, HEAD unchanged, `status -sb` = `## main...origin/main`. `sync -e by-mac` (run from ~/pqtest/keys): "Error: failed to unwrap master key: access denied to 'by-mac' environment: open .../keys/wrapped_keys/by-mac/mac-rc1-kY2bVRz.json: no such file or directory" (it looks at the old `keys/` layout of the rc1 clone, so it never got to wrapping; nothing written).
   - 8.1c rc1 `machine grant mac-spare-fteNc7r -p schemes -e by-mac`: "Error: cannot grant access: machine mac-spare-fteNc7r needs `nvolt machine upgrade` (x25519 key without a pq block)". Nothing written.
   - 8.1e `machine rm` of the rc1 machine: with `echo y` the prompt wants the full word (aborted, nothing removed; the "Master key rotated once" line printed before the prompt text is only the plan output); with `echo yes`: removed, by-mac rotated, 10 wraps rewritten, pull still `WHO=by-mac`. Leftover: rc1 binary dir `~/pqtest/rc1-m3`, home `~/.pq/rc1`.
+#### 10.P.2 PC rerun on dev.368 (4003d05), test vault reset (2026-12-05 evening)
+
+Blockers 1-3 are fixed:
+- **1 (Linux TPM sealer):** the VM's Hyper-V vTPM is MSFT rev 1.16. tpm2-tools controls: response encryption on the policy session gives MISMATCH; a separate encrypt session gives MATCH. With the fix, the VM gives 0/20 on both Linux builds. On Windows: homes sealed by dev.352 give 0/60 (still readable), and a fresh home gives 0/60 plus lost-cache recovery.
+- **2 (YubiKey P-256):** Y1 lists "EC P-256 id 24 (PIV slot 95)". Y2 is a classical join with no private_key.pem, with `classical-v1`/`p256-ecdh`. **24.E.1/Y4:** `machine upgrade` with no `--sealer` picks fido2, published, NVPQ2, hybrid-v1, 2 runs OK. **Y5:** "already registered … using that identity", "Recovered the pq seed … (sealer fido2)", no second machine, lost cache OK. **Y9:** PIV unchanged before and after.
+- **3 (fail-open):** `id=%18` with `machine init` or `join --pkcs11` gives "no key with id 18 … its keys: id 03 (…9d) id 24 (…95)", exit 1, and no home is created.
+
+Small findings, rechecked:
+- T2c `list -v` shows "EC P-256".
+- The "Running:" line is intact.
+- T7b: P-521 refused, no home folder left.
+- No-console prompt mode gives "stdin is not a terminal (set NVOLT_PKCS11_PIN …)".
+- 24.C with `cmd /c`: 0/60.
+
+Granter rows rebuilt after the reset: by-tpm256 (m-Gigabyte-Ir8cY11), by-tpmrsa (new RSA TPM m-Gigabyte-WZh43Fc, sealer tpm, 0/60) and by-yk (m-Gigabyte-d1weyF8, fido2: one touch per grant) are each 7/7.
+
+**New finding 5 (Windows):**
+- **Trigger:** a push rejected by a concurrent push. `machine upgrade` says "no vault was changed", but it wrote `machines/<id>.json` back with LF while Git for Windows checks out CRLF (`core.autocrlf=true`).
+- **Effect:** every later command fails with "cannot pull: you have uncommitted changes".
+- **Push retry:** pqvolt does not retry a non-fast-forward push.
+
+**Finding 4 detail:** the WebAuthn options use only CROSS_PLATFORM attachment, which includes hybrid (phones). Suggested fix: per-credential transports USB|NFC on GetAssertion, the security-key hint on MakeCredential, and refusal of hybrid credentials.
+
+#### 10.P.3 Finding 5 re-verify and Item 29 (dev.377 bb5358b on the PC; dev.370 on the Mac)
+
+**Finding 5 (Git for Windows, autocrlf=true):** PASS.
+- A fresh join clone has `core.autocrlf=false` and LF files.
+- A live race (grant and push from two homes at once): both push cleanly.
+- A forced push failure in an old clone leaves git clean and not ahead, and the upgrade restores the old seed.
+- The "stuck clone heals" case could not be reproduced by hand, so it is inconclusive.
+
+**Item 29:** 29.1a/b PASS on the Mac: the PC-sealed seed opened via libfido2, adopting m-Gigabyte-d1weyF8. The first try timed out on the touch, and nothing changed. 29.2a PASS: the rotation was sealed on the Mac, new pq `TQULi9…`. 29.2b PASS from a fresh PC home: the Mac-sealed seed opened via webauthn.dll, giving `hello-from-tpm`. 29.2c: PIV unchanged; the FIDO list needs admin, so it was not compared.
+
+**Finding 7:** an existing PC home never takes over a pq rotation made on another computer. The local pq stays stale and the old `.sealed` is restored. The error calls the newer key "previous" and blames a TPM migration.
+
+**Smaller:**
+- One command asks for the FIDO2 PIN 3 times.
+- `join` prints a new local ID before the vault check, and leaves it behind when adoption fails.
+- Run from `$HOME`, `~/.nvolt` is taken as a project vault.
+- `human-29.sh` has a wrong env and hid its prompts behind `| tail`.
+- TPM wording in the rotation note for a fido2 machine.
+- A grant prints "Access granted" before its push fails.
 
 ### 10.C Cleanup
 
@@ -1596,3 +1638,21 @@ SHA256SUMS all OK. Test vault `vanlid/nvolt-test-vault`, scratch homes `~/.pq/m-
 - [ ] Delete scratch homes: Mac `~/.pq`, `~/pqtest`; PC `.pq-*` (keep `.nvolt-c-test` and the manual token copy
   until you are done with rc1 comparisons); WSL `~/pqtest`; VM `~/.pq-vm*`.
 - [ ] Phones: keep pqvolt installed (it is the rc2 app); delete it only if you want to start over.
+
+#### 10.P.4 Combined round, PC part (dev.393 v1.0.25.2-dev.393.g7d85b8a, attested; Windows 10.0.26300, webauthn.dll API 9)
+
+| Check | Result |
+|---|---|
+| WebAuthn API version | 9 (v8 options + security-key hint path) |
+| Finding 7: existing home .pqr-yk2 (old .sealed present) adopts the Mac rotation | PASS: "The vault has a newer post-quantum key … Verified it with this machine's fido2 sealer and took it over (it replaces OJN08…)"; local pq = vault pq TQULi9…; .sealed == vault blob; no .prev; secret decrypted |
+| Dialogs, adoption pull | 2 (verify unseal + the unwrap), security key only, no phone/Hello |
+| Dialogs, run | 1, security key only (before and after rotation) |
+| Dialogs, `machine upgrade --rotate-pq` | 3 (was 4), security key only; no "different outputs", no NTE_INVALID_PARAMETER; new pq eJzRC5…, 2 wraps rewritten |
+| Phone at MakeCredential | never offered, so the refusal path could not be triggered (not needed) |
+| UX3-a on Windows | `set-fido2-pin same` refused ("not available on Windows: the Windows Security dialog asks for the FIDO2 PIN…"); status "FIDO2 PIN: asked by Windows (Windows Security dialog)" |
+| Join naming / home .nvolt (WSL, fresh software machine m-Gigabyte-GTGOzHu, `cd ~ && pull -p pctest -e default`) | PASS: no "(local)" vault, secrets decrypted, no ~/.nvolt/.nvolt |
+| Failed adoption leaves nothing | not run on the PC (no easy way to force it here; covered by the Mac part) |
+| Granter rows | by-tpm256, by-tpmrsa, by-yk (owner pq rotated in this round), by-vm (new: VM m-tpm-linux-ujnCoYh, dev.393, 7/7) |
+| PIV | unchanged against the snapshot |
+
+Note: by-yk's owner rotated pq in this round, so the Mac's 7.x/8.x reads of by-yk see the rotated key (eJzRC5…).
