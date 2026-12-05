@@ -1,3 +1,37 @@
 # User checklist (items only the user can do)
 
-Collected during the unattended run. See plan index for the end-to-end sequence.
+Everything below needs hardware or accounts the unattended run could not use. Detailed,
+copy-paste steps live in the per-track files next to this one. All live tests use only the
+throwaway vault `vanlid/nvolt-test-vault` (never `vanlid/secrets`, never a work repo).
+
+Release under test: **v1.0.25.2-rc1** (pre-release, same GitHub release holds the CLI binaries,
+the signed APK and the unsigned IPA). `v1.0.25.2-p11` (final) is cut only after this list passes
+and only when you say so. Apps use the CLI version: Android 1.0.25.2 / versionCode 1002502,
+iOS 1.0.25.2.
+
+| # | Where | What | Details |
+|---|---|---|---|
+| 1 | Windows PC with TPM | `nvolt.exe` from the release: `machine upgrade --sealer tpm` (PIN). Confirms AES-GCM on the wolfPKCS11 TPM token (AES-256, or the AES-128 fallback warning, or a clean refusal) | `checklist-c.md` item 1 |
+| 2 | Windows PC + YubiKey | `machine upgrade --sealer fido2` (touch + PIN, one FIDO2 credential; PIV 9D untouched — `ykman piv info` before/after) | `checklist-c.md` item 2 |
+| 3 | Pixel 10 | adb Wi-Fi pairing, run `HwTest` on the device (StrongBox P-256 `AGREE_KEY`?), install `nvolt-android.apk`, join test vault, fingerprint | `checklist-d.md` |
+| 4 | iPhone | Sideloadly installs the unsigned `nvolt-ios.ipa` (bundle `com.vanlid.nvolt`), trust developer, join, Face ID | `checklist-e.md` |
+| 5 | End to end | phone joins → Mac/PC grants → phone reveals `HELLO` → phone adds a secret → PC/Mac reads it | `checklist-d.md` §6, `checklist-e.md` §6–7 |
+| 6 | Mac (optional) | install `nvolt-se`, re-run integration tests, locked-keychain-over-ssh message | `checklist-b.md` §1–4 |
+
+## Things to know before you start
+
+- **Every writer needs the new build before the first v2 machine joins a vault.** Old binaries
+  cannot be made to refuse every write; the fail-closed marker `machines/!requires-nvolt-hybrid.json`
+  stops old `push`/`sync` before they write, but an old `machine grant` of an RSA machine that has
+  no wrap yet can still write a v1 wrap (`Vault.Audit` / `nvolt status` report it).
+  Work-repo vaults (colleagues on upstream) must not get v2 machines.
+- A software machine's ML-KEM seed is sealed with a key derived from the private-key PEM *text*:
+  after `machine upgrade`, keep that PEM as is (`rebind` warns).
+- `rotate`, `vault policy --min-scheme hybrid`, `machine upgrade --force` are in
+  `checklist-b.md`; the policy command refuses while any machine with access has no `pq` key.
+- Android sealing/biometric behaviour and the iOS "Face ID prompt makes the app inactive and
+  re-locks other environments" behaviour are only confirmable on the devices.
+- 8 GB iOS simulator runtime was installed on the internal disk for the iOS tests
+  (`xcrun simctl runtime list`; remove with `xcrun simctl runtime delete`).
+- Android release keystore is `~/dev/work/out/nvolt-android-release.keystore` (password
+  `android`, sideload only, not in git). Keep it: a different key forces an uninstall before update.
