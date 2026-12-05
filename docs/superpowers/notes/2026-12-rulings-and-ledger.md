@@ -267,3 +267,63 @@ Run on swtpm (libtpms) with wolfPKCS11 2.2 via `scripts/swtpm-test.sh` (see feat
 - Source mobile/design/pqvolt-icon.svg now the v2 drawing (lattice stroke 2.0 round, nodes r 3.0, bolt outline #16233F stroke 3 under the fill via paint-order, tip at (47.75,78) biting into the shield line without breaking through). Android foreground draws the bolt twice (outline stroke, then fill); the monochrome layer has no outline (single colour, no simple cut-out in a VectorDrawable), recorded as a known gap.
 - AppKit's SVG renderer ignores paint-order, so render-ios-icon.sh now splits the bolt into stroke + fill in a temp copy before rendering; AppIcon-1024.png regenerated (opaque). No gradle build or IdentityTest run (xmllint only); the app agents rebuild.
 - Checked at 48/96/180 px (macOS render, same geometry as the Android vector): bolt outline cuts clean gaps in lattice and shield, lattice legible, the tip's dark dot touches the shield line but does not cut through it.
+## rc2 addendum 3 (items 19-20) — core
+
+Scope: pure-Go core only (pkg/core, pkg/types, pkg/mobile, genvectors, testdata/vectors). The PKCS#11 providers, `pkcs11 list/generate` and the SSH-import CLI wiring build on this.
+
+### Classical schemes (one per wrap, all inside `hybrid-v1` version 2)
+
+| key_type | classical.alg | classical_ct | c (share) |
+|---|---|---|---|
+| `rsa` (or "") | `rsa-oaep-sha256` | RSA-OAEP-SHA256 of a random 32-byte c, no label; modulus length (256/384/512 bytes for 2048/3072/4096) | 32 bytes |
+| `p256` | `p256-ecdh` | ephemeral uncompressed P-256 point, 65 bytes | ECDH x-coordinate, 32 bytes |
+| `p384` | `p384-ecdh` | ephemeral uncompressed P-384 point, 97 bytes | x-coordinate, 48 bytes |
+| `p521` | `p521-ecdh` | ephemeral uncompressed P-521 point, 133 bytes | x-coordinate, 66 bytes |
+| `x25519` | `x25519` | ephemeral X25519 public key, 32 bytes | X25519 output, 32 bytes (crypto/ecdh refuses the all-zero/low-order result) |
+
+- The combiner is the same for all of them: `KEK = HKDF-SHA256(ikm = c || ss, salt = none, info, 32)`, with `info = "nvolt/wrap/v2" || u16be(len) || machine_id || u16be(len) || project || u16be(len) || environment || u16be(len) || classical_ct || u16be(len) || pq_ct`. The AES-256-GCM AAD is the same `info` bytes. ML-KEM-768 part unchanged. `hybrid.Unwrap` checks len(c) per alg (32 for rsa/p256/x25519, 48 for p384, 66 for p521). The software keys also check the ct length.
+- Ruling: the alg string is NOT added to info, for any scheme. Reasons: (1) info for the existing schemes cannot change (rc1 vectors, phones). (2) Adding it only for new schemes gives two rules for one format, so every implementation has to branch on the alg to build info, and that is a source of bugs. (3) The alg is already bound. Unwrap refuses a wrap whose classical.alg differs from the decrypting key's type ("classical alg X does not match key type Y") before any crypto. Each machine has exactly one key type. classical_ct is in info, and its length/format is distinct per scheme (no EC length equals an RSA modulus length; 32-byte x25519 ct vs 65-byte p256 ct). So a relabelled wrap either fails the type check or fails decoding/AEAD. Tests: `TestInfoIsUniform` (recomputes info by hand for all 7 schemes/sizes and opens the AEAD), `TestRelabelledAlgFails`, and cross-scheme rejection in `TestAllSchemes` (every key type refuses every other scheme's wrap).
+- P-384 decision (item 19): added. It is a clean additive scheme with the same combiner and only a different share/ct length. Older builds fail closed (below). TPM ECDH on P-384 is proven on swtpm (item 17). Item 20 then also asked for p521 and x25519 with the same design.
+
+### RSA sizes (item 19 audit)
+
+- Audit result: nothing in pkg/core, internal/vault, internal/crypto or pkg/mobile assumed RSA-2048. The OAEP helpers (`crypto.WrapKey/UnwrapKey`, `UnpadOAEPSHA256(em, k)`) take k from the key. hybrid.Wrap/Unwrap and wrapV1 have no ct-length checks. Base64 lengths are not checked anywhere. The only 2048 constants are the minimum checks (keygen, `machine add --pubkey`). 3072/4096 already worked. Now tested: v1 and v2 wraps for 3072/4096 (vaultops), all-scheme tests (hybrid), phone grants (pkg/mobile), vectors.
+- New: `keytype.MinRSABits = 2048` and `MaxRSABits = 8192` (Go's x509 limit). They are enforced in hybrid.Wrap (rsa), vaultops.CheckWrappable (via keytype.Classify) and wrapV1. A < 2048-bit machine is refused, naming the machine ("RSA-1024 is too small ...").
+
+### Fail-closed behaviour (verified against the pre-change code, aa316be, with the new vectors)
+
+- A wrap with an unknown alg: old `model.ParseWrapped` returns `wrapped key v2: missing or unknown classical.alg "p384-ecdh"` (likewise for p521-ecdh and x25519).
+- A machine with an unknown key_type: old `CheckWrappable` returns `machine m-p384: unknown key_type "p384"` (pq block present), or `... needs nvolt machine upgrade (p384 key without a pq block)`. If key_type is dropped (treated as rsa): `key_type rsa but public key is not RSA`. An old build never treats an EC/X25519 machine as RSA. Old ListMachines lists it (plain JSON with an id), but every wrap path refuses it, and pkg/mobile ListAccess shows the refusal as the reason.
+- Marker: `NeedsMarker`/`AddMachine` now write the fail-closed marker for every non-RSA key_type (p256, p384, p521, x25519, ...), with or without a pq block. Pre-hybrid binaries stop on the marker. The no-downgrade check (marker vault + pq-less non-RSA machine) also covers all EC/X25519 types. The policy rules are the same as for p256: a non-RSA machine always needs a pq block.
+- New builds: an unknown key_type in machines/ gives `machine X: unknown key_type "..."`, `classical_alg` "" and can_grant=false in ListAccess (`TestListAccessUnknownKeyType`).
+
+### APIs added
+
+- `pkg/core/keytype`: `Classify(spkiDER) (keyType string, bits int, supported bool, reason string)`. Supported: rsa 2048..8192, p256, p384, p521, x25519. Refused with a reason: RSA < 2048 or > 8192, RSA-PSS SPKI, Ed25519 SPKI (signature-only; ssh-ed25519 file keys are converted by sshkey instead), secp256k1, other curves, unknown algorithms. Also `SchemeFor(keyType)`, constants RSA/P256/P384/P521/X25519, MinRSABits/MaxRSABits. Hardware capability tables are the providers' job.
+- `pkg/core/hybrid`: AlgP384/AlgP521/AlgX25519, `NewSoftwareP384Key`, `NewSoftwareP521Key`, `NewSoftwareX25519Key`, `NewSoftwareECKey(keyType, rawPriv)`. Fingerprint unchanged (SHA-256 of the SPKI DER; X25519 SPKI via x509.MarshalPKIXPublicKey).
+- `pkg/mobile`: ListAccess rows gain `classical_alg`. RunVectors accepts the `p384/p521/x25519-scalar-b64` formats.
+- `pkg/core/sshkey`: `Parse(data, PassphraseFunc) (*Key, error)`, `PeekType`, `Ed25519PrivateToX25519`, `Ed25519PublicToX25519`, `UnsupportedError`, `ErrPassphraseRequired`, `ErrWrongPassphrase`. ssh-ed25519 becomes X25519: private = clamp(SHA-512(seed)[:32]), as in age/agessh and libsodium. Public = edwards25519 `BytesMontgomery` (birational map), checked against the converted private key on every import. Tested in both directions against an independent big.Int map and its inverse (y = (u-1)/(u+1)), with the RFC 8032 test-1 key and the RFC 7748 X25519 vector. No age known-answer vector was used (not recalled exactly). sk-* keys are refused (FIDO2 is sign-only; points to the fido2 sealer), as are DSA and unknown types, before any passphrase is asked. RSA < 2048 is refused. The library never prompts, prints or writes. New dependency: filippo.io/edwards25519 v1.1.1. golang.org/x/crypto (already in go.sum via go-git) becomes direct.
+
+### Vectors
+
+- genvectors now keeps existing files and writes only missing ones. Added: p384-default, p521-default, x25519-default, rsa3072-default, rsa4096-default (org vault, same schema, test_only). The rc1 four are unchanged byte for byte. `RunVectors` on the directory now returns **ok 9**. Follow-up for the app agents: iOS VectorsTests bundles the whole directory, so it now gets "ok 9" and must update its assertion. Android VectorsTest lists the four files explicitly: it stays "ok 4" until it adds the five new names.
+- The Go-only p384 golden test (`vaultops.TestP384Golden`) stays as an extra pin.
+
+### Item 20F: classical-only wraps (ML-KEM never forced by the key type)
+
+- Rule: only the vault policy decides. Policy v1 is decided per machine: a machine with a pq block gets a hybrid wrap, a machine without one gets a classical wrap. Policy hybrid requires a pq block from everyone. RSA without pq keeps the upstream v1 format, unchanged and with no marker. EC/X25519 without pq gets the new classical-only wrap.
+- Format: a version-2 wrap file with `"scheme": "classical-v1"`. Fields: version 2, scheme, machine_id, `classical {alg, public_key_fingerprint, ct}`, nonce, wrapped_key, granted_by, granted_at. There is no `pq` member (model.WrappedKeyV2.PQ is `omitzero`, so hybrid files marshal byte for byte as before). classical.alg must be p256-ecdh, p384-ecdh, p521-ecdh or x25519. rsa-oaep-sha256 is refused, because RSA without ML-KEM uses v1. ct and c are as in the scheme table above.
+  - `info = "nvolt/wrap/classical-v1" || u16be(len) || machine_id || u16be(len) || project || u16be(len) || environment || u16be(len) || classical_ct`
+  - `KEK = HKDF-SHA256(ikm = c, salt = none, info, 32)`, AES-256-GCM with `aad = info`.
+  - The label differs from the hybrid label, so a key derived for one format never opens the other. The hybrid labels are unchanged.
+  - API: `hybrid.WrapClassical(r, ctx, mk)` and `hybrid.UnwrapClassical(s, ctx, ck)`; `model.SchemeClassical`, `WrappedKeyV2.IsClassical()`.
+- Policy hybrid refuses to WRITE classical wraps (CheckWrappable: "machine X needs `nvolt machine upgrade` (vault policy: hybrid)"). Unwrap still READS an existing classical wrap under hybrid policy. Reason: refusing reads would lock the machine out, and upgrading/rewrapping needs to read it. Audit reports `classical-wrap-under-hybrid-policy` and `classical-wrap-for-pq-machine`. `vault policy --min-scheme hybrid` refuses while a classical-only EC machine has access, because it is pq-less (CLI test added).
+- No-downgrade: a pq-less machine that holds a hybrid wrap (scheme hybrid-v1) in any env of the vault is refused, as before. The older heuristic "EC machine without pq in a marker vault = lost pq block" is dropped: such machines are now legitimate. A machine with a pq block always gets a hybrid wrap.
+- Marker: every version-2 write (hybrid or classical) writes the marker first. AddMachine writes it for every non-RSA key type. Rotate/RewrapExisting/Grant keep each machine's scheme (`wrapData`).
+- pkg/mobile: ListAccess `wrap_scheme` is "v1", "v2" (hybrid) or "classical". can_grant is true for pq-less EC/X25519 machines under v1, with the policy reason under hybrid. can_rewrap is true for a v1 or classical wrap once the machine has a pq block. Grant writes classical-only wraps for such machines. Unlock opens a classical wrap: the PQ key is loaded but ignored.
+- Fail-closed, verified with aa316be's code against the new classical vector files:
+  - ParseWrapped / Unwrap / WrapVersions: `wrapped key v2: unsupported scheme "classical-v1" (want "hybrid-v1")`.
+  - A pq-less EC machine: `needs nvolt machine upgrade (p256 key without a pq block)`. An old build therefore cannot rotate or push an env where such a machine has access: it stops with these errors and writes nothing. It never treats the machine as RSA.
+  - Pre-hybrid (upstream) builds stop on the marker.
+- Not changed: CLI `status` access cells use WrapVersions, which reports 2 for both hybrid and classical (shown as "v2"). `WrapSchemes(env)` tells them apart, for the CLI agent.
+- Vectors: p256/p384/p521/x25519-classical-default.json (no `pq` object in the vector). RunVectors now returns **ok 13**.
