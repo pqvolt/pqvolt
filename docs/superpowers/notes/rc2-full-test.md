@@ -1346,6 +1346,34 @@ table: `2026-12-rulings-and-ledger.md`, "rc2 item 27".
   "TPM suite: skipped", hosted Windows runners have no TPM and section 2.T stays the only Windows TPM test
   (expected). If one says "runs", its "TPM round trip" step must be green; note it in section 10.
 
+## Item 28 (docs read-through: everything user-facing says pqvolt)
+
+Needs a build that contains item 28 (28a docs + 28b strings merged). Read as a new user would, with the real
+binary next to you; every command quoted in a doc must exist with those flags (`pqvolt <cmd> --help`). The
+`nvolt` alias, `.nvolt/` / `~/.nvolt`, `NVOLT_*` (with `PQVOLT_*` aliases) and the on-disk/key-store names stay
+(KEEP list: `2026-12-rulings-and-ledger.md`, "rc2 item 28 (KEEP list)").
+
+- [ ] 28.1 `pqvolt --help` and `--help` of every command and subcommand (TPM/pkcs11 build): product name pqvolt
+  everywhere; the only nvolt mentions are the root help's attribution ("based on nvolt by iluxav", the `nvolt`
+  alias), `.nvolt`/`~/.nvolt`, `NVOLT_*`, the `nvolt://` link, the default key label `nvolt`, `nvolt-se`, upstream
+  nvolt. Example commands copy-paste and run (scratch home).
+- [ ] 28.2 README.md, docs/index.html, docs/docs.html: features, security model, commands and install match
+  rc2 and `--help`; install only via this fork's `install.sh` / GitHub releases, never nvolt.io or
+  install.nvolt.io; upstream attribution and the "not affiliated" notice present; no docs/CNAME.
+- [ ] 28.3 docs/pkcs11-yubikey-runbook.md: run its commands on the PC with the YubiKey (Windows native topology
+  at least): `pqvolt pkcs11 list`, `pqvolt init|join --pkcs11 --pkcs11-module … --pkcs11-uri …`; the flags exist
+  and behave as written (no `pkcs11 use`, no `--module`/`--uri`).
+- [ ] 28.4 build/pkcs11/README.md, deploy/signer/README.md, SECURITY.md: commands and file names match the repo
+  (`./cmd/pqvolt`, `pqvolt-*` assets, `--pkcs11-module embedded`).
+- [ ] 28.5 `install.sh` output on a fresh Linux/WSL user dir: says pqvolt, creates the `nvolt` alias, prints
+  `pqvolt --help` as the next step.
+- [ ] 28.6 Error and hint texts seen during the full test (sections 1-9): note any that still say nvolt where it
+  is not a KEEP name (e.g. "needs `pqvolt machine upgrade`" in CLI and apps).
+- [ ] 28.7 `scripts/check-user-facing-names.sh --all` on the merged tree: exit 0; skim the "ok" lines (allowed
+  mentions) for anything that is not a KEEP name.
+
+---
+
 ## 10. Results
 
 | # | Area | Result (pass / fail / skipped) | Notes (error text, counts, TPM AES-256 or -128, prompt counts) |
@@ -1377,6 +1405,7 @@ table: `2026-12-rulings-and-ledger.md`, "rc2 item 27".
 | I25 | item 25: B1-B3, D1-D2, F1-F4, A1 | | |
 | I27 | item 27: smoke summaries, Windows TPM probe | | TPM on hosted Windows: yes / no |
 | 26 | machine forget: M1-M4, K1-K3, T1-T4, Y1-Y2, S1, 10.C forget | | |
+| 28 | docs read-through: 28.1-28.7 | | nvolt left in: |
 
 ### 10.C Cleanup
 

@@ -21,7 +21,9 @@ closed in older builds (see "Upgrade notes").
 - The CLI is now `pqvolt` ("pqvolt, based on nvolt by iluxav"). `nvolt` stays as an alias: `install.sh` installs
   `pqvolt` plus an `nvolt` symlink (replacing an older `nvolt` binary in the same directory); on Windows the
   release carries identical copies `nvolt-windows-amd64.exe` / `nvolt-windows-arm64.exe`, and install.sh under
-  Git Bash installs `pqvolt.exe` plus a copied `nvolt.exe`. Help text always says pqvolt.
+  Git Bash installs `pqvolt.exe` plus a copied `nvolt.exe`. Help text, prompts, errors and hints (also the
+  shared-core messages the apps show, e.g. "needs `pqvolt machine upgrade`") say pqvolt; the YubiKey runbook and
+  build docs use `pqvolt` commands.
 - Unchanged, so existing vaults, homes, sealed seeds and colleagues on upstream nvolt keep working: `.nvolt/`,
   `~/.nvolt`, `NVOLT_*` variables (`PQVOLT_*` is accepted too and wins when both are set), `policy.json`,
   `machines/!requires-nvolt-hybrid.json`, all crypto labels (`nvolt/wrap/v2` …), keychain/Keystore/PKCS#11 names
@@ -86,7 +88,7 @@ key and never asks you to change formats. Anything the hardware cannot do is ref
   **classical-only** wrap (`classical-v1`, own HKDF label `nvolt/wrap/classical-v1`). So a YubiKey or TPM machine
   with only an EC key can join and be granted in a v1 vault with no ML-KEM key and no local file.
 - Policy `hybrid`: every wrap must be hybrid; granting, pushing or syncing for a machine without ML-KEM is refused
-  ("needs `nvolt machine upgrade` (vault policy: hybrid)"), and `vault policy --min-scheme hybrid` is refused
+  ("needs `pqvolt machine upgrade` (vault policy: hybrid)"), and `vault policy --min-scheme hybrid` is refused
   while such a machine has access.
 - `pqvolt machine upgrade` now works for RSA, EC token and SSH key-file machines of every key type.
 
@@ -309,7 +311,5 @@ proven on swtpm with the 2.1 and 2.2 modules.)**
   (registering someone else's token key) is RSA-only.
 - The `pqvolt-se` helper is not a release asset (build it with `make pqvolt-se`).
 - The Android themed (monochrome) icon has no bolt outline.
-- Messages from the shared core (also shown in the apps) still say `nvolt machine upgrade`; `nvolt` is an alias, so
-  the command works as written.
 - The signed APK appears a few minutes after the release (the signer service is woken by an ntfy trigger from the release workflow, no polling; daily fallback; topics and setup in `deploy/signer/README.md`).
 - GitHub links still point at `vanlid/nvolt-pkcs11` (redirects keep working after a repo rename).
