@@ -1171,3 +1171,9 @@ Dev run 47530721778 (4c1f01e) attests (attest job has no dev skip; actions/attes
 ## rc2 Mac full test (non-interactive part), b57d876 build
 
 Mac side run by an agent (results in rc2-full-test.md section 10.M): sections 0, 1.1-1.3, 1.5, 1.6, 1.7, 1.8, 1.9, 1.4b, Item 25 B1-B3/D1-D2/F1-F3, Item 26 M1-M4/K1-K3 all pass; no failures. Three doc deviations fixed in the doc (not product bugs): 1.6c wording (Secure Enclave machine says "nothing to upgrade" for `--publish-sealed` too; the not-exportable refusal is on the keychain machine), 1.8a status cells show `classical` for classical-v1 wraps (item 25 F, intended), `machine forget` prompts need a real terminal (piped stdin refused, `--yes` for scripts). Left for the user at the Mac: 1.4a/1.4c typed passphrases; Item 29 fido2 touches; sections 5, 6, 9. Test vault now has the 7 mac-* grantees + mac-edpp/rsapp/ecpp/se/kc/spare, project `schemes`, policy v1. grantees.txt: ~/pqtest/grantees.txt and ~/dev/work/pc-worker/grantees.txt; ready note ~/dev/work/pc-worker/tasks/mac-grantees-ready.txt (no tmux line sent: the pane could not be identified as the PC session).
+
+## rc2 empty SSH passphrase
+
+- Bug (Mac full test 1.4a): Enter at the prompt for a bcrypt-KDF encrypted SSH key made `sshkey.Parse` return `bcrypt_pbkdf: empty password` instead of `ErrWrongPassphrase`, so `LoadKeyFile` aborted instead of retrying 3x.
+- Fix: `Parse` returns `ErrWrongPassphrase` for an empty passphrase without calling the parser, and maps the x/crypto "empty password" text defensively; the env path already ignores an empty `NVOLT_SSH_PASSPHRASE`.
+- Tests: `TestParseEncryptedEd25519EmptyAndWrongPassphrase` (sshkey), `TestKeyFileEmptyPassphraseCountsAsWrong` (keyprovider, 3 empty answers -> "(3 attempts)", key file untouched).
