@@ -972,7 +972,7 @@ KEEP (never renamed):
 - Upstream attribution ("pqvolt, based on nvolt by iluxav", nvolt.io / iluxav/nvolt as the ORIGINAL project) and
   the "not affiliated" notice. nvolt.io / install.nvolt.io are never shown as this fork's install source or contact;
   workflow COMMENTS about the upstream R2 channel stay accurate.
-- This fork's GitHub slug `vanlid/nvolt-pkcs11` (a repo rename is a separate decision).
+- This fork's GitHub slug `vanlid/nvolt-pkcs11` (user ruling: the repo stays, see "repository name").
 - Android signer: vault project `nvolt-android-signing`, keystore key alias `nvolt`, data dir `/data/nvolt`.
 - CI internals: build tag `nvolt_dev`, Gradle properties `-Pnvolt.aar` / `-Pnvolt.unsigned`, `nvoltcore.aar`,
   CI temp dirs.
@@ -992,3 +992,11 @@ Rulings (PC worker task item28b-strings):
   with existing credentials/items; changing them affects only new ones. Allowlisted with "undecided".
 - Note: ci.yml ignores docs-only pushes/PRs (`paths-ignore: docs/**, **/*.md`), so a docs-only change runs the check
   only with the next code change or a manual run.
+
+## User ruling: local vault layout (2026-12-05)
+
+- Ruling: the local-mode vault layout `./.nvolt/.nvolt/{machines,secrets,wrapped_keys}` (as created by `pqvolt init` today, same as upstream nvolt) is normal and intended; the docs keep describing it as is, no change to the code or docs — user ruling (item28a-docs open point 5) — cost if wrong: none (documentation only). Not to be raised again.
+
+## User ruling: repository name (2026-12-05)
+
+- Ruling: the repository is NOT moved or renamed in this release. It stays `vanlid/nvolt-pkcs11` for rc2 and the final release; the pqvolt org stays unused for now and a move is a later, separate decision — user ruling — cost if wrong: none now (a later move relies on GitHub redirects, and the signer's attestation `--repo`/owner check, install.sh URLs, docs links and workflow references would need one coordinated update then). Docs, `install.sh`, the signer attestation check (`deploy/signer`) and the workflows keep `vanlid/nvolt-pkcs11`. Supersedes the item 28A note about URLs relying on a rename redirect and any "rename/transfer the repo to the pqvolt org" step in earlier notes (user-gated list).
