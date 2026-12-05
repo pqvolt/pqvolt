@@ -1212,3 +1212,10 @@ enrolment, explicit-flag join) and the Linux TPM sealer are other agents' work a
 ## Phone-test token location (user decision via PC worker, 2026-12-05)
 
 The phone-test GitHub token (fine-grained, vanlid/nvolt-test-vault only, Contents R/W; checked by the PC: push=true on the test vault, 404 on vanlid/secrets) is stored in vanlid/secrets, project `pqvolt-test`, env default, key `NVOLT_GITHUB_TOKEN`. Phone QR step: `nvolt run -p pqvolt-test -- pqvolt mobile link --repo vanlid/nvolt-test-vault --with-token` (a read of vanlid/secrets for this one token, set up by the user for this purpose; the controller does not run it, the user does). The old rc1 token lived only in the Pixel app. Ruling: docs/checklists updated to this command; the user regenerates the token after rc2 testing (it was pasted in a chat once) — cost if wrong: none.
+
+## User ruling: test vault may be reset (2026-12-05, verbatim, via PC worker)
+
+User's words: "nothing secret will ever be stored in https://github.com/vanlid/nvolt-test-vault so it doesnt matter, you can reset that repo before each test run".
+- Ruling: resetting `vanlid/nvolt-test-vault` (to README.md only, per rc2-full-test.md 10.C) before each test run is allowed without asking; nothing secret is ever stored there.
+- Ruling: the pqvolt-test phone token needs no regeneration after rc2 testing (supersedes the "regenerate" note in the phone-test token section above) — cost if wrong: none, the token only reaches that repo.
+- Plan (controller): reset before the post-fix re-run, so leftovers of this run (m-Gigabyte-EhtNUyn, TmIZKNE, the jcgTChP/wintest state, pending rotations, the 13 Mac machines, project schemes) do not confuse it; then tell the PC (its homes need fresh joins; its scripts handle that) and redo the Mac joins (grantees.txt changes: the Mac session regenerates it and tells the PC). Not done yet; fixes are not merged.
