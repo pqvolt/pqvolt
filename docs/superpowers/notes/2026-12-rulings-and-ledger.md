@@ -1792,3 +1792,10 @@ User: "will it sign rc2? and how does smarttube handle in app apk update downloa
 ## User decision: manual CI runs get their own concurrency group (2026-12-06; replaces the 2026-12-05 shared group)
 
 User: "can we make manual jobs their own group so pushed dont dont cancel them?" (after two docs pushes cancelled full workflow_dispatch runs). ci.yml: group `ci-manual-<branch>` for workflow_dispatch, `ci-<branch>` for push/PR; each still cancels its own older runs. A PR run and a manual run can now run side by side (shared macOS runner limit accepted).
+
+## User ruling: version plan after rc2 (2026-12-06)
+
+User: "was is in post-rc2? does it make since to make rc2 25.2 and post-rc2 25.3 instead? IS it most ui/ux changes or actually core changes", "so when is the repo rename etc to pqvolt and new README I guess that would be in 25.3 or is it a 1.1.0?", then: "1.1 would more make the pqvolt change from not being based on nvolt upstream anymore".
+- **1.0.25.2**: rc2 becomes the final (stable suffix as build 1, cf. v1.0.25.1-p11) after normal-usage tests.
+- **1.0.25.3** (FORK_BUILD=3, first candidate v1.0.25.3-rc1; what was called "rc3"): everything post-rc2 (rc3 item 1 updates first, app gaps, QR items, Edit, git hosts, CLI tags, FIDO2 policy/server mode, dev key/app ID), the whole-codebase review (moved after the 25.2 final), the repo move to the pqvolt org and the new README. Version scheme unchanged (upstream base + fork build).
+- **1.1.0**: only when pqvolt stops being based on nvolt upstream (own version line, track-releases.yml retired; credit "based on nvolt by iluxav" stays). Not scheduled.
