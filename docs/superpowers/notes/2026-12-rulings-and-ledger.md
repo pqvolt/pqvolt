@@ -1762,3 +1762,4 @@ User: "can the apps show the same join QR as the cli does?", then on the token: 
 - Repo only by default. Opt-in toggle "Include this device's token", off every time the screen opens, like --with-token; when on, the same warning as the CLI (anyone who photographs it gets access; this token is then shared by both devices, revoking it cuts off both; a per-device token is better). Screen is secure (no screenshots/recents preview) while a token is shown.
 - Pairs with the machine QR item above: old device shows repo QR -> new device scans and joins -> new device shows machine QR -> old device scans and grants. Device-to-device onboarding without a computer.
 - iPad 6.1c (user 2026-12-06): "split view works, narrow layout ok". Also: mac-spare-fteNc7r granted on pctest/default from the PC (.pqr-p256) for 6.5a.
+- iPad 6.1c complete (user 2026-12-06): rotation "seems fine", device texts say "this iPad" ("seems fine"). 6.1c pass.
