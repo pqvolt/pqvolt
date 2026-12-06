@@ -1818,3 +1818,20 @@ User: "maybe if we merge to a dev branch then dev could build on its own like re
 - Release flow (user 2026-12-06: "yes rc on develop, stable on dist"): rc tags (v1.0.25.x-rcN) go on develop commits; stable: merge develop -> dist, stable tag on dist. dist (default branch) only holds released code.
 - develop pushes build the CLI only (user 2026-12-06: "or maybe limit it to cli builds it they work now"): android-release and ios-release skip on refs/heads/develop until the dev app has its own app ID, version and key (25.3 item 1). Tags and manual runs from other branches still build the apps.
 - 25.3 finding (2026-12-06, github-runners vault): CLI local mode in a repo writes `<repo>/.nvolt/.nvolt/…`, while the apps detect a project vault only at `<repo>/.nvolt/` (pkg/mobile/repo.go detectKind/vaultFor). Workaround in vanlid/github-runners: run the CLI from common/vault-cwd (symlink .nvolt -> ../..). Make CLI and apps agree.
+
+## Status 2026-12-06 evening (end of session)
+
+Done:
+- v1.0.25.2-rc2 tagged on be6ddcc and released (pre-release, 21 assets + signed pqvolt-android.apk from the Mac signer). Three macOS CI jobs GitHub could not place (no hosted macOS arm64 runner) were run on the Mac mini for be6ddcc instead (Go macOS rest software+pkcs11, iOS UI on iPad Air 11 M3): all pass (noted in the tag message).
+- Branch `develop` live (dev builds on push, CLI only; rc on develop, stable on dist). First develop dev build found a real release.yml bug (attest counted missing app files; fixed 0506169); v1.0.25.2-dev.455 published.
+- Fork PR approval set to all_external_contributors (was first_time_contributors).
+- CI gate for optional self-hosted runners merged to develop (9733433): MAC_RUNNER/PC_RUNNER on + heartbeat *_RUNNER_SEEN <= 15 min + not a fork PR, else hosted labels; UI tests 3 parallel workers.
+- vanlid/github-runners (private): Mac Tart VM runner (vanlid-mac) and PC Hyper-V runner (vanlid-pc-linux), settings in the repo's own nvolt vault (editable in the apps; Pixel m-pixel-10-0GuydYY granted). Details and measurements in its README.
+  - PC Linux on pqvolt measured slower than hosted (8 jobs ~5 min vs ~1.5 min): PC_RUNNER=off, vault pc ENABLED=off.
+  - Mac: base VM pqvolt-base ready (clone 0.1 s, boot 19 s), pf isolation installed by the user (28/28 checks), self-test passed on vanlid/github-runners. Vault mac: ENABLED=on, REPOS=vanlid/github-runners (test repo only); service running on the Mac (LaunchAgent eu.vanlid.mac-runner).
+
+Next:
+1. Confirm the Mac's idle cleanup (VM + runner gone after 15 min): `~/github-runners/mac/mac-runner.sh status` on the Mac.
+2. Go live for pqvolt: vault mac REPOS=vanlid/nvolt-pkcs11 (app or `pqvolt push -e mac -k REPOS=...` from common/vault-cwd), then a CI dispatch on develop with `only=ios,ios-ui` and compare with hosted (~18 min UI tests).
+3. 25.3 items in this ledger (dev app ID/version/key so develop can build the apps again; CLI/app project-vault layout mismatch; updates from GitHub releases).
+4. Repo move to the pqvolt org before 25.2 final (signer PAT with resource owner pqvolt first).
