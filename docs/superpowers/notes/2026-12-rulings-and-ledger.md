@@ -1727,3 +1727,12 @@ To verify on the Pixel / iPad:
 User's question: "since we have QR stuff now. Should the cli support showing a QR for its machine also so you can scan it in a app, or should that still happen using git only?" PC session proposal, user: "yes" (post-rc2).
 Git stays the transport (join and grant unchanged). New: `pqvolt machine show --qr` shows a verify-only QR (machine id + ONE fingerprint over the classical AND the ML-KEM public key, ~120 bytes, nothing secret, never the full keys); the apps get "approve by scan" (look the id up in git, compare, Grant only on a match; text fingerprint for comparing by eye when there is no camera). Goes with it: one combined fingerprint shown in `machine list`, `vault show` and the apps' Grant screens (today the classical and PQ fingerprints are separate). Why: approving today trusts whatever is in `machines/`; anyone with push access can plant a record named "ipad".
 Amendment (user 2026-12-06, verbatim: "but if cli can show its machine as a qr then apps should have that option to?"): symmetric. Apps show their OWN machine QR + text fingerprint (settings / own machine screen), so app-to-app approval works by scan (e.g. Pixel approves iPad). CLI cannot scan: `machine grant` prints the combined fingerprint as a short readable code (e.g. RVYK-WSBT-DU02-5QDS) and asks "Does the device show this code? y/N"; `--fingerprint <code>` for scripts. The same short code is what every screen and the QR show.
+
+## Post-rc2: app gaps compared with the CLI (user ruling 2026-12-06; do NOT start before rc2)
+
+User: "we have add secret in the apps but no add project, feel like that is a missing piece. IS there any other often used cli options that the apps miss?" PC session listed four gaps (pkg/mobile vs internal/cli on 6898064); user: "I think the can all be post rc2".
+1. New project / environment: CLI creates them on first `push -p <new> -e <new>`; apps can only Put into an existing env (no master key creation).
+2. Rotate without revoke: CLI `rotate` / `--all-envs`; apps rotate only inside Revoke and show "rotation pending" without a way to clear it.
+3. Remove a machine everywhere: CLI `machine rm` (record + all wraps, one rotation per env); apps revoke one project/env at a time, record stays.
+4. `.env` import/export: CLI `push -f` / `pull -w`; apps one key at a time (paste a .env to import, copy/share an env as .env).
+Out of scope for the apps on purpose: run, pkcs11 *, machine add/init/upgrade/rebind/forget, mobile link, vault policy.
