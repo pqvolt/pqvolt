@@ -1754,3 +1754,10 @@ iPad round so far (dev.426 IPA, m-ipad-RvyikWs, pctest/default instead of phonet
 
 User at the iPad (6.4): "android asked for bio after you click on first key, and then you can select more keys. ios you select one key scroll down to grant button and then have to repeat". Options offered: select + one button / Android style on both / post-rc2. User chose "Android style on both".
 iOS now: tap a machine in "Can be granted" = grant locally (Face ID the first time, via the env unlock), message "Granted <id> on <env> locally. Push to publish it." with Push now; no per-grant push, no grantButton. Re-wrap and revoke unchanged (they still push). Unit test (AccessSyncTests: no push, pushHint, unpushed) and UI test updated; 6.4b and checklist-e step updated. Android unchanged.
+
+## Post-rc2: apps show the repo QR too (user ruling 2026-12-06; do NOT start before rc2)
+
+User: "can the apps show the same join QR as the cli does?", then on the token: "opt in checkbox/toggle just like with-token in cli?" (yes).
+- Both apps get "Show QR" for a repo: the same `nvolt://add?repo=…[&token=…]` link as `pqvolt mobile link`, built by one Go function next to ParseLink (pkg/mobile) so CLI and apps never differ. Rendering: iOS CoreImage CIQRCodeGenerator, Android zxing core (already a dependency).
+- Repo only by default. Opt-in toggle "Include this device's token", off every time the screen opens, like --with-token; when on, the same warning as the CLI (anyone who photographs it gets access; this token is then shared by both devices, revoking it cuts off both; a per-device token is better). Screen is secure (no screenshots/recents preview) while a token is shown.
+- Pairs with the machine QR item above: old device shows repo QR -> new device scans and joins -> new device shows machine QR -> old device scans and grants. Device-to-device onboarding without a computer.
