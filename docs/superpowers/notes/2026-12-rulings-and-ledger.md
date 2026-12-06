@@ -1764,3 +1764,9 @@ User: "can the apps show the same join QR as the cli does?", then on the token: 
 - iPad 6.1c (user 2026-12-06): "split view works, narrow layout ok". Also: mac-spare-fteNc7r granted on pctest/default from the PC (.pqr-p256) for 6.5a.
 - iPad 6.1c complete (user 2026-12-06): rotation "seems fine", device texts say "this iPad" ("seems fine"). 6.1c pass.
 - iPad windowed mode (user 2026-12-06): maximized in Windowed Apps, back button + Settings sit high, in the window-controls row; normal full-screen has them lower. They still work when tapped. Standard NavigationStack/toolbar, so this is iPadOS 26 placement, not a pqvolt bug. No change.
+
+## Post-rc2: Edit button for a revealed secret (user ruling 2026-12-06; do NOT start before rc2)
+
+User at the iPad: "is the reveal value in one box and new value in another the right flow?" The two boxes are by design (read-only revealed value with 30 s auto-hide and Copy as the only copy path; empty "New value" replaces the whole value). User: "add edit as post-rc2".
+Both apps: an **Edit** button next to Copy, shown only while the value is revealed (after Face ID/fingerprint). It copies the value into the "New value" field, which keeps its protections (no autocorrect/spelling/QuickType/Writing Tools, asciiCapable, privacySensitive; cleared on background via privacyEpoch / the Android equivalent; scripts/check-secret-fields.sh still applies). Save as today (local until Push). The read-only box and its auto-hide stay.
+- iPad 6.3a (Sync twice) and Sync/Push icons (6.3c2): user "sync and push look ok" - pass.
