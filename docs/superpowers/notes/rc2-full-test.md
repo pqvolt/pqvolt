@@ -750,7 +750,7 @@ Details: `checklist-e.md`. Same Mac terminal.
 **6.2 Token, repo by QR, join**
 
 - [ ] 6.2a Settings > token (or `mobile link --with-token` QR as in 5.2b) -> "A token is stored on this iPad."
-- [ ] 6.2b **Scan QR** (portrait and landscape: preview upright both ways) on `pq m-ed mobile link --repo
+- [ ] 6.2b (SKIPPED for rc2, user ruling 2026-12-06: camera scan proven with the token QR on 2026-12-06, no-token sheet covered by the UI tests) **Scan QR** (portrait and landscape: preview upright both ways) on `pq m-ed mobile link --repo
   vanlid/nvolt-test-vault` -> sheet "Add from QR code" with the URL and "No token in this code: the token stored
   on this iPad is kept." **Cancel** adds nothing; **Add repo** -> "Added vanlid_nvolt-test-vault". A website QR
   -> "This is not a pqvolt QR code …".
@@ -792,7 +792,7 @@ pq m-ed push -p schemes -e by-ipad -k WHO=by-ipad && echo y | pq m-ed machine gr
   -> "Granted <id> on schemes/by-ipad locally. Push to publish it." with **Push now**; each moves to "Already have
   access" with v1 (rsa) / classical-v1 (EC, x25519). Then one **Push now** -> "Pushed" (one commit for all 7).
 
-**6.5 Revoke**
+**6.5 Revoke** — SKIPPED for rc2 (user ruling 2026-12-06): revoke/rotate is shared Go code (unit tests, CLI, Pixel) and the iOS revoke sheet is covered by the simulator UI tests (item 27 G).
 
 - [ ] 6.5a Grant `mac-spare` on phonetest/default from the Mac; Sync. "Already have access" > circle next to
   `mac-spare` > **Revoke selected** (the only revoke button) > sheet **Revoke access?** > switch **Rotate the key
@@ -1480,7 +1480,7 @@ Report: which prompts appeared, 29.1b/29.2b output, the two ykman comparisons, a
 | 3 | WSL file keys, adoption (optional, CI covers) | | |
 | 4 | VM vTPM P-256 / RSA / embedded, 3x20 | classical pass / **hybrid FAIL** | Classical 0/60 0/60 0/60. After `machine upgrade --sealer tpm`, every run fails: "sealing key nvolt-pq-seal-<id> is not on this token" (finding 1, regression vs rc1, both Linux builds) |
 | 5 | Pixel | | |
-| 6 | iPad (iPhone optional), Mac no-biometry refusal | | |
+| 6 | iPad (iPhone optional), Mac no-biometry refusal | pass (trimmed) | 2026-12-06, dev.426 IPA, pctest/default instead of phonetest: 6.1c, 6.2b2, 6.2c, 6.3a-e, 6.4a, version pass; 6.2b + 6.5 skipped (shared Go + simulator UI tests); 6.4b tap-to-grant and 6.6a new About text changed after the round, covered by CI (unit + iOS UI tests); 6.6b not run. See ledger |
 | 7.3 | matrix classical | | cells failed: |
 | 7.H | matrix hybrid | | |
 | 8.1 | rc1 fail-closed | | error text: |

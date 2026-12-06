@@ -1773,3 +1773,10 @@ Both apps: an **Edit** button next to Copy, shown only while the value is reveal
 - Edit amendment (user observation 2026-12-06: "new value gets locked on hide, but still shows the change value data"): today the New value draft is cleared on Save, background and leaving the screen, not on the 30 s auto-hide or env lock (fine for rc2: it only holds what the user typed). With Edit the draft holds the vault value, so a draft filled by Edit MUST be cleared on hide and on lock too (same 30 s rule as the revealed value; typed-only drafts may keep today's behaviour). Test it on both apps.
 - iPad 6.3d/6.3e (user 2026-12-06): "yes lok correct" - app switcher lock cover and re-lock after another env's Face ID: pass. Typed New value draft keeps today's behaviour in rc2.
 - iPad 6.2b2 (user 2026-12-06): "6.2b2 yes" - gitlab URL refused: pass. 6.4a: "Can be granted" + "Already have access" shown; "Cannot be granted" is hidden when empty (policy v1, nothing refused) - expected, covered by 8.2d (mac-late under policy hybrid).
+
+## User ruling: rc2 is ready when CI passes (2026-12-06)
+
+User, on why the iPad should fail where shared Go code is already tested: "yes trim it, I feel like rc2 should be read if CI passes since no changes today should break if tests are wirten correct".
+- iPad section 6 trimmed: 6.5 (revoke) and 6.2b (no-token QR scan) skipped (shared Go + CLI/Pixel + simulator UI tests). Results row 6 filled in rc2-full-test.md.
+- Today's changes (CI sync range, mobile link token text, About text A, iOS tap-to-grant) are verified by CI, not by another device round: the Mac session's final full CI run (workflow_dispatch AFTER the last push; ios-ui + android-emulator included) is the gate. Not covered by CI and accepted by this ruling: real Face ID prompt count for tap-to-grant (6.4b) and the no-biometry Mac refusal (6.6b).
+- The rc2 tag/cut itself still waits for the user's go (earlier ruling).
