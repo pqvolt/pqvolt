@@ -1736,3 +1736,9 @@ User: "we have add secret in the apps but no add project, feel like that is a mi
 3. Remove a machine everywhere: CLI `machine rm` (record + all wraps, one rotation per env); apps revoke one project/env at a time, record stays.
 4. `.env` import/export: CLI `push -f` / `pull -w`; apps one key at a time (paste a .env to import, copy/share an env as .env).
 Out of scope for the apps on purpose: run, pkcs11 *, machine add/init/upgrade/rebind/forget, mobile link, vault policy.
+
+## rc2 fixes from the PC session (2026-12-06; branch feat/hybrid-mobile-pc-ci-sync-range, fast-forwarded into feat/hybrid-mobile)
+
+- User feedback: "we should be able to push doc changes, the whole point of the CI work is to only run stuff that makes sense based on the change". A docs-only push (ed01b94) still started the whole light suite: on pull_request, ci-changed.sh diffed base...HEAD = the whole PR. Fix 94248f9: synchronize diffs github.event.before..pull_request.head.sha (AFTER, not the merge HEAD); missing old head (force push) fails open; opened/reopened keep the whole PR. scripts/test-ci-changed.sh: 6 new cases, all 56 ok. Docs/ledger commits are pushed right away from now on.
+- User finding: "the cli qr text says 'clear the terminal afterwards, and delete the token on GitHub once the app has stored it if it was made just for this' would that not remove access git access for anyone using this token?" Yes: the app keeps using that token for Sync/Push. Fix 9967c3a: warning, --help, README, docs.html now say keep it, prefer a per-phone fine-grained token (this repo, Contents read/write), revoke and re-link only if the code may have been seen. New test TestMobileLinkWarningKeepsToken.
+- rc2 section 6 (iPad) runs with pctest/default instead of phonetest/default: only the Pixel holds phonetest/default. Setup from the PC TPM home .pqr-p256 (m-Gigabyte-Ir8cY11): iPad m-ipad-RvyikWs granted pctest/default and schemes/by-ipad (created, WHO=by-ipad).
