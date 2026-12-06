@@ -1763,3 +1763,4 @@ User: "can the apps show the same join QR as the cli does?", then on the token: 
 - Pairs with the machine QR item above: old device shows repo QR -> new device scans and joins -> new device shows machine QR -> old device scans and grants. Device-to-device onboarding without a computer.
 - iPad 6.1c (user 2026-12-06): "split view works, narrow layout ok". Also: mac-spare-fteNc7r granted on pctest/default from the PC (.pqr-p256) for 6.5a.
 - iPad 6.1c complete (user 2026-12-06): rotation "seems fine", device texts say "this iPad" ("seems fine"). 6.1c pass.
+- iPad windowed mode (user 2026-12-06): maximized in Windowed Apps, back button + Settings sit high, in the window-controls row; normal full-screen has them lower. They still work when tapped. Standard NavigationStack/toolbar, so this is iPadOS 26 placement, not a pqvolt bug. No change.
