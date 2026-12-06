@@ -161,8 +161,7 @@ On the Mac (CLI from this branch, see step 6 for `nv`):
 
 ## 5b. Settings > About (rc2)
 
-**Settings**, scroll down. Expected, under **About**: exactly "pqvolt — made by vanlid. Unofficial — based on nvolt by
-iluxav (nvolt.io). Not affiliated with nvolt.io.", "Version 1.0.25.2 (1002503)", a link
+**Settings**, scroll down. Expected, under **About**: exactly "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io.", "Version 1.0.25.2 (1002503)", a link
 `https://github.com/vanlid/nvolt-pkcs11` (opens the browser; issues go there) and **License**. **License** shows the
 full LICENSE (MIT License with Commons Clause) with both lines "Copyright (c) 2025 nvolt.io" and "Portions Copyright
 (c) 2025-2026 vanlid (nvolt-pkcs11 fork changes)".

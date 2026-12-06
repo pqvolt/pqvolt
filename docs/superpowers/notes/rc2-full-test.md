@@ -725,8 +725,7 @@ echo y | pq m-ed machine grant $(jq -r .id ~/.pq/m-spare/machines/machine-info.j
 
 **5.7 About, security**
 
-- [ ] 5.7a Settings > About: exactly "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io).
-  Not affiliated with nvolt.io.", "Version 1.0.25.2 (1002503)", the github.com/vanlid/nvolt-pkcs11 link,
+- [ ] 5.7a Settings > About: exactly "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io.", "Version 1.0.25.2 (1002503)", the github.com/vanlid/nvolt-pkcs11 link,
   **License** (MIT with Commons Clause, both copyright lines).
 - [ ] 5.7b Screenshot in the app -> blocked / black (FLAG_SECURE); blank in Recents. (Home and back -> value
   gone, **Locked**: covered by the CI emulator tests, item 27 G.)
@@ -804,8 +803,7 @@ pq m-ed push -p schemes -e by-ipad -k WHO=by-ipad && echo y | pq m-ed machine gr
 
 **6.6 About; no-biometry refusal**
 
-- [ ] 6.6a Settings > About: exactly "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io).
-  Not affiliated with nvolt.io.", link github.com/vanlid/nvolt-pkcs11 (issues go here), **License** (both
+- [ ] 6.6a Settings, section **About** at the bottom (not a separate screen): exactly "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io.", link github.com/vanlid/nvolt-pkcs11 (issues go here), **License** (both
   copyright lines), Version `1.0.25.2 (1002503)`.
 - [ ] 6.6b Mac-installed copy (Sideloadly onto the Apple Silicon Mac, which has no Touch ID): add the repo, Join ->
   "Not joined: this device has no Face ID/Touch ID; it can never unlock this vault's keys (<reason>). Nothing was

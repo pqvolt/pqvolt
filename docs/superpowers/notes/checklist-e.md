@@ -225,8 +225,7 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
 
 ### 7a. About and license (rc2)
 
-Settings > About. Expected, exactly: "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io). Not affiliated
-with nvolt.io.", a link **github.com/vanlid/nvolt-pkcs11 (issues go here)** that opens that page, **License** (the
+Settings > About. Expected, exactly: "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io.", a link **github.com/vanlid/nvolt-pkcs11 (issues go here)** that opens that page, **License** (the
 full MIT with Commons Clause text, starting "MIT License with Commons Clause", with both "Copyright (c) 2025
 nvolt.io" and "Portions Copyright (c) 2025-2026 vanlid"), and Version `1.0.25.2 (1002503)`.
 

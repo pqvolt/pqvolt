@@ -307,8 +307,7 @@ proven on swtpm with the 2.1 and 2.2 modules.)**
 - Android: lock state + **Lock** button on the keys screen, **Push now** in the "not pushed yet" message.
   iOS: visible **Add secret** button; Join refuses up front on a device without Face ID/Touch ID (nothing created
   or pushed); native iPad app (all orientations, readable width, Split View).
-- Settings > About: "pqvolt — made by vanlid. Unofficial — based on nvolt by iluxav (nvolt.io). Not affiliated
-  with nvolt.io.", the project link and the full license.
+- Settings > About: "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io.", the project link and the full license.
 - **(StrongBox, Face ID/Touch ID, camera/QR, iPad layout on a real iPad: verified only by the rc2 full test.)**
 
 ### Security automation
