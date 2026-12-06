@@ -1831,7 +1831,7 @@ Done:
   - Mac: base VM pqvolt-base ready (clone 0.1 s, boot 19 s), pf isolation installed by the user (28/28 checks), self-test passed on vanlid/github-runners. Vault mac: ENABLED=on, REPOS=vanlid/github-runners (test repo only); service running on the Mac (LaunchAgent eu.vanlid.mac-runner).
 
 Next:
-1. Confirm the Mac's idle cleanup (VM + runner gone after 15 min): `~/github-runners/mac/mac-runner.sh status` on the Mac.
+1. DONE: idle cleanup confirmed (VM removed 20:04, 15 min after the job; 0 runners registered).
 2. Go live for pqvolt: vault mac REPOS=vanlid/nvolt-pkcs11 (app or `pqvolt push -e mac -k REPOS=...` from common/vault-cwd), then a CI dispatch on develop with `only=ios,ios-ui` and compare with hosted (~18 min UI tests).
 3. 25.3 items in this ledger (dev app ID/version/key so develop can build the apps again; CLI/app project-vault layout mismatch; updates from GitHub releases).
 4. Repo move to the pqvolt org before 25.2 final (signer PAT with resource owner pqvolt first).
