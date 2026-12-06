@@ -1852,3 +1852,4 @@ Next:
 - CI no longer runs on develop pushes (PR runs it); docs pushes trigger nothing.
 - rc2 installed as `pqvolt` on WSL, Windows (user PATH) and the Mac.
 - Next: the Mac builds a develop warm layer when idle (develop runs start cold until then); clean up merged remote branches (17) and close/retarget PR #5 (asked, not done); 25.3 items above.
+- Dev app look (user 2026-12-06: "should the dev app have a diffrent colored icon or something also?"): yes, with the dev family (own app ID/key): differently coloured launcher icon + "DEV" badge, label "pqvolt dev", a DEV marker in the app (title/bar) and the dev version in About. Android: dev variant resources (src/dev/res: launcher icon incl. monochrome layer, app_name); iOS: separate AppIcon set + display name per build configuration. IdentityTest pins the release label "pqvolt"; add a matching pin for the dev variant.
