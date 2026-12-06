@@ -788,8 +788,9 @@ pq m-ed push -p schemes -e by-ipad -k WHO=by-ipad && echo y | pq m-ed machine gr
   "<host> · <key type> · <classical scheme>", e.g. "… · x25519 · x25519", "… · p521 · p521-ecdh"), "Cannot be
   granted" (reason shown), "Already have access" ("has access (v1, rsa-oaep-sha256)", "has access (classical-v1,
   x25519)", "has access (hybrid v2, p256-ecdh)").
-- [ ] 6.4b Select the 7 > **Grant schemes/by-ipad and push** (one Face ID) -> "Granted … and pushed"; they move to
-  "Already have access" with v1 (rsa) / classical-v1 (EC, x25519).
+- [ ] 6.4b Tap each of the 7 (as on Android, user ruling 2026-12-06): the first tap asks Face ID once, every tap
+  -> "Granted <id> on schemes/by-ipad locally. Push to publish it." with **Push now**; each moves to "Already have
+  access" with v1 (rsa) / classical-v1 (EC, x25519). Then one **Push now** -> "Pushed" (one commit for all 7).
 
 **6.5 Revoke**
 

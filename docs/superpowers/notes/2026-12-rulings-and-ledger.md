@@ -1749,3 +1749,8 @@ User on the iPad About text: "reads wierd", then chose option A: "A reads better
 "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io."
 Still follows the credit rule ("based on nvolt by iluxav", never "fork of"). Needs new app builds; 5.7a/6.6a are re-checked on them.
 iPad round so far (dev.426 IPA, m-ipad-RvyikWs, pctest/default instead of phonetest): 6.2c join pass, 6.3b reveal pass, 6.3c add + push pass (FRUIT=apple pulled on the PC TPM home), 6.6a version 1.0.25.2 (1002503) pass, attribution text changed per this ruling.
+
+## User ruling: grant works the Android way on both apps (2026-12-06)
+
+User at the iPad (6.4): "android asked for bio after you click on first key, and then you can select more keys. ios you select one key scroll down to grant button and then have to repeat". Options offered: select + one button / Android style on both / post-rc2. User chose "Android style on both".
+iOS now: tap a machine in "Can be granted" = grant locally (Face ID the first time, via the env unlock), message "Granted <id> on <env> locally. Push to publish it." with Push now; no per-grant push, no grantButton. Re-wrap and revoke unchanged (they still push). Unit test (AccessSyncTests: no push, pushHint, unpushed) and UI test updated; 6.4b and checklist-e step updated. Android unchanged.

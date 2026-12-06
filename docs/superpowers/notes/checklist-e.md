@@ -205,8 +205,8 @@ Answer `y`. Expected: "Access granted to wvanl-iphone-XXXXXXX" and "Changes comm
      and the row then says "has access (hybrid v2, …)".
    - Machines without access show the classical scheme a grant would use at the end of their grey line, e.g.
      "Pixel · p256 + ML-KEM · p256-ecdh" (key types: rsa, p256, p384, p521, x25519).
-   If a machine is in "Can be granted": select it > **Grant phonetest/default and push**. Expected: "Granted … and
-   pushed", and it moves to "Already have access".
+   If a machine is in "Can be granted": tap it (Face ID the first time). Expected: "Granted … locally. Push to
+   publish it." with **Push now**, and it moves to "Already have access". Several taps, then one **Push now**.
 9. Optional, **revoke from the phone** (rc2). Use a machine you can spare and re-grant afterwards, e.g. the Pixel
    from checklist D (`wvanl-pixel-…`), never the Mac of step 3 (it must keep access). Below it is called `<spare>`.
    - Grant screen > "Already have access": tap the circle next to the spare machine. Expected: a red checkmark (several can be
