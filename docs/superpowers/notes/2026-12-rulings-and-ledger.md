@@ -1811,3 +1811,7 @@ Trigger: the rc2 full run 47672812535 lost 3 macOS jobs to "The job was not acqu
 ## User ruling: repo moves to the pqvolt org BEFORE the 1.0.25.2 final (2026-12-06; replaces "move in 25.3" and the 2026-12-05 "stays vanlid/nvolt-pkcs11 for rc2 + final")
 
 User: "So should we move 1.0.25.2 to pqvolt org", then "other wise we cant relese it". Order: rc2 tag + release on vanlid/nvolt-pkcs11 (running) -> transfer to the pqvolt org (proposed name pqvolt/pqvolt, confirm at move time) -> update repo names (install.sh, release.yml attestation repo, apps About link, README/docs, signer config) -> new signer PAT with resource owner pqvolt (user creates it; org must allow fine-grained PATs) -> 1.0.25.2 final from the new repo. rc2 and older stay attested to vanlid/nvolt-pkcs11.
+
+## User decision: develop branch for dev builds (2026-12-06)
+
+User: "maybe if we merge to a dev branch then dev could build on its own like releases do for dist merge? sure what meakes since, since every PR/branch making their own dev build/releases doesnt sound right". Branch `develop` (not `dev`: the rolling release tag is `dev`), created from feat/hybrid-mobile after the rc2 tag. Work branches PR into develop; a push/merge to develop runs release.yml as a dev build (concurrency: newest wins), CI also runs on develop pushes. rc/stable: develop -> dist, then the tag. Catches release-only build problems (cgo/static wolf module, cross builds, release APK/IPA, smoke) at merge time, not at tag time.
