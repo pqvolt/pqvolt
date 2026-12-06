@@ -1721,3 +1721,8 @@ To verify on the Pixel / iPad:
 1. Manual add of `https://gitlab.com/vanlid/nvolt-test-vault` -> exactly "Only github.com repositories can be added in this release (other git hosts come later). Use https://github.com/<owner>/<repo>."; the repo list does not change.
 2. Manual add of `https://github.com/vanlid/nvolt-test-vault` still works (or returns the existing `vanlid_nvolt-test-vault`); a repo-only QR still adds.
 3. Optional: `https://GitHub.com/vanlid/nvolt-test-vault/` is accepted as the same repo (no duplicate entry).
+
+## Post-rc2: machine QR for approving in the apps (user ruling 2026-12-06; ~/dev/work/user-idea-machine-qr.txt; do NOT start before rc2)
+
+User's question: "since we have QR stuff now. Should the cli support showing a QR for its machine also so you can scan it in a app, or should that still happen using git only?" PC session proposal, user: "yes" (post-rc2).
+Git stays the transport (join and grant unchanged). New: `pqvolt machine show --qr` shows a verify-only QR (machine id + ONE fingerprint over the classical AND the ML-KEM public key, ~120 bytes, nothing secret, never the full keys); the apps get "approve by scan" (look the id up in git, compare, Grant only on a match; text fingerprint for comparing by eye when there is no camera). Goes with it: one combined fingerprint shown in `machine list`, `vault show` and the apps' Grant screens (today the classical and PQ fingerprints are separate). Why: approving today trusts whatever is in `machines/`; anyone with push access can plant a record named "ipad".
