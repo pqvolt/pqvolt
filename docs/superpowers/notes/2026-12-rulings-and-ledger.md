@@ -1835,3 +1835,4 @@ Next:
 2. Go live for pqvolt: vault mac REPOS=vanlid/nvolt-pkcs11 (app or `pqvolt push -e mac -k REPOS=...` from common/vault-cwd), then a CI dispatch on develop with `only=ios,ios-ui` and compare with hosted (~18 min UI tests).
 3. 25.3 items in this ledger (dev app ID/version/key so develop can build the apps again; CLI/app project-vault layout mismatch; updates from GitHub releases).
 4. Repo move to the pqvolt org before 25.2 final (signer PAT with resource owner pqvolt first).
+- CI does not run on pushes to develop (user 2026-12-06: "should merge to dev trigger CI or just build release. Still seems like we are dong to much"): CI runs on the PR into develop; the push after the merge only builds the dev release. Code goes to develop via PRs (direct pushes skip CI).
