@@ -1920,3 +1920,6 @@ User: "we point to https://www.wolfssl.com/docs/security-vulnerabilities/ in the
 - [ ] c. Bump PRs target `develop` (today `--base "$BASE_REF"` = github.ref_name = dist on schedule), per "rc on develop, stable on dist".
 - [ ] d. dependabot.yml: github-actions and gradle (mobile/android), weekly, grouped, target develop. Go modules stay with govulncheck + eol-watch.
 Owner: not assigned yet (not in the Mac's task file).
+
+## Docs site on GitHub Pages (2026-12-10)
+User: "also This fork (pqvolt, by vanlid): 📖 Documentation just point to a raw html file". GitHub Pages was not enabled, so README's docs/docs.html link showed the HTML source. User ruling (choice): "GitHub Pages from dist /docs" -> Pages on pqvolt/pqvolt, branch dist, folder /docs: https://pqvolt.github.io/pqvolt/ (the site changes only when dist does). README links (top bar + "This fork") -> https://pqvolt.github.io/pqvolt/docs.html; index.html og:url/og:image made absolute on the site.
