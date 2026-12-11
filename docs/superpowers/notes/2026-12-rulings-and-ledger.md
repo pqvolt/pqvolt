@@ -2135,3 +2135,37 @@ User (via the WSL session's task file): "can we have claude on the mac to work o
   - Binary size: pkcs11 linux-amd64 stripped 13.2 MB -> 24.0 MB (+10.8 MB, sigstore-go + protobuf/TUF/in-toto deps).
   - Left (Mac): release.yml build-once-promote (version job: base from versions.env/tag, N = `git rev-list --count HEAD`, stamp `cli.version`/`cli.buildNumber`/`cli.buildCommit`, drop the `nvolt_dev` lines in the two build steps, release-json.sh call with RELEASE BASE BUILD COMMIT in attest + github-release, rc/stable tags fetch + `gh attestation verify` the develop run's artifacts of the same commit (artifact retention on develop must outlive 1 day) and re-publish the same bytes, apps still built per tag, smoke `--version` expects the new string); install.sh `PQVOLT_TAG=dev` installs as `pqvolt-dev` without the nvolt alias; docs (README "Updating", SECURITY.md, docs.html: binaries attest to the develop run, release.json to the tag run; channel setting; install names). Until release.yml stamps the build, release binaries show the old version string and self-update refuses them as local builds.
   - Open questions: (1) +10.8 MB per binary acceptable? (2) bundle_url fallback (add snappy) needed? (3) promote source: develop run artifacts (needs longer retention) or the rolling dev release (only when the tag is its commit)?
+
+## Self-update v2 finished on the Mac (branch feat/25.3-selfupdate-v2, 2026-12-11)
+User rulings (verbatim, from the WSL session's addendum):
+- Ruling 2: "if the mac can fix any issues to get rc1 out it can do that"
+- Ruling 3: "use our own hybrid signature, tell the mac"
+- Ruling 4: "yes, tell the mac to add it" (it = the Go build tag `nethttpomithttp2` in every CLI build)
+- Ruling 5: "yes, do both" (work in parallel instead of waiting)
+- Controller addition (main session): the release.json verifier lives in a shared package the apps can use; release.json lists the signed APK and IPA (name, sha256, size) and is signed after the signer added the signed APK.
+
+Done:
+- sigstore-go removed (go.mod/go.sum = 2afe121, `go 1.26.0`). Shared `pkg/core/release` (pure Go, no net/http): build identity, release.json (schema 2, assets now with `size`), `release.json.sig` (one JSON line: format `pqvolt-release-sig/v1`, label `pqvolt/release-json/v1`, key fingerprint, ed25519, mldsa65; signed message = label || 0x00 || exact bytes; pkg/core/sign, both halves must verify), compiled-in key slots per family (`keys.go`: `releaseKeys` for pqvolt/nvolt, `devKeys` for pqvolt-dev; empty = refused), `Verify(json, sig, family, tag)`, `Candidates`/`Decide(current, family, setting, manifests)`, `Manifest.Marshal` (release-json.sh's exact layout), `AddAsset`, `AppAsset`. Vectors: `testdata/vectors/release-sig/release-json-sig.json` (TEST-ONLY seeds).
+- internal/selfupdate: verify before parse; a release with release.json but no valid signature, or a signed release.json of another release, fails the whole check; Apply checks size + sha256. Hidden `pqvolt release-key generate|public|sign [--from --add]|verify`.
+- release.yml: build once on develop (stamped `-X cli.version/buildNumber/buildCommit`, nvolt_dev gone, nethttpomithttp2 everywhere, artifacts 90 days); tags fetch + verify the develop build of the same commit (`.github/scripts/promote-fetch.sh`) and re-publish it; tag runs attest apps, SHA256SUMS and `release-unsigned.json`; dev release signed in CI with `DEV_RELEASE_SIGNING_KEY` and checked against the compiled-in dev key. install.sh `PQVOLT_TAG=dev` installs `pqvolt-dev` without the alias.
+- deploy/signer: after the APK, `release-unsigned.json` (attestation verified like the APK) + the signed APK -> `release.json` + `release.json.sig` with the release key in the data volume (`/data/release-key/release.key`); deterministic, so lost/replaced files are repaired (replacement alerted).
+- Docs: README Updating, SECURITY.md (build once/promote, attestations, release key: protects/where/rotation, verify commands), docs.html, deploy/signer README (+ user step 10: generate the key).
+
+Mac's calls:
+- Mac's call: release.json.sig format = one canonical JSON line naming the key by fingerprint; unknown format, label or field = refused.
+- Mac's call: tags publish `release-unsigned.json`; only the signer publishes `release.json` (so self-update never sees an unsigned release.json on a tag; until signed the release is skipped as "no release.json"). The final release.json is protected by the release key, not re-attested (its attested input stays published).
+- Mac's call: dev key in CI (secret `DEV_RELEASE_SIGNING_KEY`), trusted only by pqvolt-dev; missing secret = the dev release is not published (red).
+- Mac's call: promotion source = the develop run's own artifacts kept 90 days (not a per-commit dev release): the tag must be on a commit whose develop run of release.yml succeeded; promote-fetch.sh checks run (release.yml, develop, commit, success) and every file's develop attestation for that commit. Develop runs are no longer cancelled by newer pushes.
+- Mac's call: the dev release is published from develop only; workflow_dispatch on another branch builds/smokes/attests but publishes nothing.
+- Mac's call: tag runs smoke the promoted bytes again (same --version string) instead of reusing the develop smoke records.
+- Mac's call: base = newest upstream vX.Y.Z tag in history + FORK_BUILD; a tag whose base differs fails the version job.
+- Mac's call (pqvolt-se): self-update does not touch the macOS `pqvolt-se` helper: it is built from source, not a release asset, so there is nothing signed to pull (simple and secure). Windows `nvolt.exe` copy also unchanged (as before).
+- Mac's call: the signer key file is plain (seed, 0600) in the data volume, as the brief says; `pqvolt release-key` refuses a group/other-readable key and never overwrites one.
+
+Tested on the Mac: go vet, check-build-tags --all, go test ./...; a real macOS binary (build 5) installed as pqvolt and as pqvolt-dev replaced by a real build 6 from a local fake release server (test keys) while the old one ran (`PQVOLT_TEST_REAL_SWAP=1 go test ./internal/cli -run RealBinary`); install-name family on real binaries (pqvolt-dev shows pkcs11 delete/relabel, other names refused); one real GitHub download built with nethttpomithttp2 (v1.0.25.2-p11 asset, sha256 = SHA256SUMS); signer suite in the test image; script tests under /bin/bash 3.2; actionlint.
+
+Left (main session):
+- [ ] generate the release key on the signer (deploy/signer README step 10; image needs a pqvolt with `release-key`), paste the public line into `pkg/core/release/keys.go` releaseKeys.
+- [ ] generate the dev key (`pqvolt release-key generate --out <tmp>`), `gh secret set DEV_RELEASE_SIGNING_KEY < <tmp>`, paste its line into devKeys, delete the file.
+- [ ] both before merging into develop: the first develop run fails without the dev secret/slot, and rc1 must promote a build that has the release key compiled in.
+- [ ] apps (pkg/mobile wrappers over pkg/core/release): another agent.
