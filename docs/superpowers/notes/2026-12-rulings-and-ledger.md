@@ -1961,3 +1961,4 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 
 ## 25.3-rc1 open questions, one by one (WSL session with the user, 2026-12-11)
 - Q1 A7 (master key used as raw AES-GCM key and as HKDF/HMAC input in signed vaults): user chose "Do it before rc1" -> [ ] secrets in signed vaults encrypted with HKDF(mk, "pqvolt/secret-key/v1") in SealSecretV3/OpenSecretV3; regenerate testdata/vectors/signed + the apps' bundled vectors; re-run both apps' vector tests.
+- Q2 vault ID format (`pqv1-` + 52 base32, short form 20 chars in groups of 4, labels frozen with it): user chose "Keep as built".
