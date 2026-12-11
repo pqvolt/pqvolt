@@ -407,5 +407,34 @@ Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
 - **Q5: pending members.** After S7 (vault switched to signed) the iPhone/iPad is pending: create a NEW environment on the Mac (`pqvolt env new` / init flow):
   the pending iPhone/iPad does NOT get a wrap for it until vouched; existing environments stay readable. After `pqvolt machine vouch` it can open the new one.
 
-### I. Self-update on a computer (Mac and PC)
-- (added with the self-update work: `pqvolt self-update --check`, the channel setting, refusal of an unsigned release.json.)
+### I. Self-update on a computer (Mac and PC), and the app's update check
+Self-update (CLI, `pqvolt self-update`) and the app's Check for updates ask the same question with the same Go code
+(pkg/core/release + internal/selfupdate): the newest release of the binary's family and channel whose `release.json`
+carries a valid `release.json.sig` (hybrid, release key on the signer; the dev release: dev key in CI), only a
+strictly higher build, never a downgrade. 1.0.25.3-rc1 is the first release with a signed release.json, so on rc1
+itself every check says "up to date" until a newer release (or dev build) exists; the real update steps below need
+one (for the release family: the next rc; for the dev family: a newer develop build).
+
+Computer (Mac, then PC with `pqvolt.exe`):
+1. `pqvolt --version` shows `v1.0.25.3 (build <N>, g<commit>)`.
+2. `pqvolt self-update --check`: exit 0 and "up to date" (channel stable). Older releases without release.json are
+   listed as skipped, never used.
+3. `pqvolt self-update --check --channel rc`: still up to date on rc1 (it IS the newest rc); the setting is saved
+   (`--check` again without `--channel` keeps rc). Set it back with `pqvolt self-update --check --channel stable`.
+4. Dev family: install `PQVOLT_TAG=dev` with install.sh (installs `pqvolt-dev`), `pqvolt-dev self-update --check`
+   reports the dev release; `--channel rc` is refused for pqvolt-dev.
+5. When a newer build exists (next develop push for pqvolt-dev, or the next rc with `--channel rc`): `--check` exits
+   10 and names it; `pqvolt[-dev] self-update` downloads it, checks sha256 + size from the signed release.json and
+   replaces the binary (Windows: `pqvolt.exe.old` stays until the next update). `--version` shows the new build;
+   a second `self-update` says up to date.
+6. Negative (optional, a copy only): a binary renamed to anything other than pqvolt / pqvolt-dev / nvolt is refused
+   ("needs the name ...").
+
+iPhone/iPad (Settings > Updates; check only, only on tap):
+7. Tap **Check for updates** (Include release candidates OFF): "Up to date: v1.0.25.3 (build <N>, g…) (stable)."
+   A build without a CI build number says "this app build has no release build number …" instead.
+8. Turn **Include release candidates** ON, Check again: still up to date on rc1 (or the newer rc, see 9). The
+   toggle survives an app restart.
+9. When a newer release exists: "Update available: <tag> (reinstall with Sideloadly). …" plus a **Release page**
+   link (github.com/pqvolt/pqvolt/releases/…). Nothing is downloaded by the app. Reinstall that release's
+   `pqvolt-ios.ipa` with Sideloadly (same bundle ID: data and Keychain items stay), then Check again: up to date.
