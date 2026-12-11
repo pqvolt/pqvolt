@@ -1973,3 +1973,4 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 - Q11 apps switching a vault to signed: user chose "CLI only for 25.3" (as built).
 - Q12 trust sheet content (short ID large, full ID small, members with signing fingerprints): user chose "Keep as built".
 - Q13 vouching a pending machine in the apps: user chose "Add scan to Vouch" -> [ ] both apps: "Scan device QR" on the Vouch dialog (reuse the Grant screen scanner/comparison), plus by-eye; tests (iOS fake-client + Android Robolectric).
+- Q14 a device whose own machine file no longer verifies: user chose "Fail closed" (as built).
