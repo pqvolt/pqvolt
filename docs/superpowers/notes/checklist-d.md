@@ -382,6 +382,12 @@ Computer (Mac, then PC with `pqvolt.exe`):
    10 and names it; `pqvolt[-dev] self-update` downloads it, checks sha256 + size from the signed release.json and
    replaces the binary (Windows: `pqvolt.exe.old` stays until the next update). `--version` shows the new build;
    a second `self-update` says up to date.
+5a. The other installed files (U16). Mac: right after the rc1 `install.sh`, `pqvolt-se` sits next to `pqvolt`
+   (`ls -l "$(dirname "$(command -v pqvolt)")/pqvolt-se"`) and `pqvolt-se version` prints `{"version":"1"}`. In step 5
+   the output also says "Also updated <dir>/pqvolt-se"; `pqvolt-se version` still works and a Secure Enclave machine
+   (if you have one: `pqvolt machine init --key-type p256 --secure-enclave` in a throwaway home) still pulls. PC:
+   step 5 also says "Also updated <dir>\nvolt.exe", and `nvolt --version` shows the new build. An `nvolt.exe` that is
+   not a copy of `pqvolt.exe` is left alone, with a "Note: left ... as it is" line.
 6. Negative (optional, a copy only): a binary renamed to anything other than pqvolt / pqvolt-dev / nvolt is refused
    ("needs the name ...").
 
