@@ -94,6 +94,12 @@ as updates.
 - To rebuild: `OUT=~/dev/work/out/rc2 scripts/android-release.sh` (decodes the key from nvolt to a temp file,
   builds, verifies the certificate, copies to `$OUT/pqvolt-android.apk`; `APK_NAME=nvolt-android.apk` gives the old
   file name).
+- **Dev app (25.3, D1):** `./gradlew assembleDev` builds the dev family: application ID `dev.vanlid.pqvolt.dev`,
+  label **pqvolt dev**, purple icon with a DEV badge, DEV marker in every title bar, version `1.0.25.3-dev`. It installs
+  NEXT TO pqvolt (own storage and keys; it can never update or be updated by the release app). It is signed only with
+  the dev key from `NVOLT_DEV_KEYSTORE_FILE` / `ANDROID_DEV_KEYSTORE_PASSWORD` / `ANDROID_DEV_KEY_ALIAS` (never the
+  release keystore: refused); `-Pnvolt.unsigned=true` gives `app-dev-unsigned.apk`. Where the dev key lives is still
+  open (D3).
 
 ## 4a. rc1 installs (no longer adopted)
 
@@ -345,6 +351,15 @@ Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
 
 - **Q5: pending members.** After S7 (vault switched to signed) the Pixel is pending: create a NEW environment on the Mac (`pqvolt env new` / init flow):
   the pending Pixel does NOT get a wrap for it until vouched; existing environments stay readable. After `pqvolt machine vouch` it can open the new one.
+
+- **Protection tags (A10).** Machines and Grant access rows show tags after the key type (`[hw, pq:strongbox]` for this
+  phone, `[hw, pq:fido2]` for a YubiKey machine, `[sw, pq:sw]` for a file key); "This phone's code" shows
+  "Protection: [hw, pq:strongbox]". Mac: `pqvolt machine list` shows the same tags for the phone.
+- **Remove repo (V15)** (a throwaway repo only): repo screen > **Remove repo** > the dialog names this phone's machine record and
+  `pqvolt machine rm <id>` > Remove: back on the repo list without the repo, "Removed <repo> from this phone. …". Add it again:
+  first contact (confirm the vault ID), Join again with a new identity. Mac: `pqvolt machine rm <old id>`.
+- **Host token hint (A4).** Add a GitLab (or other host) repo with a WRONG token: the error ends with "Check this host's
+  token: remove it in Settings, then add the repo again to enter a new one."; Settings lists the host; Remove it, add again.
 
 ### I. Self-update on a computer (Mac and PC), and the app's update check
 Self-update (CLI, `pqvolt self-update`) and the app's Check for updates ask the same question with the same Go code
