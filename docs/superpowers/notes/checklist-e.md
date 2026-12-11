@@ -319,3 +319,51 @@ Cleanup when done:
 - Revoke the test tokens on GitHub.
 - On the Mac, in the step 3 Terminal, run `pqvolt machine rm <id>` for each `wvanl-iphone-…` you no longer use.
   Type the full word `yes` at the prompt.
+
+
+## 25.4 signed vaults (S5 device round)
+
+Use the test vault only (`vanlid/nvolt-test-vault` or a NEW repo made for this round); never a work vault. Mac:
+pqvolt 1.0.25.4 candidate. iPhone/iPad: the 25.4 candidate build. Each step names what to expect.
+
+- **S4: QR with the vault ID.** On the Mac: `pqvolt init` of a NEW test vault repo (signed by default), push it,
+  then `pqvolt mobile link --repo <it>`: the link shows `&vault=`. iPhone/iPad: Scan QR > the confirmation shows
+  "Signed vault: pqv1-…" > Add. Expected: "Signed vault <SHORT> added." and no trust sheet. The repo screen shows
+  "Signed vault <SHORT>" (tap: Vault ID, members, Close). Join; on the Mac `pqvolt machine grant <iphone/ipad id> -e default`
+  answers the vouch question ("Does <iphone/ipad id> show the machine code X?") with `y` after comparing X with the
+  device's "This device's code" screen (review 25.4: `--yes` or a piped `y` never vouch). iPhone/iPad: Unlock = exactly ONE Face ID prompt; Reveal, then Put a new value and Push
+  (no further prompt). Mac: `pqvolt pull` reads it; `pqvolt vault verify` is clean.
+- **S5: manual add asks.** On a second device (or after removing the repo from the app): Add repo by URL. Expected:
+  the trust sheet "Signed vault" with the vault ID (short large, full small) and the members (`signing <12>` /
+  `pending`). Compare with `pqvolt vault show` on the Mac. **Cancel**: nothing is pinned; opening the repo shows
+  "signed vault: confirm the vault ID first" with **Review vault ID** (no Discard). Review > **Trust this vault**.
+- **S6: forged file.** On the Mac copy one secret's `.enc.json` over another key's name, commit, push. iPhone/iPad: Sync, open
+  the environment: that key shows **Unverified** with the core's reason and cannot be opened; the other keys reveal.
+  Copy as .env refuses with the forged key's name.
+- **S7: switch to signed.** Use an existing UNSIGNED test vault the iphone/ipad already joined. Mac:
+  `pqvolt vault policy --signed`, push. iPhone/iPad: Sync > "Review vault ID" > the sheet title is "This vault switched to
+  signed changes" > Trust. The iphone/ipad is pending: on its "This device's code" screen note the **machine code** (review 25.4:
+  it covers the signing key; no red warning). Mac: `pqvolt machine vouch <iphone/ipad id>` asks "Does … show the machine code X?":
+  compare X with the iphone/ipad's screen, then `y`.
+  iPhone/iPad: Put works after Sync.
+- **Vouch from the iphone/ipad.** With a pending machine in a signed vault: Grant screen > "Waiting for a vouch" >
+  **Vouch** > the dialog shows the **Machine code** (review 25.4: it covers the signing key) and the Signing, Device and
+  PQ keys; compare the code with that device's "This device's code" screen (or `pqvolt machine show`) > **Vouch**: "Vouched for
+  <id> locally. Push to publish it." Push. A machine that is not a member yet: tap it > Scan device QR (or compare the
+  code) > **Grant** / **Codes match, grant** > "Vouch for <id>?" shows the same code (after a scan: "The scanned machine
+  QR matched this code, which covers the signing key too.") > **Vouch and grant**. Record changed in between (Mac:
+  re-join that machine while the dialog is up): "… not the confirmed …", nothing granted. A removed machine shows "Removed. Re-admit it from a computer: pqvolt machine grant <id> --readmit".
+  No extra Face ID prompt when the environment is already unlocked.
+- **S8: revoke with rotate** from the iphone/ipad (Grant screen > select > Revoke, rotate on). Mac: `pqvolt pull` accepts the
+  handover and reads.
+- **New environment, rotate, remove machine, .env (signed).** iPhone/iPad: New environment `s5` (one Face ID prompt), add a
+  secret, Push; Rotate key on it; Import .env (2 keys) and Copy as .env; Machines > Remove a test machine with
+  rotation, then another without (rotation pending banner, the Mac's `pqvolt status` shows it). Review 25.4 D-M1: in an
+  UNSIGNED vault a removal WITHOUT rotation asks for exactly one Face ID, even with every environment unlocked. Mac after each Push:
+  `pqvolt vault verify` clean, `pqvolt pull` reads.
+- **Show QR** of the signed repo: the code carries the vault ID (a second device scanning it adds without the sheet).
+  Review 25.4: when the vault check fails (e.g. the "vault ID mismatch" of the Forget trust step below) Show QR draws NO code and says "The vault could not be checked …". A QR with a token whose vault ID
+  does not match is not added and leaves the stored GitHub token as it was (the old token stays in use).
+- **Forget trust** (only in a throwaway repo): delete and re-create the signed test vault at the same URL on the Mac.
+  iPhone/iPad: Sync refuses with "vault ID mismatch"; the repo screen offers **Forget trust for this vault** > confirm >
+  Review vault ID shows the new ID > Trust.
