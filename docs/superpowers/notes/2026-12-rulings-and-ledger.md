@@ -2264,3 +2264,11 @@ Left (main session):
 - [ ] generate the dev key (`pqvolt release-key generate --out <tmp>`), `gh secret set DEV_RELEASE_SIGNING_KEY < <tmp>`, paste its line into devKeys, delete the file.
 - [ ] both before merging into develop: the first develop run fails without the dev secret/slot, and rc1 must promote a build that has the release key compiled in.
 - [ ] apps (pkg/mobile wrappers over pkg/core/release): another agent.
+
+### User (verbatim, 2026-12-11): "yes, add it to the rc2 list" — issuer icons for the rc2 OTP item (NOT rc1)
+Earlier user words: "freeotpplus has 450 icons, is that in the otp://?", "since we attest and sign stuff, would it make since for the issuer/image list to be a release artifact the apps can fetch and not built in? Does that work on ios", "maybe the refresh is a option? Not sure self update is auto either you need to ask it to check".
+- Icons are not in otpauth:// (only issuer; FreeOTP's nonstandard image= URL is ignored: fetching a QR-chosen URL can track use). Apps match issuer/domain to an icon pack; no match = first letter on a coloured circle.
+- The pack is a release artifact `issuer-icons.zip` (issuer/domain -> icon map + PNG images, e.g. 96 or 128 px; PNG because neither SwiftUI nor Android renders SVG at run time), listed in release.json with its sha256, so OUR hybrid signature on release.json covers it. Source: a CC0 set such as Simple Icons (+ own additions); do NOT copy FreeOTP+ icons (COPYING.icons licence unclear).
+- Always the WHOLE pack, never per-icon requests (those would reveal which accounts a user has).
+- No network unless the user asks (same rule as self-update): Settings -> "Issuer icons": "Download icons" / "Check for newer icons"; optional switch "Update icons when checking for app updates" (default OFF). No automatic refresh, no first-run download. Offline or before download: letters.
+- Verify: release.json signature, then the zip's sha256; keep the pack on the device. iOS is fine (images/data, HTTPS from GitHub, Go core verifies). CLI needs no icons.
