@@ -94,6 +94,12 @@ as updates.
 - To rebuild: `OUT=~/dev/work/out/rc2 scripts/android-release.sh` (decodes the key from nvolt to a temp file,
   builds, verifies the certificate, copies to `$OUT/pqvolt-android.apk`; `APK_NAME=nvolt-android.apk` gives the old
   file name).
+- **Dev app (25.3, D1):** `./gradlew assembleDev` builds the dev family: application ID `dev.vanlid.pqvolt.dev`,
+  label **pqvolt dev**, purple icon with a DEV badge, DEV marker in every title bar, version `1.0.25.3-dev`. It installs
+  NEXT TO pqvolt (own storage and keys; it can never update or be updated by the release app). It is signed only with
+  the dev key from `NVOLT_DEV_KEYSTORE_FILE` / `ANDROID_DEV_KEYSTORE_PASSWORD` / `ANDROID_DEV_KEY_ALIAS` (never the
+  release keystore: refused); `-Pnvolt.unsigned=true` gives `app-dev-unsigned.apk`. Where the dev key lives is still
+  open (D3).
 
 ## 4a. rc1 installs (no longer adopted)
 
