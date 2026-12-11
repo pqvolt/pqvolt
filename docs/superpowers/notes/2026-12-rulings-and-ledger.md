@@ -2385,3 +2385,10 @@ User (verbatim, rc1-rest addendum): "A11 does the app show anything sensitive wi
   - Mac's call: an org vault's own location may be a user-made symlink (resolved first); only links inside the clone are refused. A project vault's `.nvolt` itself must not be a link.
   - Mac's call: `vault accept-rewrite` lists vaults without the link check (its reset to the ls-tree-checked remote is the way out of a link left by an older pqvolt).
   - Mac's call: module cache dir: the extraction dir must be ours (g/o write bits are removed, an older pqvolt made it 0755/0775); its parent may be root-owned and group-writable (user private groups) but not world-writable.
+
+### Post-rc2 item: SSH deploy keys in the apps (NOT rc1, NOT rc2)
+User (verbatim, 2026-12-11): "would a ssh key not expire", "or do the apps not support that", "yes, add it after rc2".
+- Today pkg/mobile has no SSH (https only, hosts.go:276); the CLI uses system git and already works with SSH remotes.
+- Item: SSH remotes in the apps via go-git: per-device Ed25519 key in Keychain/Keystore behind the same unlock; show/copy the public key for the host's deploy-key page (one key per repo or per device, decide then); host key pinned on first contact, a changed key refused (no silent TOFU replacement); SSH over 443 for github.com (ssh.github.com) and gitlab.com (altssh.gitlab.com) since port 22 is often blocked. Benefit: no expiring tokens. Add a CI test like the Forgejo one (Forgejo has an SSH server).
+
+### GitLab CI secrets, final (copy of the section above in the addendum: token not password, GITLAB_TEST_REPO=https://gitlab.com/pqvolt-test/pqvolt-test.git, expires 2027-12-11, renew before; default branch ci-probe protected; test works on the default branch with a unique vault path)
