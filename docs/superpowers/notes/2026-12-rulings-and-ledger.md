@@ -1958,3 +1958,6 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 ## User ruling: no separate 25.3, 25.4 goes into 25.3-rc1 (2026-12-11)
 - User: "I see no need for a small 25.3, lets just move all 25.4 into 25.3-rc1". Replaces the 2026-12-08 release split (25.3 small / 25.4 signed vaults): signed vaults, the QR items, app gaps, Edit, git hosts, CLI tags, S0 (incl. project vaults) and the 25.4 review fixes all ship as 1.0.25.3, first candidate v1.0.25.3-rc1, one device round.
 - Follow-ups: [ ] "1.0.25.4" -> "1.0.25.3" in user-facing text (README 5x, docs.html 1x, CLI help in machine_vouch.go and mobile_link.go) and code comments/plans; [ ] FORK_BUILD=3 in build/pkcs11/versions.env (still 2 on develop and the stack); [ ] still open before rc1: the 25.4 S2-S5 open questions, A7 (subkey separation, format change), whether self-update / release-infra go in.
+
+## 25.3-rc1 open questions, one by one (WSL session with the user, 2026-12-11)
+- Q1 A7 (master key used as raw AES-GCM key and as HKDF/HMAC input in signed vaults): user chose "Do it before rc1" -> [ ] secrets in signed vaults encrypted with HKDF(mk, "pqvolt/secret-key/v1") in SealSecretV3/OpenSecretV3; regenerate testdata/vectors/signed + the apps' bundled vectors; re-run both apps' vector tests.
