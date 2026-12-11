@@ -2326,3 +2326,17 @@ User (verbatim, 2026-12-11): "https://github.com/alexbakker/aegis-simple-icons/r
 - Pack stored as a secret (pqvolt:iconpack:v1): max 10 MB ZIP (~13 MB base64 in git). Docs: git history keeps every version (5 updates of a 10 MB pack ~ 65 MB cloned by every device); big public packs are better as pinned downloads, vault packs are for an org own icons.
 - Pack downloaded (pinned in release.json) or imported from a file (stored on the device, not in git): max 20 MB ZIP (aegis-simple-icons v274 is 3.2 MB zipped, 6.2 MB unpacked, 3477 icons).
 - For every pack (zip bomb): unpacked total max ~50 MB, per file max ~1 MB, max ~10000 icons; plus the per-SVG render time/size caps and ZIP path checks already listed.
+
+### rc2 addition: file secrets + `pull -k KEY -o FILE` for every pqvolt: type (NOT rc1)
+User (verbatim, 2026-12-11): "would the phone have issues with a git repo with to big of a secret? maybe it can just handle normal "secrets" bigger then x b/kb/mb in an other way like as store to Files ,since there is no use showing it in the app anyway", "pqvolt pull -k KEY -o cert.p12 shouild work on a iconpack also I feel?", "yes, send the mac both as one addition".
+1. File secrets: `pqvolt:file:v1;name=<filename>;base64,<bytes>` (same at-rest prefix scheme, skipped by run / pull --write / Copy as .env like every pqvolt: value).
+   - `push -k KEY=@file` stores this form automatically when the file is binary or larger than 128 KB (Linux refuses a single env variable over 128 KB, so such values could not go through run anyway). Small text files (PEM, kubeconfig) stay normal values and are passed to programs as before.
+   - Phones: never a text view. Show "File: <name>, <size>" with Save to Files and Share (iOS document export / Android storage picker), behind the same unlock as Reveal; nothing decoded until asked. Reason: phones clone the whole history with go-git (no shallow clone: S0 needs history), and a multi-MB value in a text view freezes the UI.
+   - Docs: every version of a big secret stays in git history on every device; keep big things out of the vault where possible (public icon packs = pinned downloads).
+2. `pqvolt pull -k KEY -o FILE` writes the plain (prefix-stripped) content for every type:
+   - pqvolt:file:v1 -> the original bytes (without a file name in -o it may use the stored name);
+   - pqvolt:iconpack:v1 -> the plain Aegis-format ZIP;
+   - pqvolt:otp: -> the plain otpauth:// URI as text;
+   - normal value -> the value as is;
+   - unknown pqvolt: type -> refused ("unknown pqvolt value type, update pqvolt").
+   Always created 0600, never overwrites an existing file without --force. Apps: Save to Files on file secrets, Export pack on icon packs (saves the ZIP).
