@@ -1967,3 +1967,4 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 - Q5 pending members and environments created after the switch: user chose "Only vouched members get new envs" -> [ ] change: new environments (CLI init/new env, apps' signed CreateEnvironment) wrap only for vouched members; a pending machine gets them when vouched (grant/Vouch wraps); existing environments stay readable for pending members. Tests on both CLI and pkg/mobile.
 - Q6 mutual removals (both count; a removed key never comes back; a two-machine vault removing both needs a new root): user chose "Both count".
 - Q7 removal record deleted before a first clone (first-contact limit): user chose "Accept, document it" -> [ ] README/SECURITY.md note (join new devices from an existing member, check the member list shown).
+- Q8 forget-trust scope: user chose "Forget everything" -> kept as built (pin, key history and removal memory all dropped; next sync is a first contact).
