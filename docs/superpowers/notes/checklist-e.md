@@ -367,3 +367,5 @@ pqvolt 1.0.25.3 candidate. iPhone/iPad: the 25.3-rc1 build. Each step names what
 - **Forget trust** (only in a throwaway repo): delete and re-create the signed test vault at the same URL on the Mac.
   iPhone/iPad: Sync refuses with "vault ID mismatch"; the repo screen offers **Forget trust for this vault** > confirm >
   Review vault ID shows the new ID > Trust.
+
+- **Remove machine needs full access (Q15).** iPhone/iPad: Machines > Remove a machine that holds an environment this device cannot open (e.g. one granted only from a computer). Expected: the sheet shows the red text "this device has no access to <env>, so it cannot remove this machine: remove it from a device or computer with access to every environment it is in", no Rotate switch and no Remove button, with or without rotation; nothing is removed.
