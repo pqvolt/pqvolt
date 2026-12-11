@@ -2272,3 +2272,13 @@ Earlier user words: "freeotpplus has 450 icons, is that in the otp://?", "since 
 - Always the WHOLE pack, never per-icon requests (those would reveal which accounts a user has).
 - No network unless the user asks (same rule as self-update): Settings -> "Issuer icons": "Download icons" / "Check for newer icons"; optional switch "Update icons when checking for app updates" (default OFF). No automatic refresh, no first-run download. Offline or before download: letters.
 - Verify: release.json signature, then the zip's sha256; keep the pack on the device. iOS is fine (images/data, HTTPS from GitHub, Go core verifies). CLI needs no icons.
+
+### User (verbatim, 2026-12-11): "yes, add it to the rc2 list" — custom icons per OTP entry (rc2 OTP item, NOT rc1)
+User asked: "could we allow a custom secrets format to save you own extra issuer/image info in the vault?"
+- No new secrets format: extra query parameters in the stored otpauth:// URI (other apps ignore unknown parameters).
+  - `icon=<pack name or domain>`: pick an icon from the issuer-icons pack (for issuers that do not match or to choose another).
+  - `image=data:image/png;base64,...`: own image, inline PNG ONLY, never a URL (nothing fetched, nothing tracked). Size cap ~16 KB (128 px); not PNG / too big = refused at save, letter shown. Decode with the platform's image decoder.
+- Order: own image > icon= > pack match by issuer > letter on a circle.
+- Who can set it: whoever can write the environment (signed vaults: every change is signed).
+- Show as QR and the otpauth-migration export STRIP icon= and image= (QR size, other apps do not use them); Reveal and `pqvolt pull` show the full URI.
+- Apps: "Change icon" sheet on an OTP entry: pick from the pack, pick an image from Photos/Files (auto-scaled to a 128 px PNG), reset. CLI: `pqvolt otp KEY --icon github`, `pqvolt otp KEY --image logo.png`.
