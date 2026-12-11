@@ -358,8 +358,9 @@ Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
 - **Remove repo (V15)** (a throwaway repo only): repo screen > **Remove repo** > the dialog names this phone's machine record and
   `pqvolt machine rm <id>` > Remove: back on the repo list without the repo, "Removed <repo> from this phone. …". Add it again:
   first contact (confirm the vault ID), Join again with a new identity. Mac: `pqvolt machine rm <old id>`.
-- **Host token hint (A4).** Add a GitLab (or other host) repo with a WRONG token: the error ends with "Check this host's
-  token: remove it in Settings, then add the repo again to enter a new one."; Settings lists the host; Remove it, add again.
+- **Host token on a failed add (A4).** Add a GitLab (or other host) repo with a WRONG token: the error ends with "The token for
+  <host> was not kept."; Settings does not list the host. Add again with the right token: it is kept. A host whose token
+  was stored earlier keeps it when an add fails.
 
 ### I. Self-update on a computer (Mac and PC), and the app's update check
 Self-update (CLI, `pqvolt self-update`) and the app's Check for updates ask the same question with the same Go code
