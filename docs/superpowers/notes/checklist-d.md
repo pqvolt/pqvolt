@@ -398,3 +398,18 @@ Pixel (Settings > About > Updates; only on tap, nothing in the background):
 11. Negative: cancel the system install dialog: nothing installed, the status says it was not installed. (A wrong
     sha256/size or a bad signature is refused in Go with "not installing it"/"not updating"; covered by Go tests, not
     reproducible on a real release.)
+
+### J. App lock (A11, optional, default off)
+Pixel (a phone with a fingerprint and a screen lock):
+1. Fresh install / update: Settings > App lock > **Lock app with fingerprint** is OFF; opening the app shows the repo list with no prompt.
+2. Switch it ON: one prompt "Turn on the app lock" (fingerprint, or **Use PIN**). Cancel it: the switch stays off and says
+   "The app lock stays off: cancelled". Again and confirm: ON. The setting survives an app restart.
+3. Kill the app (swipe away in recents) and open it: the lock screen ("pqvolt is locked", **Unlock**) with the prompt
+   "Unlock pqvolt" right away; no repo, project, environment or key name is visible behind it. Confirm: the repo list.
+4. Cancel the prompt (back): the lock screen stays, no new prompt by itself; **Unlock** asks again. **Use PIN** (the system's
+   screen-lock fallback) also unlocks.
+5. Home for ~30 s and back: no prompt. Home (or screen off) for more than 1 minute and back: locked again, one prompt.
+   The recents thumbnail stays blank (FLAG_SECURE) either way.
+6. Unlock an environment after the app unlock: its own fingerprint prompt still comes (two prompts in total after a
+   fresh open; the app prompt guards no key). Reveal/Put then work as before.
+7. Switch it OFF (no prompt): kill + reopen shows the repo list without a prompt.
