@@ -2320,3 +2320,9 @@ User (verbatim, 2026-12-11): "but we could add our own pack if we want? Or what 
 5. Icon order: own image (image=) > icon= > packs stored as secrets in this environment > downloaded pinned packs > letter. Same untrusted-input limits for packs from secrets (Go SVG render with time/size caps, ZIP path checks, broken icon -> letter).
 6. Dropped: the separate vault icon file and any `pqvolt icons` command. A pqvolt-made public pack stays possible later (CI-built Aegis ZIP pinned in release.json), not now.
 7. Compatibility note for docs: upstream nvolt and older pqvolt see prefixed values as ordinary text and would pass them through run (nothing breaks, not hidden there).
+
+### rc2 OTP item, size limits (update; replaces "size cap ~2 MB per pack")
+User (verbatim, 2026-12-11): "https://github.com/alexbakker/aegis-simple-icons/releases is already above 3mb, so maybe 10mb is a better limit if we really want one?"
+- Pack stored as a secret (pqvolt:iconpack:v1): max 10 MB ZIP (~13 MB base64 in git). Docs: git history keeps every version (5 updates of a 10 MB pack ~ 65 MB cloned by every device); big public packs are better as pinned downloads, vault packs are for an org own icons.
+- Pack downloaded (pinned in release.json) or imported from a file (stored on the device, not in git): max 20 MB ZIP (aegis-simple-icons v274 is 3.2 MB zipped, 6.2 MB unpacked, 3477 icons).
+- For every pack (zip bomb): unpacked total max ~50 MB, per file max ~1 MB, max ~10000 icons; plus the per-SVG render time/size caps and ZIP path checks already listed.
