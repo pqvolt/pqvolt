@@ -321,10 +321,46 @@ Cleanup when done:
   Type the full word `yes` at the prompt.
 
 
-## 25.3-rc1 signed vaults (S5 device round)
+## 1.0.25.3-rc1 (device round, in this order)
 
 Use the test vault only (`vanlid/nvolt-test-vault` or a NEW repo made for this round); never a work vault. Mac:
-pqvolt 1.0.25.3 candidate. iPhone/iPad: the 25.3-rc1 build. Each step names what to expect.
+pqvolt 1.0.25.3-rc1 (installed with `install.sh` from the rc1 release). iPhone/iPad: the 1.0.25.3-rc1 build. Each step names what to expect.
+
+### A. GitHub token reload
+- iPhone/iPad: restart the app with a valid GitHub token stored (Keychain). Expected: sync works right away without re-entering the token.
+  Android/iOS cold start while locked (iPhone: reboot, open the app BEFORE the first unlock, then unlock and bring the app to the front):
+  the repo list syncs; no "token missing" message stays.
+
+### B. Rewritten history is refused (S0)
+- Mac: in the test vault clone used by the iPhone/iPad (not the work vaults) rewrite the remote branch (`git push --force` of a branch with one
+  earlier commit dropped, on a throwaway test repo). iPhone/iPad: Sync. Expected: an error banner with **Review rewrite** (never Discard local
+  changes); the sheet shows the branch, the commits that disappeared and the local changes that will be discarded; **Cancel** keeps everything;
+  **Accept** follows the new history. Mac: `pqvolt vault accept-rewrite` shows the same for the CLI clone.
+
+### C. Edit a revealed secret, Show QR
+- iPhone/iPad: Face ID Reveal a value > **Edit** fills "New value"; Hide / 30 s auto-hide / Lock / background clears the draft.
+  Repo screen > **Show QR**: the QR carries the repo (no token by default); the token option asks for the biometric prompt and is off again after leaving the screen.
+  A second device scans it (step 5a).
+
+### D. Machine code, QR approval
+- iPhone/iPad: own machine: "This phone's code" screen (+ QR). Mac: `pqvolt machine show --qr` shows the Mac's own code.
+  Mac `pqvolt machine grant <iPhone/iPad id> -e default` asks "Does <id> show the machine code X?": compare, `y`. A wrong code answer `n`: nothing granted.
+  iPhone/iPad: Grant screen > pick a machine > **Scan device QR** or **Codes match, grant**; a QR whose code differs is refused.
+
+### E. New environment, Rotate, Remove machine, .env (unsigned test vault)
+- iPhone/iPad: New project / New environment (one prompt), put a secret and Push; Rotate key; Import .env and Copy as .env; Machines > Remove a machine
+  with rotation, then another without (red "Rotation pending" banner; the Mac's `pqvolt status` shows it). In an UNSIGNED vault a removal WITHOUT
+  rotation asks for exactly one prompt, even with every environment unlocked. Mac: `pqvolt pull` reads everything.
+
+### F. Remove machine needs full access (Q15)
+- iPhone/iPad: Machines > Remove a machine that holds an environment this device cannot open (granted only from a computer). Expected: red text "this device has no access to <env>, so it cannot remove this machine: remove it from a device or computer with access to every environment it is in", no Rotate switch and no Remove button; nothing is removed. Mac: the same removal works (`pqvolt machine rm <id>`), and `pqvolt machine rm <id>` from a machine without access to every environment refuses with the same reason (`--force` is the only way around).
+
+### G. Other git hosts
+- iPhone/iPad: Add repo by https URL on gitlab.com (or Codeberg): the host is shown and its token asked for once (Save token and add / Add without token / Cancel).
+  Clone, sync and push work. Settings > Other git hosts > Remove: the next sync fails with "token for <host> missing or invalid". Optional: a self-hosted Gitea/GitLab on a non-443 port.
+
+### H. Signed vaults (S4-S8, Q5 pending members)
+Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
 
 - **S4: QR with the vault ID.** On the Mac: `pqvolt init` of a NEW test vault repo (signed by default), push it,
   then `pqvolt mobile link --repo <it>`: the link shows `&vault=`. iPhone/iPad: Scan QR > the confirmation shows
@@ -368,4 +404,8 @@ pqvolt 1.0.25.3 candidate. iPhone/iPad: the 25.3-rc1 build. Each step names what
   iPhone/iPad: Sync refuses with "vault ID mismatch"; the repo screen offers **Forget trust for this vault** > confirm >
   Review vault ID shows the new ID > Trust.
 
-- **Remove machine needs full access (Q15).** iPhone/iPad: Machines > Remove a machine that holds an environment this device cannot open (e.g. one granted only from a computer). Expected: the sheet shows the red text "this device has no access to <env>, so it cannot remove this machine: remove it from a device or computer with access to every environment it is in", no Rotate switch and no Remove button, with or without rotation; nothing is removed.
+- **Q5: pending members.** After S7 (vault switched to signed) the iPhone/iPad is pending: create a NEW environment on the Mac (`pqvolt env new` / init flow):
+  the pending iPhone/iPad does NOT get a wrap for it until vouched; existing environments stay readable. After `pqvolt machine vouch` it can open the new one.
+
+### I. Self-update on a computer (Mac and PC)
+- (added with the self-update work: `pqvolt self-update --check`, the channel setting, refusal of an unsigned release.json.)
