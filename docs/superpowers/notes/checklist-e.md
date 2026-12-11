@@ -407,5 +407,15 @@ Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
 - **Q5: pending members.** After S7 (vault switched to signed) the iPhone/iPad is pending: create a NEW environment on the Mac (`pqvolt env new` / init flow):
   the pending iPhone/iPad does NOT get a wrap for it until vouched; existing environments stay readable. After `pqvolt machine vouch` it can open the new one.
 
+- **Protection tags (A10).** Machines and Grant access rows show tags after the key type (`[hw, pq:keychain]` for this
+  iPhone, `[hw, pq:fido2]` for a YubiKey machine, `[sw, pq:sw]` for a file key); "This iPhone's code" shows
+  "Protection: [hw, pq:keychain]". Mac: `pqvolt machine list` shows the same tags for the iPhone.
+- **Remove repo (V15)** (a throwaway repo only): repo screen > **Remove repo** > the dialog names this iPhone's machine record and
+  `pqvolt machine rm <id>` > Remove: back on the repo list without the repo, "Removed <repo> from this iPhone. …". Add it again:
+  first contact (confirm the vault ID), Join again with a new identity. Mac: `pqvolt machine rm <old id>`.
+- **Face ID keeps drafts (V16).** Lock the app's environments (app switcher once), open a secret, type a new value
+  without saving, then tap Reveal: Face ID appears; after it the typed value is still there. The app switcher or the home
+  screen still clears it.
+
 ### I. Self-update on a computer (Mac and PC)
 - (added with the self-update work: `pqvolt self-update --check`, the channel setting, refusal of an unsigned release.json.)

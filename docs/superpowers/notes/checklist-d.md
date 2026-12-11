@@ -346,5 +346,14 @@ Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
 - **Q5: pending members.** After S7 (vault switched to signed) the Pixel is pending: create a NEW environment on the Mac (`pqvolt env new` / init flow):
   the pending Pixel does NOT get a wrap for it until vouched; existing environments stay readable. After `pqvolt machine vouch` it can open the new one.
 
+- **Protection tags (A10).** Machines and Grant access rows show tags after the key type (`[hw, pq:strongbox]` for this
+  phone, `[hw, pq:fido2]` for a YubiKey machine, `[sw, pq:sw]` for a file key); "This phone's code" shows
+  "Protection: [hw, pq:strongbox]". Mac: `pqvolt machine list` shows the same tags for the phone.
+- **Remove repo (V15)** (a throwaway repo only): repo screen > **Remove repo** > the dialog names this phone's machine record and
+  `pqvolt machine rm <id>` > Remove: back on the repo list without the repo, "Removed <repo> from this phone. …". Add it again:
+  first contact (confirm the vault ID), Join again with a new identity. Mac: `pqvolt machine rm <old id>`.
+- **Host token hint (A4).** Add a GitLab (or other host) repo with a WRONG token: the error ends with "Check this host's
+  token: remove it in Settings, then add the repo again to enter a new one."; Settings lists the host; Remove it, add again.
+
 ### I. Self-update on a computer (Mac and PC)
 - (added with the self-update work: `pqvolt self-update --check`, the channel setting, refusal of an unsigned release.json.)
