@@ -1974,3 +1974,4 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 - Q12 trust sheet content (short ID large, full ID small, members with signing fingerprints): user chose "Keep as built".
 - Q13 vouching a pending machine in the apps: user chose "Add scan to Vouch" -> [ ] both apps: "Scan device QR" on the Vouch dialog (reuse the Grant screen scanner/comparison), plus by-eye; tests (iOS fake-client + Android Robolectric).
 - Q14 a device whose own machine file no longer verifies: user chose "Fail closed" (as built).
+- Q16 Remove machine without rotation asks one Face ID / fingerprint (signed and, after the review, unsigned): user chose "Yes, one prompt" (as built).
