@@ -1968,3 +1968,4 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 - Q6 mutual removals (both count; a removed key never comes back; a two-machine vault removing both needs a new root): user chose "Both count".
 - Q7 removal record deleted before a first clone (first-contact limit): user chose "Accept, document it" -> [ ] README/SECURITY.md note (join new devices from an existing member, check the member list shown).
 - Q8 forget-trust scope: user chose "Forget everything" -> kept as built (pin, key history and removal memory all dropped; next sync is a first contact).
+- Q9 vault verify --fix and removed signers: user chose "Ignore removed signers" -> [ ] change: CheckOldWrap / --fix accept old wraps only with a member signature by a machine that is not removed; others reported with "re-grant or rotate". Test with a removed signer.
