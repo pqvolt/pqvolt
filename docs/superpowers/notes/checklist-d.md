@@ -260,10 +260,10 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
 Cleanup when done: `rm -rf ~/nvolt-phone-test ~/.nvolt-phone-test`. Revoke the test tokens on GitHub.
 
 
-## 25.4 signed vaults (S5 device round)
+## 25.3-rc1 signed vaults (S5 device round)
 
 Use the test vault only (`vanlid/nvolt-test-vault` or a NEW repo made for this round); never a work vault. Mac:
-pqvolt 1.0.25.4 candidate. Pixel: the 25.4 candidate build. Each step names what to expect.
+pqvolt 1.0.25.3 candidate. Pixel: the 25.3-rc1 build. Each step names what to expect.
 
 - **S4: QR with the vault ID.** On the Mac: `pqvolt init` of a NEW test vault repo (signed by default), push it,
   then `pqvolt mobile link --repo <it>`: the link shows `&vault=`. Pixel: Scan QR > the confirmation shows

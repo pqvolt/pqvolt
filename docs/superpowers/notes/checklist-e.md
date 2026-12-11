@@ -321,10 +321,10 @@ Cleanup when done:
   Type the full word `yes` at the prompt.
 
 
-## 25.4 signed vaults (S5 device round)
+## 25.3-rc1 signed vaults (S5 device round)
 
 Use the test vault only (`vanlid/nvolt-test-vault` or a NEW repo made for this round); never a work vault. Mac:
-pqvolt 1.0.25.4 candidate. iPhone/iPad: the 25.4 candidate build. Each step names what to expect.
+pqvolt 1.0.25.3 candidate. iPhone/iPad: the 25.3-rc1 build. Each step names what to expect.
 
 - **S4: QR with the vault ID.** On the Mac: `pqvolt init` of a NEW test vault repo (signed by default), push it,
   then `pqvolt mobile link --repo <it>`: the link shows `&vault=`. iPhone/iPad: Scan QR > the confirmation shows
