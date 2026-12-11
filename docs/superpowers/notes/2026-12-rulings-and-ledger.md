@@ -1972,3 +1972,4 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 - Q10 sync --auto-grant: user first asked "didnt know we had a sync --auto-grant, why is it needed?" and "I dont see why we have it at all if upstream didnt" -> shown it is upstream v1.0.25 (internal/cli/sync.go:219). User chose "Members only in signed": kept as built (unsigned: upstream behaviour; signed: re-wrap members only, list the others with `machine grant <id>`).
 - Q11 apps switching a vault to signed: user chose "CLI only for 25.3" (as built).
 - Q12 trust sheet content (short ID large, full ID small, members with signing fingerprints): user chose "Keep as built".
+- Q13 vouching a pending machine in the apps: user chose "Add scan to Vouch" -> [ ] both apps: "Scan device QR" on the Vouch dialog (reuse the Grant screen scanner/comparison), plus by-eye; tests (iOS fake-client + Android Robolectric).
