@@ -1970,3 +1970,4 @@ User: "can we get apk signed when vanlid-mac run it somehow? since the signer is
 - Q8 forget-trust scope: user chose "Forget everything" -> kept as built (pin, key history and removal memory all dropped; next sync is a first contact).
 - Q9 vault verify --fix and removed signers: user chose "Ignore removed signers" -> [ ] change: CheckOldWrap / --fix accept old wraps only with a member signature by a machine that is not removed; others reported with "re-grant or rotate". Test with a removed signer.
 - Q10 sync --auto-grant: user first asked "didnt know we had a sync --auto-grant, why is it needed?" and "I dont see why we have it at all if upstream didnt" -> shown it is upstream v1.0.25 (internal/cli/sync.go:219). User chose "Members only in signed": kept as built (unsigned: upstream behaviour; signed: re-wrap members only, list the others with `machine grant <id>`).
+- Q11 apps switching a vault to signed: user chose "CLI only for 25.3" (as built).
