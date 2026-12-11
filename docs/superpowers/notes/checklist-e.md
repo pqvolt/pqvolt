@@ -448,3 +448,19 @@ iPhone/iPad (Settings > Updates; check only, only on tap):
 9. When a newer release exists: "Update available: <tag> (reinstall with Sideloadly). …" plus a **Release page**
    link (github.com/pqvolt/pqvolt/releases/…). Nothing is downloaded by the app. Reinstall that release's
    `pqvolt-ios.ipa` with Sideloadly (same bundle ID: data and Keychain items stay), then Check again: up to date.
+
+### J. App lock (A11, optional, default off)
+iPhone/iPad (Face ID or Touch ID and a passcode set):
+1. Fresh install / update: Settings > App lock > **Lock app with Face ID** is OFF; opening the app shows the repo list with no prompt.
+2. Turn it ON: one Face ID prompt "Turn on the app lock". Cancel it: the toggle stays off and says "The app lock stays off:
+   cancelled". Again and confirm: ON. The setting survives an app restart.
+3. Force-quit the app and open it: the cover ("pqvolt is locked", **Unlock**) with the Face ID prompt "Unlock pqvolt" right
+   away; no repo, project, environment or key name is visible behind it. Confirm: the repo list.
+4. Cancel the prompt: the cover stays, no new prompt by itself; **Unlock** asks again. After failed Face ID attempts the
+   system offers the passcode, which also unlocks.
+5. Home for ~30 s and back: no prompt. Home (or lock the phone) for more than 1 minute and back: locked again, one prompt.
+   With a sheet open (e.g. Machines > Remove machine?) the cover is over the sheet too, and the sheet is usable after Unlock.
+   The app switcher shows only the cover either way.
+6. Unlock an environment after the app unlock: its own Face ID prompt still comes (two prompts in total after a fresh
+   open; the app prompt guards no key). Reveal/Put then work as before.
+7. Turn it OFF (no prompt): force-quit + reopen shows the repo list without a prompt.
