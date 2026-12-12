@@ -849,13 +849,16 @@ Face ID/Touch ID unlocks it.
   the default branch is preselected the first time, and the app stays on the branch last used for that repo. The
   rewritten-history check holds per branch: a branch used before is checked against what this phone last pulled from it
   (a rewrite asks for Review rewrite), a branch used for the first time is a first contact. Switching needs no local
-  changes (push or discard them first). The app fetches only that branch, no tags, with its full history (never a
-  shallow clone); a vault file over 32 MB is refused. In a code repo with a project vault, the app syncs and pushes only
-  `.nvolt/`: symbolic links, submodules and other files elsewhere in the repo are left alone (links inside `.nvolt/` are
-  still refused).
+  changes (push or discard them first). The app fetches only that branch, no tags, with its full history of commits
+  (never a shallow clone) as a partial clone (`blob:none`): it downloads commits and folders but the file contents only
+  of the current files, and fetches an older version of a file from the host when it needs one. A host that does not
+  offer partial clone gets a full download instead (reported to the app as a full fetch); it still works. Partial
+  clone was checked (read-only, public repos) on GitHub, gitlab.com, Codeberg and Bitbucket. A vault file over 32 MB
+  is refused. In a code repo with a project vault, the app syncs and pushes only `.nvolt/`: symbolic links, submodules
+  and other files elsewhere in the repo are left alone (links inside `.nvolt/` are still refused).
 - OTP entries, icon packs and files (`pqvolt:` values, see [OTP codes](#otp-codes-totp)): the app shows an OTP entry
-  as its code with a countdown (Copy copies the code); the seed only on Reveal, Show as QR draws the URI without
-  `icon=`/`image=`. Add by scanning an `otpauth://` QR code; Import reads Google Authenticator export QR codes and
+  as its code with a countdown (Copy copies the code); the seed and the full stored URI (with `icon=`/`image=`) only on
+  Reveal, Show as QR draws the URI without `icon=`/`image=`. Add by scanning an `otpauth://` QR code; Import reads Google Authenticator export QR codes and
   unencrypted Aegis JSON (existing keys are never replaced); Export OTP codes shows `otpauth-migration` QR codes
   ("1 of N") for the unlocked environments after a confirmation, and lists the entries the format cannot carry. An
   image URL in a scanned URI is never fetched. Icons: the entry's own image, its icon pack icon, a pack icon for its

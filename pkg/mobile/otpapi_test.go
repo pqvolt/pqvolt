@@ -43,6 +43,15 @@ func TestOTPCodeSeedAndShareURI(t *testing.T) {
 	if s := mustStr(t)(c.RevealOTPSeed(id, "demo", "default", "GH")); s != rfcSeed {
 		t.Fatalf("seed %q", s)
 	}
+	// Reveal: the full stored URI, icon= and image= kept (canonical form)
+	full := mustStr(t)(c.RevealOTPURI(id, "demo", "default", "GH"))
+	if !strings.HasPrefix(full, "otpauth://totp/") || strings.HasPrefix(full, "pqvolt:") || !strings.Contains(full, "secret="+rfcSeed) ||
+		!strings.Contains(full, "&icon=github") || !strings.Contains(full, "&image=") || strings.Contains(full, "foo") {
+		t.Fatalf("reveal uri %s", full)
+	}
+	if k, err := otp.Parse(full); err != nil || k.Icon != "github" || len(k.Image) == 0 {
+		t.Fatalf("reveal uri parse: %+v %v", k, err)
+	}
 	share := mustStr(t)(c.OTPShareURI(id, "demo", "default", "GH"))
 	if strings.Contains(share, "icon=") || strings.Contains(share, "image=") || strings.Contains(share, "foo") || !strings.Contains(share, "secret="+rfcSeed) {
 		t.Fatalf("share %s", share)
@@ -82,6 +91,9 @@ func TestOTPCodeSeedAndShareURI(t *testing.T) {
 		if _, err := c.RevealOTPSeed(id, "demo", "default", k); err == nil {
 			t.Errorf("RevealOTPSeed %s accepted", k)
 		}
+		if _, err := c.RevealOTPURI(id, "demo", "default", k); err == nil {
+			t.Errorf("RevealOTPURI %s accepted", k)
+		}
 	}
 	// plain otpauth:// value: a code (as the CLI), but no icon change
 	if err := c.Put(id, "demo", "default", "PLAIN", ghURI); err != nil {
@@ -90,9 +102,15 @@ func TestOTPCodeSeedAndShareURI(t *testing.T) {
 	if en, err := c.OTPCode(id, "demo", "default", "PLAIN", 59); err != nil || en.Code != "94287082" {
 		t.Fatalf("%+v %v", en, err)
 	}
+	if s, err := c.RevealOTPURI(id, "demo", "default", "PLAIN"); err != nil || s != ghURI {
+		t.Fatalf("plain reveal uri %q %v", s, err)
+	}
 	c.Lock()
 	if _, err := c.OTPCode(id, "demo", "default", "GH", 0); err == nil {
 		t.Fatal("locked")
+	}
+	if _, err := c.RevealOTPURI(id, "demo", "default", "GH"); err == nil {
+		t.Fatal("RevealOTPURI while locked")
 	}
 }
 

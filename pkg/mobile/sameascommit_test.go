@@ -40,7 +40,8 @@ func TestSameAsCommitRefusesLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if same, err := sameAsCommit(dir, p, c); err != nil || !same {
+	g := &gitRepo{r: r, wt: wt, dir: dir}
+	if same, err := g.sameAsCommit(dir, p, c); err != nil || !same {
 		t.Fatalf("plain file: %v, %v", same, err)
 	}
 	// the env directory becomes a link to a directory outside the clone
@@ -55,7 +56,7 @@ func TestSameAsCommitRefusesLink(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "secrets", "prod")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sameAsCommit(dir, p, c); !errors.Is(err, errLink) {
+	if _, err := g.sameAsCommit(dir, p, c); !errors.Is(err, errLink) {
 		t.Fatalf("linked directory: err = %v, want errLink", err)
 	}
 }

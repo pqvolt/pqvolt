@@ -21,7 +21,7 @@ import (
 // the typed calls (otp.go, iconpack.go, the file calls below) hand out only
 // what the screen needs. A file's or a pack's bytes leave the library only
 // through SecretBytes or SaveSecretFile; an OTP seed only through
-// RevealOTPSeed or OTPShareURI. A value of an unknown pqvolt type is never
+// RevealOTPSeed, RevealOTPURI or OTPShareURI. A value of an unknown pqvolt type is never
 // handed out ("update pqvolt"). Copy as .env skips every typed value.
 
 // Secret types reported by ListSecretTypes.
