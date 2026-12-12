@@ -128,7 +128,7 @@ class SshFlowsTest {
     }
 
     @Test
-    fun aChangedHostKeyIsRefusedWithNoWayToTrustIt() {
+    fun aChangedKeyAtAddTimeIsRefusedNotConfirmable() {
         val h = Harness()
         h.client.sshHostPinned = "changed"
         start(h)
@@ -136,6 +136,48 @@ class SshFlowsTest {
         rule.onNodeWithText("refused", substring = true).assertIsDisplayed()
         tag(SSH_TRUST_TAG).assertDoesNotExist()
         assertTrue(calls(h, "acceptSshHostKey").isEmpty())
+    }
+
+    @Test
+    fun aListedHostWithAListedKeyAddsWithoutTheFingerprintStep() {
+        val h = Harness()
+        h.client.sshListed = true
+        h.client.sshInList = true
+        start(h)
+        toHostKey(h)
+        tag(SSH_TRUST_TAG).assertDoesNotExist()
+        assertTrue("no accept: the signed list decides", calls(h, "acceptSshHostKey").isEmpty())
+        assertEquals(listOf("addRepo:$SSH_CANON"), h.client.calls.filter { it.startsWith("addRepo") })
+    }
+
+    @Test
+    fun aListedHostWithAnUnlistedKeyWarnsAndNeedsTheBiometricConfirm() {
+        val h = Harness()
+        h.client.sshListed = true
+        h.client.sshInList = false
+        start(h)
+        toHostKey(h)
+        tag(SSH_NOT_LISTED_TAG).assertIsDisplayed()
+        tag(SSH_FINGERPRINT_TAG).assertIsDisplayed()
+        rule.onNodeWithText("Update release data").assertIsDisplayed()
+        assertTrue(h.device.let { (it as FakeDevice).confirms.isEmpty() })
+        tag(SSH_TRUST_TAG).performClick()
+        rule.waitForIdle()
+        assertEquals(1, (h.device as FakeDevice).confirms.size)
+    }
+
+    @Test
+    fun cancelledBiometricOnAnUnlistedKeyAcceptsNothing() {
+        val d = FakeDevice().also { it.confirmError = dev.vanlid.pqvolt.hw.BiometricFailure(dev.vanlid.pqvolt.hw.BiometricFailure.Kind.CANCELLED) }
+        val h = Harness(device = d)
+        h.client.sshListed = true
+        start(h)
+        toHostKey(h)
+        tag(SSH_TRUST_TAG).performClick()
+        rule.waitForIdle()
+        assertTrue(calls(h, "acceptSshHostKey").isEmpty())
+        assertTrue(h.client.calls.none { it.startsWith("addRepo") })
+        assertTrue(h.sshKeys.keys.isEmpty())
     }
 
     @Test

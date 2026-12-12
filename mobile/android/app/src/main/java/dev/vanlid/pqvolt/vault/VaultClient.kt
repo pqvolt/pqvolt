@@ -173,6 +173,21 @@ interface VaultClient {
     /** The port-443 URL for github.com / gitlab.com on port 22, else "". */
     fun sshAlternativeUrl(url: String): String
 
+    // --- rc2 K2/IC3: signed release data, changed host keys, downloadable icon packs -----------------------------
+
+    /** Which signed data this Client trusts: "release" or "dev" (the same value as the update check's family). */
+    fun setAppFamily(family: String)
+    /** User request only: Go FetchReleaseData JSON {"updated","release","build","kept","hosts","icon_packs","message"}. */
+    fun fetchReleaseData(channel: String): String
+    /** Go TakeSSHNotices JSON [string]: host key changes confirmed by the signed list; cleared on read. */
+    fun takeSshNotices(): String
+    /** Re-pins an added repo's changed host key to [key]; ONLY after the biometric confirmation. Never via add or sync. */
+    fun acceptChangedSshHostKey(url: String, key: String)
+    /** Go ListDownloadableIconPacks JSON; parse with [DownloadablePack.parseList]. No network. */
+    fun listDownloadableIconPacks(): String
+    /** User tap only: downloads, checks (size, sha256, uuid, version) and installs the pack on this phone; returns the pack JSON. */
+    fun downloadIconPack(uuid: String): String
+
     // --- rc2 branches (AP1/AP2) -------------------------------------------------------------------------------------
 
     /** Go ListRemoteBranches JSON {"default","branches","empty"} (nothing cloned); parse with [BranchList.parse]. */
@@ -510,6 +525,12 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
     override fun sshHostKey(url: String): String = c.sshHostKey(url)
     override fun acceptSshHostKey(url: String, key: String) = c.acceptSSHHostKey(url, key)
     override fun sshAlternativeUrl(url: String): String = Mobile.sshAlternativeURL(url)
+    override fun setAppFamily(family: String) = c.setAppFamily(family)
+    override fun fetchReleaseData(channel: String): String = c.fetchReleaseData(channel)
+    override fun takeSshNotices(): String = c.takeSSHNotices()
+    override fun acceptChangedSshHostKey(url: String, key: String) = c.acceptChangedSSHHostKey(url, key)
+    override fun listDownloadableIconPacks(): String = c.listDownloadableIconPacks()
+    override fun downloadIconPack(uuid: String): String = c.downloadIconPack(uuid)
     override fun listRemoteBranches(url: String): String = c.listRemoteBranches(url)
     override fun addRepoOnBranch(url: String, branch: String): String = c.addRepoOnBranch(url, branch)
     override fun listBranches(repoId: String): String = c.listBranches(repoId)

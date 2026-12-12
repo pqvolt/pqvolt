@@ -83,6 +83,16 @@ fun SettingsScreen(state: AppState) {
 
         DeviceIconPacks(state)
 
+        Text("Release data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
+        OutlinedButton(onClick = { state.fetchReleaseData() }, enabled = !state.busy, modifier = Modifier.testTag(UPDATE_RELEASE_DATA_TAG)) {
+            Text("Update release data")
+        }
+        Text(
+            "Fetches the signed list of git hosts' SSH host keys and downloadable icon packs from the pqvolt releases. Only when you tap; " +
+                "it is checked against pqvolt's release keys and never replaces a newer copy.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
         AppLockSetting(state.appLock)
 
         Text("About", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
@@ -116,6 +126,8 @@ private fun AppLockSetting(lock: AppLock) {
     Text(AppLockText.FOOTER, style = MaterialTheme.typography.bodySmall)
 }
 
+const val GET_PACKS_TAG = "getMorePacks"
+const val UPDATE_RELEASE_DATA_TAG = "updateReleaseData"
 const val IMPORT_DEVICE_PACK_TAG = "importDevicePack"
 const val DEVICE_PACK_TAG = "devicePack:"
 
@@ -138,6 +150,9 @@ private fun DeviceIconPacks(state: AppState) {
     }
     OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !state.busy, modifier = Modifier.testTag(IMPORT_DEVICE_PACK_TAG)) {
         Text("Import icon pack...")
+    }
+    OutlinedButton(onClick = { state.open(Screen.IconCatalog) }, enabled = !state.busy, modifier = Modifier.testTag(GET_PACKS_TAG)) {
+        Text("Get more icon packs")
     }
     Text(
         "A ZIP of icons (at most 20 MB), kept on this phone only. An entry's own icon, then its environment's packs, come first.",

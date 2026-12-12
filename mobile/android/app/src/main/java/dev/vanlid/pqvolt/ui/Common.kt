@@ -137,6 +137,7 @@ fun RotationPendingBanner(ids: List<String>, enabled: Boolean = true, onRotate: 
     }
 }
 
+const val REVIEW_HOST_KEY_TAG = "reviewHostKey"
 const val REWRITE_REPO_TAG = "rewriteRepo"
 
 /** Reviews a rewritten remote history: the repo, the branch, the commits that disappeared and what accepting discards. */
@@ -187,6 +188,13 @@ fun MessageBanner(msg: UiMessage, state: AppState) {
                 }
                 if (msg.kind == UiMessage.Kind.REWRITTEN && repo != null) {
                     TextButton(onClick = { state.reviewRewrite(repo) }, enabled = !state.busy) { Text("Review rewrite") }
+                }
+                if (msg.kind == UiMessage.Kind.HOST_KEY_CHANGED && repo != null) {
+                    TextButton(
+                        onClick = { state.reviewHostKey(repo) },
+                        enabled = !state.busy,
+                        modifier = Modifier.testTag(REVIEW_HOST_KEY_TAG),
+                    ) { Text("Review host key") }
                 }
                 if (msg.kind == UiMessage.Kind.NOT_TRUSTED && repo != null) {
                     TextButton(

@@ -85,6 +85,7 @@ const val SSH_PUBLIC_KEY_TAG = "sshPublicKey"
 const val SSH_COPY_TAG = "sshCopyKey"
 const val SSH_CONTINUE_TAG = "sshContinue"
 const val SSH_ALTERNATIVE_TAG = "sshAlternative"
+const val SSH_NOT_LISTED_TAG = "sshNotListed"
 const val SSH_TRUST_TAG = "sshTrust"
 const val SSH_FINGERPRINT_TAG = "sshFingerprint"
 
@@ -131,6 +132,14 @@ private fun SshSetupForm(state: AppState, s: AppState.SshSetup) {
                 Text("${h.host}: ${h.type}", Modifier.padding(top = 4.dp))
                 Text(h.fingerprint, Modifier.testTag(SSH_FINGERPRINT_TAG), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             }
+            if (s.notInList) {
+                Text(
+                    "WARNING: this key is NOT in the signed list of ${h?.host ?: "this host"}'s host keys. The list in this app may be " +
+                        "older than the host's current keys: tap Update release data in Settings first, or check the fingerprint with the host.",
+                    Modifier.padding(top = 8.dp).testTag(SSH_NOT_LISTED_TAG),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Text(
                 "Compare this fingerprint with the one your git host publishes. Trust it only if they are equal: it is pinned " +
                     "for this repo, and a different key later is refused (remove the repo and add it again).",
@@ -139,6 +148,7 @@ private fun SshSetupForm(state: AppState, s: AppState.SshSetup) {
             )
             ActionRow {
                 Button(onClick = { state.sshTrust() }, enabled = !state.busy, modifier = Modifier.testTag(SSH_TRUST_TAG)) { Text("Trust and add") }
+                if (s.notInList) OutlinedButton(onClick = { state.fetchReleaseData() }, enabled = !state.busy) { Text("Update release data") }
             }
         }
         TextButton(onClick = { state.cancelSsh() }) { Text("Cancel") }

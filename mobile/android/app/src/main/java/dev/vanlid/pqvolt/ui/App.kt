@@ -70,11 +70,17 @@ fun NvoltRoot(state: AppState, scanner: QrScannerUi = { onResult, onCancel -> Ca
                     }
                     return@Column
                 }
+                state.hostKeyReview?.let {
+                    BackHandler { state.cancelHostKeyReview() }
+                    HostKeyChangedScreen(state, it)
+                    return@Column
+                }
                 state.pendingLink?.let { LinkConfirmDialog(it, state) }
                 BackHandler(enabled = state.stack.size > 1) { state.back() }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.message?.let { MessageBanner(it, state) }
                 RewriteDialog(state)
+                SshNoticesDialog(state)
                 VaultTrustDialog(state)
                 when (val s = state.screen) {
                     Screen.Repos -> ReposScreen(state)
@@ -90,6 +96,7 @@ fun NvoltRoot(state: AppState, scanner: QrScannerUi = { onResult, onCancel -> Ca
                     is Screen.Machines -> MachinesScreen(state, s)
                     is Screen.ImportDotEnv -> ImportDotEnvScreen(state, s)
                     Screen.License -> LicenseScreen(state)
+                    Screen.IconCatalog -> IconCatalogScreen(state)
                     is Screen.AddOtp -> AddOtpScreen(state, s)
                     is Screen.ImportOtp -> ImportOtpScreen(state, s)
                     is Screen.OtpQr -> OtpQrScreen(state, s)

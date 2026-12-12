@@ -11,6 +11,8 @@ import dev.vanlid.pqvolt.vault.BlobStore
 import dev.vanlid.pqvolt.vault.Device
 import dev.vanlid.pqvolt.vault.BranchList
 import dev.vanlid.pqvolt.vault.DotEnvPreview
+import dev.vanlid.pqvolt.vault.DownloadablePack
+import dev.vanlid.pqvolt.vault.ReleaseDataResult
 import dev.vanlid.pqvolt.vault.FileInfo
 import dev.vanlid.pqvolt.vault.IconPackInfo
 import dev.vanlid.pqvolt.vault.GoNaming
@@ -71,6 +73,8 @@ sealed interface Screen {
     /** Paste a .env into an environment (25.3, `pqvolt push -f`). */
     data class ImportDotEnv(val repoId: String, val project: String, val env: String) : Screen
     data object License : Screen
+    /** rc2 IC3: Settings > Icon packs > Get more icon packs. */
+    data object IconCatalog : Screen
     /** rc2 O9: add an OTP entry (scan or paste an otpauth:// link). */
     data class AddOtp(val repoId: String, val project: String, val env: String) : Screen
     /** rc2 O9: import otpauth-migration / Aegis JSON text. */
@@ -180,7 +184,7 @@ data class UiMessage(val text: String, val kind: Kind, val repoId: String? = nul
      * NOT_TRUSTED (25.4): a signed vault whose vault ID is not confirmed yet: offer Review vault ID (never
      * Discard local changes, never pins). UNVERIFIED (25.4): Go's "signed vault: ..." text, shown as is.
      */
-    enum class Kind { INFO, ERROR, BIOMETRIC, CONFLICT, REWRITTEN, NOT_TRUSTED, UNVERIFIED }
+    enum class Kind { INFO, ERROR, BIOMETRIC, CONFLICT, REWRITTEN, NOT_TRUSTED, UNVERIFIED, HOST_KEY_CHANGED }
 }
 
 /**
@@ -246,6 +250,8 @@ class AppState(
     val appLock: AppLock = AppLock.disabled(main, io),
     /** rc2 K: the deploy keys of the SSH repos (encrypted at rest). */
     private val sshKeys: SshKeyStore = MemSshKeyStore(),
+    /** K2: "release" or "dev", the build's family (the same value the update check uses): which signed data Go trusts. */
+    private val appFamily: String = "release",
     /** Epoch milliseconds; the OTP countdown reads it (tests pass a fake). */
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -483,6 +489,7 @@ class AppState(
                     noteSummary(s.repoId, summary)
                     if (screen == s) message = UiMessage(naming.syncMessage(summary), UiMessage.Kind.INFO)
                 } finally {
+                    takeNotices()
                     loadVaultStatus(s.repoId)
                     loadRepo(s.repoId)
                     loadBranches(s.repoId)
@@ -550,6 +557,7 @@ class AppState(
                 }
             }
             Screen.Settings -> loadDevicePacks()
+            Screen.IconCatalog -> loadCatalog()
             is Screen.OtpQr -> loadOtpQr(s)
             is Screen.ChangeIcon -> loadIconPacks(s)
             is Screen.OtpExport -> loadOtpExportEnvs(s)
@@ -684,6 +692,8 @@ class AppState(
         val host: SshHostKey? = null,
         val alternative: String = "",
         val problem: String = "",
+        /** HOST_KEY of a listed host whose key is NOT in the app's signed list: the biometric path, with the warning. */
+        val notInList: Boolean = false,
     )
 
     var sshSetup by mutableStateOf<SshSetup?>(null); private set
@@ -714,17 +724,24 @@ class AppState(
     private suspend fun sshReadHostKey(s: SshSetup, pem: ByteArray) {
         val c = requireClient()
         withContext(io) { c.setSshKey(s.url, pem) }
-        try {
-            val hk = SshHostKey.parse(withContext(io) { c.sshHostKey(s.url) })
-            if (hk.pinned == "changed") {
-                sshSetup = SshSetup(s.url, s.publicKey, SshPhase.DEPLOY_KEY, problem = "The host key of ${hk.host} is not the one pinned for this repo: refused. Remove the repo and add it again if the change is expected.")
-            } else {
-                sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk)
-            }
+        val hk = try {
+            SshHostKey.parse(withContext(io) { c.sshHostKey(s.url) })
         } catch (e: Exception) {
             if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             val alt = runCatching { withContext(io) { c.sshAlternativeUrl(s.url) } }.getOrDefault("")
             sshSetup = SshSetup(s.url, s.publicKey, SshPhase.DEPLOY_KEY, alternative = alt, problem = e.message?.takeIf { it.isNotBlank() } ?: "could not read the host key")
+            return
+        }
+        fun refuse(why: String) {
+            sshSetup = SshSetup(s.url, s.publicKey, SshPhase.DEPLOY_KEY, problem = why)
+        }
+        when {
+            hk.pinned == "changed" -> refuse("The host key of ${hk.host} is not the one pinned for this repo: refused.")
+            // K2 ruling: a listed host whose key is not in the app's signed list takes the changed-key path (warning, biometric).
+            hk.listed && !hk.inList -> sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk, notInList = true)
+            // The key is in the signed list: no fingerprint step, straight to the add (Go pins it itself).
+            hk.listed -> sshAddNow(s.url)
+            else -> sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk)
         }
     }
 
@@ -754,17 +771,43 @@ class AppState(
         if (s.phase != SshPhase.HOST_KEY) return
         launchOp {
             val c = requireClient()
-            val added = try {
-                withContext(io) { c.acceptSshHostKey(s.url, hk.key) }
-                addOrAskBranch(s.url)
+            try {
+                if (s.notInList) {
+                    // The same class of confirmation as Reveal and the changed-key path, before anything is accepted.
+                    withContext(io) { device.confirmUser("Trust the SSH host key of ${hk.host}, which is not in the signed list") }
+                    sshAcceptNotListed(c, s.url, hk.key)
+                } else {
+                    withContext(io) { c.acceptSshHostKey(s.url, hk.key) }
+                }
             } catch (e: Exception) {
                 dropSshKey(s.url)
                 endSsh()
                 throw e
             }
-            endSsh()
-            if (added != null) finishAdd(added)
+            sshAddNow(s.url)
         }
+    }
+
+    /**
+     * The explicit accept of a first-contact key that is not in the signed list of a listed host. PENDING: the core's
+     * exact call for this (a flag on the accept) is being added; until it lands this uses AcceptSSHHostKey, which the core
+     * refuses for such a key, so the user sees the core's message and nothing is added. Wire the new call here only.
+     */
+    private suspend fun sshAcceptNotListed(c: VaultClient, url: String, key: String) {
+        withContext(io) { c.acceptSshHostKey(url, key) }
+    }
+
+    /** The add itself (the host key is accepted or listed); a failed add forgets the stored key. */
+    private suspend fun sshAddNow(url: String) {
+        val added = try {
+            addOrAskBranch(url)
+        } catch (e: Exception) {
+            dropSshKey(url)
+            endSsh()
+            throw e
+        }
+        endSsh()
+        if (added != null) finishAdd(added)
     }
 
     /** Cancel at any step: nothing is added and the stored key (if any) is forgotten. */
@@ -772,6 +815,93 @@ class AppState(
         val s = sshSetup ?: return
         endSsh()
         launchOp { dropUnusedSshKey(s.url) }
+    }
+
+    // --- rc2 K2: a changed host key of an added repo (biometric confirm) -------------------------------------------
+
+    /** What the "Host key changed" screen shows: the repo and what the server presents now ([SshHostKey.pinned] "changed"). */
+    class HostKeyReview(val repoId: String, val key: SshHostKey)
+
+    var hostKeyReview by mutableStateOf<HostKeyReview?>(null); private set
+
+    /** Reads what the server presents now (no login) and opens the review. Not "changed" any more: says so. */
+    private suspend fun openHostKeyReview(repoId: String) {
+        val url = repos.firstOrNull { it.id == repoId }?.url ?: return
+        val hk = SshHostKey.parse(withContext(io) { requireClient().sshHostKey(url) })
+        if (hk.pinned == "changed") {
+            hostKeyReview = HostKeyReview(repoId, hk)
+        } else {
+            message = UiMessage("The host key is not changed any more. Sync again.", UiMessage.Kind.INFO)
+        }
+    }
+
+    /** The banner's "Review host key". */
+    fun reviewHostKey(repoId: String) = launchOp(repoId) { openHostKeyReview(repoId) }
+
+    /** Cancel: the old pin stays and the sync stays stopped. */
+    fun cancelHostKeyReview() {
+        hostKeyReview = null
+    }
+
+    /**
+     * "Trust the new key": only after a fresh BIOMETRIC_STRONG confirmation (the same class as Reveal), then Go re-pins it
+     * if the server presents exactly this key. Never through add or sync. A failed or cancelled prompt changes nothing.
+     */
+    fun trustNewHostKey() {
+        val r = hostKeyReview ?: return
+        launchOp(r.repoId) {
+            val gen = stops
+            withContext(io) { device.confirmUser("Trust the new SSH host key of ${r.key.host}") }
+            if (stops != gen) return@launchOp
+            withContext(io) { requireClient().acceptChangedSshHostKey(r.key.url, r.key.key) }
+            hostKeyReview = null
+            message = UiMessage("Trusted the new SSH host key of ${r.key.host}. Syncing.", UiMessage.Kind.INFO)
+            sync(r.repoId)
+        }
+    }
+
+    /** SSH host key changes the signed release data confirmed (queued by Go during syncs): shown until dismissed. */
+    var notices by mutableStateOf<List<String>>(emptyList()); private set
+
+    private suspend fun takeNotices() {
+        val c = client ?: return
+        val got = runCatching { strings(withContext(io) { c.takeSshNotices() }) }.getOrDefault(emptyList())
+        if (got.isNotEmpty()) notices = notices + got
+    }
+
+    fun dismissNotices() {
+        notices = emptyList()
+    }
+
+    // --- rc2 K2: signed release data, downloadable icon packs --------------------------------------------------------
+
+    /** Settings > Update release data (a user tap): Go fetches, verifies and keeps the signed data; the answer is shown. */
+    fun fetchReleaseData() = launchOp {
+        val r = ReleaseDataResult.parse(withContext(io) { requireClient().fetchReleaseData(updates.channel) })
+        message = UiMessage(r.message.ifEmpty { if (r.updated) "Release data updated (${r.release})" else "Release data is up to date" }, UiMessage.Kind.INFO)
+        if (screen == Screen.IconCatalog) loadCatalog()
+    }
+
+    /** The catalog of Get more icon packs (no network: the kept data's list, else the baseline's). */
+    var catalog by mutableStateOf<List<DownloadablePack>>(emptyList()); private set
+    /** The pack being downloaded (uuid), for its progress bar; null = none. */
+    var downloading by mutableStateOf<String?>(null); private set
+
+    private suspend fun loadCatalog() {
+        val list = DownloadablePack.parseList(withContext(io) { requireClient().listDownloadableIconPacks() })
+        if (screen == Screen.IconCatalog) catalog = list
+    }
+
+    /** Download (user tap only): size, sha256, uuid and version are checked by Go before it installs on this phone. */
+    fun downloadPack(p: DownloadablePack) = launchOp {
+        downloading = p.uuid
+        try {
+            val info = IconPackInfo.parse(withContext(io) { requireClient().downloadIconPack(p.uuid) })
+            message = UiMessage("Installed ${info.line} on this phone", UiMessage.Kind.INFO)
+        } finally {
+            downloading = null
+            loadCatalog()
+        }
     }
 
     private fun endSsh() {
@@ -907,6 +1037,7 @@ class AppState(
         }
         hosts = applied.map { it.host to it.username }
         applySshKeys(c)
+        runCatching { withContext(io) { c.setAppFamily(appFamily) } }
         return c
     }
 
@@ -917,6 +1048,7 @@ class AppState(
             noteSummary(repoId, summary)
             message = UiMessage(naming.syncMessage(summary), UiMessage.Kind.INFO)
         } finally {
+            takeNotices()
             refreshAfterGit(repoId)
         }
     }
@@ -926,6 +1058,7 @@ class AppState(
         withContext(io) { requireClient().push(repoId, "pqvolt mobile: update from ${deviceName.ifBlank { "phone" }}") }
         unpushed.remove(repoId)
         message = UiMessage("Pushed", UiMessage.Kind.INFO)
+        takeNotices()
         refreshAfterGit(repoId)
     }
 
@@ -2196,6 +2329,7 @@ class AppState(
      */
     fun onStart() {
         appLock.onStart()
+        if (client != null) scope.launch { takeNotices() }
         val old = client ?: return // start() still running, or it failed
         if (hasToken) return
         scope.launch {
@@ -2213,6 +2347,7 @@ class AppState(
             unlocked = emptySet()
             dropSecrets()
             runCatching { applySshKeys(fresh) }
+            runCatching { withContext(io) { fresh.setAppFamily(appFamily) } }
             client = fresh
             withContext(io) { old.lock() }
             hasToken = true
@@ -2227,6 +2362,7 @@ class AppState(
         dropTyped()
         dropQrToken()
         cancelSsh()
+        hostKeyReview = null
         // Review 25.4 D-N5 / D-N6: the .env check of a dropped text, and a scanned link (it may hold a token).
         dotenvPreview = null
         pendingLink = null
@@ -2284,7 +2420,7 @@ class AppState(
         is Screen.OtpQr -> s.repoId
         is Screen.OtpExport -> s.repoId
         is Screen.ChangeIcon -> s.repoId
-        Screen.Repos, Screen.Settings, Screen.License -> null
+        Screen.Repos, Screen.Settings, Screen.License, Screen.IconCatalog -> null
     }
 
     private fun launchOp(repoId: String? = null, op: suspend () -> Unit) {
@@ -2295,7 +2431,10 @@ class AppState(
             } catch (e: HardwareUnavailable) {
                 fatal = e.message ?: "StrongBox is not available"
             } catch (e: Exception) {
-                message = classify(e, repoId, machineId ?: "<machine-id>")
+                val m = classify(e, repoId, machineId ?: "<machine-id>")
+                message = m
+                // K2: a changed host key stops the sync and opens the review screen at once.
+                if (m.kind == UiMessage.Kind.HOST_KEY_CHANGED && repoId != null) runCatching { openHostKeyReview(repoId) }
             } finally {
                 activeOps--
             }
@@ -2323,6 +2462,9 @@ class AppState(
         /** The repo name an SSH URL ends in ("git@host:o/r.git" -> "r"), for the deploy key's comment. */
         fun sshRepoName(url: String): String = url.trimEnd('/').substringAfterLast('/').substringAfterLast(':').removeSuffix(".git")
 
+        /** Go's errHostKeyChanged text: a sync or push stopped because the server presented another host key. */
+        const val HOST_KEY_CHANGED = "SSH host key changed"
+
         const val REPO_STARTED = "This repository had no commits, so pqvolt started it: one empty first commit, pushed to the branch."
         const val UNSUPPORTED_TYPE = "This is a value of a newer pqvolt type that this app cannot show: update pqvolt."
 
@@ -2339,6 +2481,7 @@ class AppState(
                 // Signed vaults, before the conflict check: never Discard local changes.
                 VaultClient.isNotTrusted(text) ->
                     UiMessage(text, if (repoId != null) UiMessage.Kind.NOT_TRUSTED else UiMessage.Kind.UNVERIFIED, repoId)
+                text.contains(HOST_KEY_CHANGED) -> UiMessage(text.substring(text.indexOf(HOST_KEY_CHANGED)), UiMessage.Kind.HOST_KEY_CHANGED, repoId)
                 VaultClient.isSignedVault(text) -> UiMessage(text, UiMessage.Kind.UNVERIFIED, repoId)
                 // Before the conflict check: a rewrite must never offer Discard local changes.
                 text.contains(VaultClient.REWRITTEN) ->

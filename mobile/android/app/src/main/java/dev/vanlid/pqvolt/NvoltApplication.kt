@@ -43,6 +43,7 @@ class NvoltApplication : Application() {
             tokens = StrongBoxTokenStore(File(filesDir, "github-token.enc")),
             ids = FileMachineIdStore(File(filesDir, "machine-ids")),
             hostTokens = StrongBoxHostTokenStore(File(filesDir, "host-tokens")),
+            appFamily = AppIdentity.fromBuildConfig().family,
             sshKeys = dev.vanlid.pqvolt.hw.StrongBoxSshKeyStore(File(filesDir, "ssh-keys")),
             updates = UpdateState(
                 updater = GoAppUpdater(cacheDir.path),

@@ -179,6 +179,7 @@ class FakeVaultClient : VaultClient {
     }
     override fun syncWithSummary(repoId: String): String {
         calls += "sync"
+        hostKeyChangedOnSync?.let { throw Exception(it) }
         syncError?.let { throw Exception(it) }
         requireTrusted(repoId)
         return syncSummary
@@ -564,7 +565,42 @@ class FakeVaultClient : VaultClient {
         typedCalls += "sshHostKey:$url"
         sshHostKeyError?.let { throw Exception(it) }
         if (sshKeysSet[url] == null) throw Exception("no SSH key set")
-        return """{"url":"$url","host":"git.example.org","port":22,"type":"ssh-ed25519","fingerprint":"SHA256:FAKEFINGERPRINT","key":"ssh-ed25519 AAAAHOST","pinned":"$sshHostPinned"}"""
+        return org.json.JSONObject().put("url", url).put("host", "git.example.org").put("port", 22).put("type", "ssh-ed25519")
+            .put("fingerprint", "SHA256:FAKEFINGERPRINT").put("key", "ssh-ed25519 AAAAHOST").put("pinned", sshHostPinned)
+            .put("listed", sshListed).put("in_list", sshInList)
+            .apply { if (sshHostPinned == "changed") put("pinned_type", "ssh-rsa").put("pinned_fingerprint", "SHA256:OLDPIN") }.toString()
+    }
+    /** Sync fails with this host-key-changed text while set (cleared by acceptChangedSshHostKey). */
+    var hostKeyChangedOnSync: String? = null
+    var sshListed = false
+    var sshInList = false
+    val appFamilies = mutableListOf<String>()
+    override fun setAppFamily(family: String) { appFamilies += family }
+    var releaseDataJson = """{"updated":true,"release":"v1.0.25.3-rc2","build":7,"kept":7,"hosts":3,"icon_packs":1,"message":"Release data updated: release v1.0.25.3-rc2, 3 hosts, 1 icon pack"}"""
+    val fetchChannels = mutableListOf<String>()
+    var fetchError: String? = null
+    override fun fetchReleaseData(channel: String): String {
+        fetchChannels += channel
+        fetchError?.let { throw Exception(it) }
+        return releaseDataJson
+    }
+    val sshNotices = mutableListOf<String>()
+    override fun takeSshNotices(): String = org.json.JSONArray(sshNotices.toList()).toString().also { sshNotices.clear() }
+    var changedAcceptError: String? = null
+    override fun acceptChangedSshHostKey(url: String, key: String) {
+        typedCalls += "acceptChangedSshHostKey:$url:$key"
+        changedAcceptError?.let { throw Exception(it) }
+        sshHostPinned = ""
+        hostKeyChangedOnSync = null
+    }
+    var downloadable = """[{"uuid":"u-1","name":"Brand icons","version":2,"homepage":"https://example.org/brands","licence":"CC0-1.0","url":"https://example.org/b.zip","size":1536,"installed":0}]"""
+    var downloadError: String? = null
+    override fun listDownloadableIconPacks(): String = downloadable
+    override fun downloadIconPack(uuid: String): String {
+        typedCalls += "downloadIconPack:$uuid"
+        downloadError?.let { throw Exception(it) }
+        downloadable = org.json.JSONArray(downloadable).also { a -> for (i in 0 until a.length()) if (a.getJSONObject(i).getString("uuid") == uuid) a.getJSONObject(i).put("installed", 2) }.toString()
+        return """{"source":"device","uuid":"$uuid","name":"Brand icons","version":2,"icons":9,"size":1536}"""
     }
     override fun acceptSshHostKey(url: String, key: String) {
         typedCalls += "acceptSshHostKey:$url:$key"

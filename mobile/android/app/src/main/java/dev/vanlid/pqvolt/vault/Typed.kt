@@ -238,10 +238,63 @@ class SshKeyPair(val publicKey: String, val privatePem: ByteArray) {
 }
 
 /** Go SSHHostKey: what the server presented. [pinned] "" (not added), "same" or "changed". */
-data class SshHostKey(val url: String, val host: String, val port: Int, val type: String, val fingerprint: String, val key: String, val pinned: String) {
+data class SshHostKey(
+    val url: String,
+    val host: String,
+    val port: Int,
+    val type: String,
+    val fingerprint: String,
+    val key: String,
+    val pinned: String,
+    /** The host has a signed list of host keys (github.com, ssh.github.com:443, gitlab.com); [inList]: this key is in it. */
+    val listed: Boolean = false,
+    val inList: Boolean = false,
+    /** When [pinned] is "changed": the key this repo pinned. */
+    val pinnedType: String = "",
+    val pinnedFingerprint: String = "",
+) {
     companion object {
         fun parse(json: String): SshHostKey = JSONObject(json).let {
-            SshHostKey(it.optString("url"), it.optString("host"), it.optInt("port"), it.optString("type"), it.optString("fingerprint"), it.optString("key"), it.optString("pinned"))
+            SshHostKey(it.optString("url"), it.optString("host"), it.optInt("port"), it.optString("type"), it.optString("fingerprint"), it.optString("key"), it.optString("pinned"),
+                it.optBoolean("listed"), it.optBoolean("in_list"), it.optString("pinned_type"), it.optString("pinned_fingerprint"))
+        }
+    }
+}
+
+/** Go ListDownloadableIconPacks entry; [installed] is the version on this phone (0 = not installed). */
+data class DownloadablePack(
+    val uuid: String,
+    val name: String,
+    val version: Long,
+    val homepage: String,
+    val licence: String,
+    val url: String,
+    val size: Int,
+    val installed: Long,
+) {
+    /** "licence · 1.2 MB". */
+    val detail: String get() = "$licence · ${humanSize(size)}"
+    /** "Installed v2" / "Not installed" / "Update to v3 (installed v2)". */
+    val status: String
+        get() = when {
+            installed <= 0 -> "Not installed"
+            installed >= version -> "Installed (version $installed)"
+            else -> "Update to version $version (installed $installed)"
+        }
+    val button: String get() = if (installed in 1 until version) "Update" else if (installed > 0) "Download again" else "Download"
+
+    companion object {
+        fun parseList(json: String): List<DownloadablePack> = JSONArray(json).map {
+            DownloadablePack(it.getString("uuid"), it.optString("name"), it.optLong("version"), it.optString("homepage"), it.optString("licence"), it.optString("url"), it.optInt("size"), it.optLong("installed"))
+        }
+    }
+}
+
+/** Go FetchReleaseData answer: [message] is what the user is told. */
+data class ReleaseDataResult(val updated: Boolean, val release: String, val kept: Int, val hosts: Int, val iconPacks: Int, val message: String) {
+    companion object {
+        fun parse(json: String): ReleaseDataResult = JSONObject(json).let {
+            ReleaseDataResult(it.optBoolean("updated"), it.optString("release"), it.optInt("kept"), it.optInt("hosts"), it.optInt("icon_packs"), it.optString("message"))
         }
     }
 }
