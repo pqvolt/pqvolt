@@ -252,6 +252,7 @@ jobs:
           .github/scripts/test-eol-watch.sh
           .github/scripts/test-release-files.sh
           .github/scripts/test-release-json.sh
+          scripts/test-release-data.sh
           .github/scripts/test-signed-apk.sh
           .github/scripts/test-promote-fetch.sh
           .github/scripts/test-refuse-run-binaries.sh
