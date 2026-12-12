@@ -79,16 +79,167 @@ final class SSHTests: XCTestCase {
         XCTAssertNil(fake.heldSSHKeys[url], "Go forgets it too")
     }
 
-    func testChangedHostKeyOffersNoConfirm() async {
-        let model = makeModel()
-        fake.setHostKey(url, SSHHostKeyInfo(url: url, host: "example.com", type: "ssh-ed25519", fingerprint: "SHA256:x",
-                                            key: "ssh-ed25519 AAAA", pinned: "changed"))
+    // MARK: K2
+
+    private func syncedRepoModel(biometry: BiometryCheck = AvailableBiometry()) async throws -> (AppModel, String) {
+        let fake = FakeVaultClient()
+        self.fake = fake
+        let keys = MemorySSHKeyStore()
+        self.keys = keys
+        let model = AppModel(tokens: MemoryTokenStore(), hostTokens: MemoryHostTokenStore(),
+                             identityStore: MemoryIdentityStore(FakeVaultClient.seededIdentities),
+                             device: DeviceInfo(model: "iPhone"), biometry: biometry, sshKeys: keys) { _ in fake }
         await model.addRepo(url)
         await model.continueSSH()
         await model.confirmSSHHostKey()
-        XCTAssertTrue(fake.acceptedKeys.isEmpty, "a changed key is never accepted by the app")
-        XCTAssertNotNil(model.pendingSSH, "the refusal stays on screen")
-        XCTAssertTrue(SSHText.changedRefusal("example.com").contains("remove the repo and add it again"))
+        return (model, try XCTUnwrap(model.repos.first { $0.url == url }?.id))
+    }
+
+    func testAppFamilyIsSetAtStart() {
+        _ = makeModel()
+        XCTAssertEqual(fake.appFamily, "release", "the unit-test host is the release family")
+    }
+
+    func testListedHostInListSkipsTheFingerprintConfirm() async throws {
+        let model = makeModel()
+        fake.setHostKey(url, SSHHostKeyInfo(url: url, host: "github.com", type: "ssh-ed25519", fingerprint: "SHA256:x",
+                                            key: "ssh-ed25519 AAAA", listed: true, inList: true))
+        await model.addRepo(url)
+        await model.continueSSH()
+        XCTAssertNil(model.pendingSSH, "no confirm step")
+        XCTAssertTrue(fake.acceptedKeys.isEmpty, "AcceptSSHHostKey is not called: the list decides")
+        XCTAssertTrue(model.repos.contains { $0.url == url })
+    }
+
+    func testListedHostNotInListNeedsBiometricAccept() async throws {
+        let model = makeModel()
+        fake.setHostKey(url, SSHHostKeyInfo(url: url, host: "github.com", type: "ssh-ed25519", fingerprint: "SHA256:x",
+                                            key: "ssh-ed25519 AAAA", listed: true, inList: false))
+        await model.addRepo(url)
+        await model.continueSSH()
+        guard case .hostKeyNotInList? = model.pendingSSH?.stage else { return XCTFail("warning stage") }
+        XCTAssertTrue(SSHText.notInList("github.com").contains("NOT in the signed list"))
+        XCTAssertTrue(SSHText.notInList("github.com").contains("Update release data"))
+        // The explicit accept call is not in the core yet: the flow stops after the biometric step.
+        await model.confirmNotInListHostKey()
+        XCTAssertFalse(model.repos.contains { $0.url == url })
+        XCTAssertEqual(model.message?.kind, .error)
+    }
+
+    func testNotInListCancelledBiometricChangesNothing() async throws {
+        let model = makeModel()
+        model.biometryForTest(AvailableBiometry(confirmError: HWError.cancelled))
+        fake.setHostKey(url, SSHHostKeyInfo(url: url, host: "github.com", type: "ssh-ed25519", fingerprint: "SHA256:x",
+                                            key: "ssh-ed25519 AAAA", listed: true, inList: false))
+        await model.addRepo(url)
+        await model.continueSSH()
+        await model.confirmNotInListHostKey()
+        XCTAssertNotNil(model.pendingSSH, "still waiting")
+        XCTAssertFalse(model.repos.contains { $0.url == url })
+    }
+
+    func testNoticesAreShownAfterSyncAndOnForeground() async throws {
+        let (model, id) = try await syncedRepoModel()
+        fake.queueNotices(["github.com's SSH host key changed (confirmed by the signed release): pinned a, now b"])
+        await model.sync(id)
+        XCTAssertTrue(model.message?.text.contains("confirmed by the signed release") ?? false, model.message?.text ?? "")
+        XCTAssertTrue(model.sshNotices().isEmpty, "cleared on read")
+        fake.queueNotices(["second notice"])
+        await model.showSSHNotices()
+        XCTAssertEqual(model.message?.text, "second notice")
+    }
+
+    func testChangedHostKeyStopsTheSyncAndAsksForABiometricConfirm() async throws {
+        let (model, id) = try await syncedRepoModel()
+        fake.setSyncHostKeyChanged(id, url: url)
+        fake.setHostKey(url, SSHHostKeyInfo(url: url, host: "example.com", type: "ssh-ed25519", fingerprint: "SHA256:new",
+                                            key: "ssh-ed25519 NEWKEY", pinned: "changed", pinnedType: "ssh-rsa",
+                                            pinnedFingerprint: "SHA256:old"))
+        await model.sync(id)
+        XCTAssertEqual(model.message?.kind, .hostKeyChanged(repo: id))
+        let change = try XCTUnwrap(model.pendingHostKey, "the Host key changed screen opens")
+        XCTAssertEqual(change.info.pinnedFingerprint, "SHA256:old")
+        XCTAssertEqual(change.info.fingerprint, "SHA256:new")
+        XCTAssertTrue(fake.changedKeysAccepted.isEmpty, "nothing is re-pinned by the sync or the screen")
+        // Cancel keeps the pin.
+        model.cancelHostKeyChange()
+        XCTAssertNil(model.pendingHostKey)
+        XCTAssertTrue(fake.changedKeysAccepted.isEmpty)
+        // Trust: only after the biometric confirm, and only the call for changed keys.
+        await model.reviewHostKey(id)
+        await model.trustChangedHostKey()
+        XCTAssertEqual(fake.changedKeysAccepted[url], "ssh-ed25519 NEWKEY")
+        XCTAssertNil(model.pendingHostKey)
+        await model.sync(id)
+        XCTAssertNotEqual(model.message?.kind, .hostKeyChanged(repo: id), "the sync works again")
+    }
+
+    func testCancelledBiometricDoesNotRepin() async throws {
+        let (model, id) = try await syncedRepoModel()
+        model.biometryForTest(AvailableBiometry(confirmError: HWError.cancelled))
+        fake.setSyncHostKeyChanged(id, url: url)
+        fake.setHostKey(url, SSHHostKeyInfo(url: url, host: "example.com", type: "ssh-ed25519", fingerprint: "SHA256:new",
+                                            key: "ssh-ed25519 NEWKEY", pinned: "changed", pinnedType: "ssh-rsa",
+                                            pinnedFingerprint: "SHA256:old"))
+        await model.sync(id)
+        await model.trustChangedHostKey()
+        XCTAssertTrue(fake.changedKeysAccepted.isEmpty, "no Face ID, no re-pin")
+        XCTAssertNotNil(model.pendingHostKey)
+    }
+
+    func testChangedWarningNamesTheSignedList() {
+        XCTAssertTrue(SSHText.changedWarning(listed: true, host: "github.com").contains("NOT in the signed list"))
+        XCTAssertFalse(SSHText.changedWarning(listed: false, host: "example.com").contains("signed list"))
+        XCTAssertTrue(SSHText.isChanged("SSH host key changed: example.com presented ..."))
+    }
+
+    // MARK: release data and downloadable packs
+
+    func testReleaseDataFetchShowsTheResult() async {
+        let model = makeModel()
+        await model.fetchReleaseData(channel: "stable")
+        XCTAssertTrue(model.releaseDataStatus?.hasPrefix("Updated: now using release data v1.0.25.3-rc2") ?? false, model.releaseDataStatus ?? "")
+        XCTAssertEqual(fake.typedCalls.last, "fetchReleaseData stable")
+        fake.setReleaseData(ReleaseDataResult(updated: false, kept: 7, message: "Kept build 7: the newest release has nothing newer."))
+        await model.fetchReleaseData(channel: "rc")
+        XCTAssertEqual(model.releaseDataStatus, "Kept build 7: the newest release has nothing newer.")
+        fake.setReleaseData(ReleaseDataResult(updated: false), error: "release-data.json.sig: signature does not verify")
+        await model.fetchReleaseData(channel: "stable")
+        XCTAssertTrue(model.releaseDataStatus?.contains("not updated: release-data.json.sig") ?? false)
+        XCTAssertEqual(model.message?.kind, .error)
+    }
+
+    func testDownloadablePacksDownloadOnTapOnly() async {
+        let model = makeModel()
+        let p = DownloadablePack(uuid: "u1", name: "Brands", version: 2, homepage: "https://example.com/p", licence: "CC0-1.0", size: 2_000_000)
+        fake.setDownloadable([p, DownloadablePack(uuid: "u2", name: "Bad", version: 1, homepage: "http://x")])
+        await model.loadDownloadablePacks()
+        XCTAssertEqual(model.downloadablePacks.count, 2)
+        XCTAssertFalse(fake.typedCalls.contains("downloadIconPack u1"), "nothing downloads by itself")
+        XCTAssertNotNil(p.homepageURL)
+        XCTAssertNil(model.downloadablePacks[1].homepageURL, "only https links")
+        XCTAssertTrue(p.detail.hasPrefix("CC0-1.0 · "))
+        await model.downloadIconPack(p)
+        XCTAssertEqual(fake.typedCalls.last, "downloadIconPack u1")
+        XCTAssertTrue(model.downloadablePacks.first { $0.uuid == "u1" }?.isInstalled ?? false)
+        XCTAssertTrue(model.downloadingPacks.isEmpty)
+        XCTAssertEqual(model.deviceIconPacks.count, 1)
+        fake.setDownloadable(model.downloadablePacks, error: "icon pack: sha256 does not match the signed list")
+        await model.downloadIconPack(DownloadablePack(uuid: "u2", name: "Bad", version: 1))
+        XCTAssertEqual(model.message?.kind, .error, "errors are shown")
+    }
+
+    func testGoJSONOfReleaseDataAndHostKey() throws {
+        let k = try JSONDecoder().decode(SSHHostKeyInfo.self, from: Data("""
+        {"url":"u","host":"github.com","port":22,"type":"ssh-ed25519","fingerprint":"SHA256:n","key":"k","pinned":"changed",
+         "listed":true,"in_list":false,"pinned_type":"ssh-rsa","pinned_fingerprint":"SHA256:o"}
+        """.utf8))
+        XCTAssertTrue(k.changed && k.listed && !k.inList)
+        XCTAssertEqual(k.pinnedType, "ssh-rsa")
+        let r = try JSONDecoder().decode(ReleaseDataResult.self, from: Data(#"{"updated":true,"release":"v1","build":3,"kept":3,"hosts":3,"icon_packs":1}"#.utf8))
+        XCTAssertEqual(r.text, "Updated: now using release data v1 (build 3), 3 SSH hosts, 1 icon packs.")
+        let d = try JSONDecoder().decode([DownloadablePack].self, from: Data(#"[{"uuid":"u","name":"N","version":2,"homepage":"https://h","licence":"MIT","size":10,"installed":1,"url":"x","sha256":"y"}]"#.utf8))
+        XCTAssertTrue(d[0].needsUpdate)
     }
 
     func testUnreachablePort22OffersTheAlternative() async throws {

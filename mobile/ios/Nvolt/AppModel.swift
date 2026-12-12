@@ -43,6 +43,8 @@ enum Route: Hashable {
     case iconPacks(EnvRef)
     /// rc2: the repo's branch (project vaults).
     case branches(String)
+    /// IC3: the signed list of icon packs to download.
+    case morePacks
 }
 
 /// This iPhone vs one repo.
@@ -77,6 +79,8 @@ struct UIMessage: Identifiable {
         /// Signed vault (25.4): a file or change that does not verify (Go's
         /// "signed vault: ..." text, shown as is).
         case unverified
+        /// A sync or push stopped on a changed SSH host key: offer the Host key changed screen.
+        case hostKeyChanged(repo: String)
     }
 
     let id = UUID()
@@ -290,6 +294,14 @@ final class AppModel {
     var pendingSSH: PendingSSH?
     /// The new key's private half while the flow runs (stored in the Keychain at "continue").
     var pendingSSHKey: Data?
+    /// The Host key changed screen (a sync stopped on a changed key), while it is open.
+    var pendingHostKey: HostKeyChange?
+    /// Settings > Release data: the last result text and whether a fetch runs.
+    var releaseDataStatus: String?
+    var fetchingReleaseData = false
+    /// Settings > Icon packs > Get more: the signed list and the downloads running.
+    var downloadablePacks: [DownloadablePack] = []
+    var downloadingPacks: Set<String> = []
 
     /// A scanned onboarding link waiting for the user's confirmation
     /// (nothing is stored or cloned before `confirmLink`).
@@ -299,7 +311,7 @@ final class AppModel {
 
     /// This device (model -> name prefill and the hostname sent to Join).
     let device: DeviceInfo
-    private let biometry: BiometryCheck
+    var biometry: BiometryCheck
     var client: VaultClient
     private let tokens: TokenStore
     private let hostTokenStore: HostTokenStore
@@ -342,6 +354,8 @@ final class AppModel {
     /// `hostTokens`. A token Go refuses (or a Keychain failure) is skipped
     /// and reported; the GitHub token never depends on them.
     private func applyHostTokens(to client: VaultClient) -> UIMessage? {
+        // K2: which signed data this build trusts (the family CheckUpdate gets).
+        try? client.setAppFamily(AppUpdateIdentity.fromBundle().family)
         let sshProblem = applySSHKeys(to: client)
         defer { if let sshProblem, message == nil { message = sshProblem } }
         let stored: [HostToken]
@@ -436,6 +450,7 @@ final class AppModel {
                 m.retry = { [weak self] in await self?.perform(repo, op) }
             }
             message = m
+            if case .hostKeyChanged(let r) = m.kind { await openHostKeyChange(r) }
         }
     }
 
@@ -453,6 +468,10 @@ final class AppModel {
             }
         }
         let text = error.localizedDescription
+        // Before everything else: a changed SSH host key stops the sync; only the biometric screen can re-pin.
+        if SSHText.isChanged(text), let repo {
+            return UIMessage(text: text, kind: .hostKeyChanged(repo: repo))
+        }
         if VaultErrorText.isHostToken(text) {
             return UIMessage(text: text, kind: .token)
         }
@@ -507,6 +526,7 @@ final class AppModel {
             await self.loadVaultStatus(repo)
             await self.refreshPending(repo: repo)
             self.message = UIMessage(text: SyncText.message(summary), kind: .info)
+            self.appendSSHNotices()
         }
     }
 
@@ -721,6 +741,7 @@ final class AppModel {
             await self.refreshShown(repo)
             // Go's wording, verbatim: "Updated: N new change(s) …" / "Already up to date" [+ unpushed].
             self.message = UIMessage(text: SyncText.message(summary), kind: .info)
+            self.appendSSHNotices()
         }
     }
 
@@ -1618,7 +1639,10 @@ final class AppModel {
     /// also the app switcher; LifecycleTests pins this, rc2 item 27 G). It
     /// keeps typed drafts, though (`BiometricPrompt.isShowing`, N8).
     func scenePhaseChanged(_ phase: ScenePhase) {
-        if phase == .active { reloadTokenIfMissing() }
+        if phase == .active {
+            reloadTokenIfMissing()
+            Task { await showSSHNotices() }
+        }
         let action = Self.lifecycleAction(for: phase)
         guard action.lock else { return }
         if action.dropInFlight {

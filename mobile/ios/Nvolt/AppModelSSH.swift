@@ -35,6 +35,24 @@ extension AppModel {
                 let hk = try await self.client.sshHostKey(p.info.url)
                 p.problem = nil
                 p.alternative = nil
+                if hk.listed && hk.inList {
+                    // K2: a host with a signed key list (github.com, gitlab.com): the list decides, no fingerprint
+                    // to compare and no AcceptSSHHostKey; AddRepo pins the listed key.
+                    self.pendingSSH = nil
+                    do {
+                        try await self.addWithBranchChoice(p.info.url)
+                    } catch {
+                        self.cleanupUnaddedSSHKey(p.info.url)
+                        throw error
+                    }
+                    return
+                }
+                if hk.listed {
+                    // A listed host presented a key that is not in the list: fingerprint + warning, biometric accept.
+                    p.stage = .hostKeyNotInList(hk)
+                    self.pendingSSH = p
+                    return
+                }
                 p.stage = .hostKey(hk)
                 self.pendingSSH = p
             } catch {
@@ -85,6 +103,24 @@ extension AppModel {
         }
     }
 
+    /// First connect to a listed host with a key that is NOT in the signed list: Face ID / Touch ID, then the explicit
+    /// accept call, then the add. Wired to `client.acceptNotListedSSHHostKey` (the Go call lands with the PC's next change).
+    func confirmNotInListHostKey() async {
+        guard let p = pendingSSH, case .hostKeyNotInList(let hk) = p.stage else { return }
+        await perform {
+            try await self.biometry.confirm(reason: SSHText.trustNotListedReason)
+            guard self.pendingSSH == p else { return }
+            self.pendingSSH = nil
+            do {
+                try await self.client.acceptNotListedSSHHostKey(p.info.url, key: hk.key)
+                try await self.addWithBranchChoice(p.info.url)
+            } catch {
+                self.cleanupUnaddedSSHKey(p.info.url)
+                throw error
+            }
+        }
+    }
+
     func cancelSSH() {
         guard let p = pendingSSH else { pendingSSHKey = nil; return }
         pendingSSH = nil
@@ -129,5 +165,101 @@ extension AppModel {
     /// Branch picker cancelled after an SSH confirm: the key of the never-added repo goes.
     func cancelBranchChoiceCleaningSSH() {
         if let c = pendingBranch { pendingBranch = nil; cleanupUnaddedSSHKey(c.url) }
+    }
+
+    // MARK: - Notices and the changed host key (K2)
+
+    /// Tests: swap the biometric confirmation.
+    func biometryForTest(_ b: BiometryCheck) { biometry = b }
+
+    /// Rotations re-pinned because the new key is in the signed list (Go queues them; they are cleared on read).
+    func sshNotices() -> [String] { (try? client.takeSSHNotices()) ?? [] }
+
+    /// After a sync: the notices go under the sync message.
+    func appendSSHNotices() {
+        let n = sshNotices()
+        guard !n.isEmpty, let m = message else { return }
+        message = UIMessage(text: m.text + "\n" + n.joined(separator: "\n"), kind: m.kind)
+    }
+
+    /// App foreground: any notice is shown as a banner of its own.
+    func showSSHNotices() async {
+        let n = sshNotices()
+        guard !n.isEmpty else { return }
+        message = UIMessage(text: n.joined(separator: "\n"), kind: .info)
+    }
+
+    /// A sync or push stopped on a changed host key: reads the old and new key from the host (no login) and opens the screen.
+    func openHostKeyChange(_ repo: String) async {
+        guard let url = repos.first(where: { $0.id == repo })?.url else { return }
+        do {
+            let hk = try await client.sshHostKey(url)
+            if hk.changed {
+                pendingHostKey = HostKeyChange(repo: repo, url: url, info: hk)
+            }
+        } catch {
+            // The host cannot be reached now: the banner stays; "Review host key" tries again.
+        }
+    }
+
+    func reviewHostKey(_ repo: String) async { await openHostKeyChange(repo) }
+
+    /// Cancel: the old pin stays and the sync stays stopped.
+    func cancelHostKeyChange() { pendingHostKey = nil }
+
+    /// "Trust the new key": Face ID / Touch ID first (the same class as Reveal), then, and only then, Go re-pins it
+    /// (AcceptChangedSSHHostKey; never AddRepo or Sync).
+    func trustChangedHostKey() async {
+        guard let c = pendingHostKey, c.info.changed else { return }
+        await perform(c.repo) {
+            do {
+                try await self.biometry.confirm(reason: SSHText.trustReason)
+            } catch {
+                // Cancelled or failed: nothing changes; the old pin stays.
+                throw error
+            }
+            guard self.pendingHostKey == c else { return }
+            try await self.client.acceptChangedSSHHostKey(c.url, key: c.info.key)
+            self.pendingHostKey = nil
+            self.message = UIMessage(text: "Pinned the new host key of \(c.info.host) (\(c.info.type) \(c.info.fingerprint)). "
+                + "Sync again.", kind: .info)
+        }
+    }
+
+    // MARK: - Release data (K2) and downloadable icon packs (IC3)
+
+    /// Settings > Update release data: user tap only.
+    func fetchReleaseData(channel: String) async {
+        guard !fetchingReleaseData else { return }
+        fetchingReleaseData = true
+        defer { fetchingReleaseData = false }
+        releaseDataStatus = "Fetching…"
+        await perform {
+            do {
+                let r = try await self.client.fetchReleaseData(channel: channel)
+                self.releaseDataStatus = r.text
+            } catch {
+                self.releaseDataStatus = "Release data not updated: \(error.localizedDescription)"
+                throw error
+            }
+        }
+    }
+
+    func loadDownloadablePacks() async {
+        await perform { self.downloadablePacks = try await self.client.listDownloadableIconPacks() }
+    }
+
+    /// Download button of one pack: user tap only; Go checks the size, SHA-256 and version of the signed list.
+    func downloadIconPack(_ pack: DownloadablePack) async {
+        guard !downloadingPacks.contains(pack.uuid) else { return }
+        downloadingPacks.insert(pack.uuid)
+        defer { downloadingPacks.remove(pack.uuid) }
+        await perform {
+            let p = try await self.client.downloadIconPack(uuid: pack.uuid)
+            self.downloadablePacks = try await self.client.listDownloadableIconPacks()
+            self.deviceIconPacks = try await self.client.listDeviceIconPacks()
+            self.iconRevision += 1
+            self.message = UIMessage(text: "\(p.line) downloaded to this \(self.device.noun).", kind: .info)
+        }
     }
 }

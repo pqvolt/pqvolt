@@ -199,7 +199,7 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
             guard parts.count == 2, url.hasPrefix("https://") || url.hasPrefix("ssh://") else { throw VaultError("not a GitHub repo URL: \(url)") }
             if url.hasPrefix("ssh://") {
                 guard typedState.sshKeys[url] != nil else { throw VaultError("no SSH key set for \(url)") }
-                guard typedState.acceptedHostKeys[url] != nil else { throw VaultError("SSH host key not accepted yet for \(url)") }
+                guard typedState.acceptedHostKeys[url] != nil || typedState.hostKeys[url]?.inList == true else { throw VaultError("SSH host key not accepted yet for \(url)") }
             }
             let id = parts.joined(separator: "_")
             // Go AddRepoWithVault: the clone must be the QR's signed vault.
@@ -420,6 +420,9 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     func sync(_ repoID: String) async throws -> String {
         try await locked {
             if let e = syncErrors[repoID] { throw VaultError(e) }
+            if typedState.syncChangedKey[repoID] != nil {
+                throw VaultError("SSH host key changed: example.com presented ssh-ed25519 SHA256:new, but this repo pinned ssh-ed25519 SHA256:old; the sync stopped.")
+            }
             try requireTrusted(repoID)
             if let r = rewrites[repoID] {
                 throw VaultError("history rewritten: the remote branch \(r.branch) no longer contains commit "
@@ -967,6 +970,14 @@ fileprivate struct FakeTypedState {
     var hostKeys: [String: SSHHostKeyInfo] = [:]
     var acceptedHostKeys: [String: String] = [:]
     var sshUnreachable: Set<String> = []
+    var family = ""
+    var notices: [String] = []
+    var releaseData = ReleaseDataResult(updated: true, release: "v1.0.25.3-rc2", build: 7, kept: 7, hosts: 3, iconPacks: 2)
+    var fetchError: String?
+    var changedAccepted: [String: String] = [:]
+    var downloadable: [DownloadablePack] = []
+    var downloadError: String?
+    var syncChangedKey: [String: String] = [:]
 }
 
 extension FakeVaultClient {
@@ -1406,6 +1417,49 @@ extension FakeVaultClient {
             guard let info = typedState.hostKeys[url] else {
                 return SSHHostKeyInfo(url: url, host: "example.com", type: "ssh-ed25519",
                                       fingerprint: "SHA256:FakeFingerprint0123456789", key: "ssh-ed25519 AAAAfake")
+            }
+            return info
+        }
+    }
+
+    /// Tests: the app family Go was given.
+    var appFamily: String { mu.withLock { typedState.family } }
+    /// Tests: the notices TakeSSHNotices returns next.
+    func queueNotices(_ n: [String]) { mu.withLock { typedState.notices = n } }
+    func setReleaseData(_ r: ReleaseDataResult, error: String? = nil) { mu.withLock { typedState.releaseData = r; typedState.fetchError = error } }
+    func setDownloadable(_ p: [DownloadablePack], error: String? = nil) { mu.withLock { typedState.downloadable = p; typedState.downloadError = error } }
+    /// Tests: Sync of `repoID` fails with the changed-host-key error until the new key is accepted.
+    func setSyncHostKeyChanged(_ repoID: String, url: String) { mu.withLock { typedState.syncChangedKey[repoID] = url } }
+    var changedKeysAccepted: [String: String] { mu.withLock { typedState.changedAccepted } }
+
+    func setAppFamily(_ family: String) throws { mu.withLock { typedState.family = family } }
+    func takeSSHNotices() throws -> [String] { mu.withLock { defer { typedState.notices = [] }; return typedState.notices } }
+    func fetchReleaseData(channel: String) async throws -> ReleaseDataResult {
+        try await locked {
+            typedState.log.append("fetchReleaseData \(channel)")
+            if let e = typedState.fetchError { throw VaultError(e) }
+            return typedState.releaseData
+        }
+    }
+    func acceptChangedSSHHostKey(_ url: String, key: String) async throws {
+        try await locked {
+            typedState.log.append("acceptChangedSSHHostKey \(url)")
+            typedState.changedAccepted[url] = key
+            typedState.hostKeys[url] = nil
+            for (r, u) in typedState.syncChangedKey where u == url { typedState.syncChangedKey[r] = nil }
+        }
+    }
+    func listDownloadableIconPacks() async throws -> [DownloadablePack] { try await locked { typedState.downloadable } }
+    func downloadIconPack(uuid: String) async throws -> IconPackInfo {
+        try await locked {
+            typedState.log.append("downloadIconPack \(uuid)")
+            if let e = typedState.downloadError { throw VaultError(e) }
+            guard let p = typedState.downloadable.first(where: { $0.uuid == uuid }) else { throw VaultError("unlisted pack") }
+            let info = IconPackInfo(source: "device", uuid: uuid, name: p.name, version: p.version, icons: 5)
+            typedState.devicePacks.append(info)
+            typedState.downloadable = typedState.downloadable.map {
+                $0.uuid == uuid ? DownloadablePack(uuid: $0.uuid, name: $0.name, version: $0.version, homepage: $0.homepage,
+                                                   licence: $0.licence, size: $0.size, installed: $0.version) : $0
             }
             return info
         }

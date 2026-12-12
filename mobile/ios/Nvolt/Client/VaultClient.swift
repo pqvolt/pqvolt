@@ -765,6 +765,23 @@ protocol VaultClient: Sendable {
     func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo
     /// The explicit accept: the next add of `url` connects only to a server presenting exactly `key`.
     func acceptSSHHostKey(_ url: String, key: String) async throws
+
+    // MARK: rc2 K2 / IC3: signed release data
+
+    /// Which signed data the client trusts (same value as CheckUpdate's family): "release" or "dev".
+    func setAppFamily(_ family: String) throws
+    /// User tap only: the signed release data (listed SSH host keys, icon packs) of the followed channel.
+    func fetchReleaseData(channel: String) async throws -> ReleaseDataResult
+    /// Host key rotations re-pinned because the new key is in the signed list; cleared on read.
+    func takeSSHNotices() throws -> [String]
+    /// Re-pins a CHANGED host key of an added repo. Only after a biometric confirmation, never through add or sync.
+    func acceptChangedSSHHostKey(_ url: String, key: String) async throws
+    func listDownloadableIconPacks() async throws -> [DownloadablePack]
+    /// User tap only: downloads the listed pack (size, sha256 and version are checked by Go) as a device pack.
+    func downloadIconPack(uuid: String) async throws -> IconPackInfo
+    /// First connect to a listed host whose key is NOT in the signed list: the explicit accept, only after a biometric
+    /// confirmation. The exact Go call arrives with the PC's next change (default: not available).
+    func acceptNotListedSSHHostKey(_ url: String, key: String) async throws
 }
 
 /// New SSH deploy keys and the port-443 form of an SSH URL (Go).
@@ -831,6 +848,13 @@ extension VaultClient {
     func setSSHKey(url: String, pem: Data?) throws { throw missing() }
     func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo { throw missing() }
     func acceptSSHHostKey(_ url: String, key: String) async throws { throw missing() }
+    func setAppFamily(_ family: String) throws {}
+    func fetchReleaseData(channel: String) async throws -> ReleaseDataResult { throw missing() }
+    func takeSSHNotices() throws -> [String] { [] }
+    func acceptChangedSSHHostKey(_ url: String, key: String) async throws { throw missing() }
+    func listDownloadableIconPacks() async throws -> [DownloadablePack] { [] }
+    func downloadIconPack(uuid: String) async throws -> IconPackInfo { throw missing() }
+    func acceptNotListedSSHHostKey(_ url: String, key: String) async throws { throw missing() }
 }
 
 /// Error strings of pkg/mobile the UI reacts to.
