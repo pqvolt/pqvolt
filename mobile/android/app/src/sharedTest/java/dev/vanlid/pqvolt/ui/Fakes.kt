@@ -17,6 +17,8 @@ import dev.vanlid.pqvolt.vault.TokenStore
 import dev.vanlid.pqvolt.vault.DotEnvExport
 import dev.vanlid.pqvolt.vault.OtpEntry
 import dev.vanlid.pqvolt.vault.OtpIcon
+import dev.vanlid.pqvolt.vault.SshKeyPair
+import dev.vanlid.pqvolt.vault.MemSshKeyStore
 import dev.vanlid.pqvolt.vault.VaultClient
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -86,6 +88,14 @@ class FakeVaultClient : VaultClient {
     override fun addRepo(url: String, vaultId: String?): String {
         calls += if (vaultId == null) "addRepo:$url" else "addRepo:$url:vault=$vaultId"
         addRepoError?.let { throw Exception(it) }
+        if (url.startsWith("ssh://")) {
+            sshAddError?.let { throw Exception(it) }
+            if (acceptedHostKey == null) throw Exception("SSH host key not accepted yet")
+            if (sshKeysSet[url] == null) throw Exception("no SSH key set")
+            val id = url.removePrefix("ssh://git@").replace(Regex("[/:]"), "_").removeSuffix(".git")
+            repos = org.json.JSONArray(repos).put(org.json.JSONObject(mapOf("id" to id, "url" to url, "kind" to "org"))).toString()
+            return id
+        }
         val template = signedTemplates[url]
         if (vaultId != null) {
             if (template == null) throw Exception("signed vault: the QR code names a signed vault but this repository is not signed: not added")
@@ -534,6 +544,34 @@ class FakeVaultClient : VaultClient {
         return t.bytes.copyOf()
     }
 
+    // --- rc2 K: SSH ---
+
+    val sshKeysSet = mutableMapOf<String, ByteArray?>()
+    var sshHostKeyError: String? = null
+    var sshHostPinned = ""
+    var sshAlternative = ""
+    var acceptedHostKey: String? = null
+    var sshAddError: String? = null
+    override fun generateSshKey(name: String): SshKeyPair {
+        typedCalls += "generateSshKey:$name"
+        return SshKeyPair("ssh-ed25519 AAAAFAKE pqvolt-$name", "PRIVATE-PEM".toByteArray())
+    }
+    override fun setSshKey(url: String, pem: ByteArray?) {
+        typedCalls += "setSshKey:$url:${if (pem == null) "nil" else "key"}"
+        if (pem == null) sshKeysSet.remove(url) else sshKeysSet[url] = pem.copyOf()
+    }
+    override fun sshHostKey(url: String): String {
+        typedCalls += "sshHostKey:$url"
+        sshHostKeyError?.let { throw Exception(it) }
+        if (sshKeysSet[url] == null) throw Exception("no SSH key set")
+        return """{"url":"$url","host":"git.example.org","port":22,"type":"ssh-ed25519","fingerprint":"SHA256:FAKEFINGERPRINT","key":"ssh-ed25519 AAAAHOST","pinned":"$sshHostPinned"}"""
+    }
+    override fun acceptSshHostKey(url: String, key: String) {
+        typedCalls += "acceptSshHostKey:$url:$key"
+        acceptedHostKey = key
+    }
+    override fun sshAlternativeUrl(url: String): String = if (url.contains(":443")) "" else sshAlternative
+
     // --- branches (AP1/AP2) ---
 
     /** ListRemoteBranches JSON per URL (default: one branch "main", not empty). */
@@ -813,6 +851,7 @@ class Harness(
     val ids: MemMachineIdStore = MemMachineIdStore(),
     naming: Naming = FakeNaming(),
     val hostTokens: MemHostTokenStore = MemHostTokenStore(),
+    val sshKeys: MemSshKeyStore = MemSshKeyStore(),
     /** Settings > Check for updates; null = the unavailable default (UpdateFakes.kt has the fakes). */
     updates: UpdateState? = null,
     /** Settings > Lock app (rc1 A11); null = off (AppLock.disabled). */
@@ -828,6 +867,7 @@ class Harness(
         tokens = tokens,
         ids = ids,
         hostTokens = hostTokens,
+        sshKeys = sshKeys,
         naming = naming,
         main = Dispatchers.Unconfined,
         io = io,
@@ -956,7 +996,10 @@ val REPO_URLS = mapOf(
     "https://git.example.com:8443/team/vault" to RepoUrlInfo("https://git.example.com:8443/team/vault", "git.example.com:8443", false, "oauth2"),
     "https://bitbucket.org/ws/vault" to RepoUrlInfo("https://bitbucket.org/ws/vault", "bitbucket.org", false, "x-token-auth"),
     SIGNED_URL to RepoUrlInfo(SIGNED_URL, "github.com", true, "x-access-token"),
+    SSH_URL to RepoUrlInfo(SSH_CANON, "git.example.org", false, "", ssh = true, port = 22),
 )
+const val SSH_URL = "git@git.example.org:acme/ssh-vault.git"
+const val SSH_CANON = "ssh://git@git.example.org/acme/ssh-vault.git"
 const val BAD_REPO_URL = "http://gitlab.com/acme/vault"
 /** The start of Go's refusal of [BAD_REPO_URL]. */
 const val BAD_REPO_URL_ERROR = "invalid repo URL: only https:// URLs are supported"

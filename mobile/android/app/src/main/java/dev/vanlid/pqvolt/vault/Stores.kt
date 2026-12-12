@@ -90,3 +90,28 @@ internal fun writeAtomic(target: File, data: ByteArray) {
         throw java.io.IOException("could not save ${target.name}")
     }
 }
+
+/**
+ * rc2 K: the deploy key (OpenSSH private key PEM) of each SSH repo, keyed by the repo's canonical URL (the same key
+ * Go's SetSSHKey uses). Encrypted at rest, never in plaintext prefs, logs or backups. [pem] is the caller's to zero.
+ */
+interface SshKeyStore {
+    /** Every stored (url, pem). */
+    fun list(): List<SshKey>
+    fun save(url: String, pem: ByteArray)
+    /** Forgets [url]'s key (Remove repo, a cancelled or failed add); a missing one is fine. */
+    fun remove(url: String)
+}
+
+/** One stored deploy key; [pem] never appears in [toString]. */
+class SshKey(val url: String, val pem: ByteArray) {
+    override fun toString(): String = "SshKey(url=$url, pem=<hidden>)"
+}
+
+/** Memory only (tests and the default of screens without SSH). */
+class MemSshKeyStore : SshKeyStore {
+    val keys = linkedMapOf<String, ByteArray>()
+    override fun list() = keys.map { SshKey(it.key, it.value.copyOf()) }
+    override fun save(url: String, pem: ByteArray) { keys[url] = pem.copyOf() }
+    override fun remove(url: String) { keys.remove(url)?.fill(0) }
+}

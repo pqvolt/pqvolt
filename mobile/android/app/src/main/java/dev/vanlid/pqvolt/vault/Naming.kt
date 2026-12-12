@@ -64,7 +64,15 @@ data class MachineLink(val id: String, val code: String)
  * uses, whether it is [github] (the app's GitHub token), and the host's
  * default token [username].
  */
-data class RepoUrlInfo(val url: String, val host: String, val github: Boolean, val username: String)
+data class RepoUrlInfo(
+    val url: String,
+    val host: String,
+    val github: Boolean,
+    val username: String,
+    /** rc2 K: an SSH URL (git@host:owner/repo.git, ssh://...): a deploy key and a host key confirmation come first. */
+    val ssh: Boolean = false,
+    val port: Int = 0,
+)
 
 /** [Naming] over the gomobile functions (pkg/mobile). */
 object GoNaming : Naming {
@@ -94,7 +102,7 @@ object GoNaming : Naming {
 
     override fun repoUrlInfo(url: String): RepoUrlInfo {
         val o = JSONObject(Mobile.repoURLInfo(url))
-        return RepoUrlInfo(o.getString("url"), o.getString("host"), o.getBoolean("github"), o.getString("username"))
+        return RepoUrlInfo(o.getString("url"), o.getString("host"), o.getBoolean("github"), o.getString("username"), o.optBoolean("ssh"), o.optInt("port"))
     }
 
     override fun repoLink(repo: String, token: String?, vaultId: String?): String =

@@ -49,6 +49,11 @@ fun ReposScreen(state: AppState) {
             HostTokenForm(state, pending)
             return@Column
         }
+        val ssh = state.sshSetup
+        if (ssh != null) {
+            SshSetupForm(state, ssh)
+            return@Column
+        }
         if (!state.hasToken) Text("Set a GitHub token in Settings first.", Modifier.padding(vertical = 4.dp))
         OutlinedTextField(
             value = url,
@@ -63,7 +68,8 @@ fun ReposScreen(state: AppState) {
             modifier = Modifier.padding(vertical = 4.dp),
         ) { Text("Add repo") }
         Text(
-            "GitHub: https://github.com/owner/repo. Other git hosts (GitLab, Gitea, Bitbucket, self-hosted): their https URL.",
+            "GitHub: https://github.com/owner/repo. Other git hosts (GitLab, Gitea, Bitbucket, self-hosted): their https URL. " +
+                "Or an SSH URL (git@host:owner/repo.git): pqvolt makes a deploy key for it.",
             style = MaterialTheme.typography.bodySmall,
         )
         ItemList(
@@ -73,6 +79,70 @@ fun ReposScreen(state: AppState) {
         ) { state.open(Screen.Repo(it.id)) }
     }
     state.pendingBranch?.let { BranchPickerDialog(it, onPick = { b -> state.confirmBranch(b) }, onCancel = { state.cancelBranch() }) }
+}
+
+const val SSH_PUBLIC_KEY_TAG = "sshPublicKey"
+const val SSH_COPY_TAG = "sshCopyKey"
+const val SSH_CONTINUE_TAG = "sshContinue"
+const val SSH_ALTERNATIVE_TAG = "sshAlternative"
+const val SSH_TRUST_TAG = "sshTrust"
+const val SSH_FINGERPRINT_TAG = "sshFingerprint"
+
+/** What the deploy-key step tells the user to do (the same meaning on iOS). */
+const val SSH_DEPLOY_HINT = "Add this public key as a deploy key WITH WRITE ACCESS in the repo's settings (GitHub: Settings > " +
+    "Deploy keys > Add deploy key, tick Allow write access). Its private half stays on this phone, encrypted."
+
+/**
+ * rc2 K: adding a repo over SSH, one step at a time (inline, not a dialog: the window is FLAG_SECURE). Step 1 shows the
+ * new deploy key's public line (not secret) to give the host; step 2 shows the server's host key type and fingerprint
+ * and asks to compare it with the host's published one. A host key that changes later is refused, with no override.
+ */
+@Composable
+private fun SshSetupForm(state: AppState, s: AppState.SshSetup) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(Modifier.padding(vertical = 8.dp).verticalScroll(rememberScrollState())) {
+        Text("SSH repo", style = MaterialTheme.typography.titleMedium)
+        Text(s.url, style = MaterialTheme.typography.bodySmall)
+        if (s.phase == AppState.SshPhase.DEPLOY_KEY) {
+            Text("Deploy key", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+            Text(s.publicKey, Modifier.padding(vertical = 4.dp).testTag(SSH_PUBLIC_KEY_TAG), style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            Text(SSH_DEPLOY_HINT, style = MaterialTheme.typography.bodySmall)
+            if (s.problem.isNotEmpty()) Text(s.problem, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+            ActionRow {
+                OutlinedButton(
+                    onClick = {
+                        context.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("pqvolt deploy key (public)", s.publicKey))
+                    },
+                    modifier = Modifier.testTag(SSH_COPY_TAG),
+                ) { Text("Copy key") }
+                Button(onClick = { state.sshContinue() }, enabled = !state.busy, modifier = Modifier.testTag(SSH_CONTINUE_TAG)) { Text("I added the key") }
+            }
+            if (s.alternative.isNotEmpty()) {
+                OutlinedButton(onClick = { state.sshUseAlternative() }, enabled = !state.busy, modifier = Modifier.testTag(SSH_ALTERNATIVE_TAG)) {
+                    Text("Try port 443 instead")
+                }
+                Text(s.alternative, style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            val h = s.host
+            Text("Server host key", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+            if (h != null) {
+                Text("${h.host}: ${h.type}", Modifier.padding(top = 4.dp))
+                Text(h.fingerprint, Modifier.testTag(SSH_FINGERPRINT_TAG), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+            Text(
+                "Compare this fingerprint with the one your git host publishes. Trust it only if they are equal: it is pinned " +
+                    "for this repo, and a different key later is refused (remove the repo and add it again).",
+                Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            ActionRow {
+                Button(onClick = { state.sshTrust() }, enabled = !state.busy, modifier = Modifier.testTag(SSH_TRUST_TAG)) { Text("Trust and add") }
+            }
+        }
+        TextButton(onClick = { state.cancelSsh() }) { Text("Cancel") }
+    }
 }
 
 const val BRANCH_DIALOG_TAG = "branchPicker"

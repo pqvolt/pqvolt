@@ -231,3 +231,17 @@ data class BranchList(val default: String, val branches: List<String>, val empty
         }
     }
 }
+
+/** Go GenerateSSHKey: the public line (shown, not secret) and the private key PEM (stored encrypted, then zeroed). */
+class SshKeyPair(val publicKey: String, val privatePem: ByteArray) {
+    override fun toString() = "SshKeyPair(publicKey=$publicKey, privatePem=<hidden>)"
+}
+
+/** Go SSHHostKey: what the server presented. [pinned] "" (not added), "same" or "changed". */
+data class SshHostKey(val url: String, val host: String, val port: Int, val type: String, val fingerprint: String, val key: String, val pinned: String) {
+    companion object {
+        fun parse(json: String): SshHostKey = JSONObject(json).let {
+            SshHostKey(it.optString("url"), it.optString("host"), it.optInt("port"), it.optString("type"), it.optString("fingerprint"), it.optString("key"), it.optString("pinned"))
+        }
+    }
+}

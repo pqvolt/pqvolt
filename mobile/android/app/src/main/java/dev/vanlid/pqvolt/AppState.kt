@@ -34,6 +34,9 @@ import dev.vanlid.pqvolt.vault.RemovalPlan
 import dev.vanlid.pqvolt.vault.RepoUrlInfo
 import dev.vanlid.pqvolt.vault.RewriteInfo
 import dev.vanlid.pqvolt.vault.SecretEntry
+import dev.vanlid.pqvolt.vault.MemSshKeyStore
+import dev.vanlid.pqvolt.vault.SshHostKey
+import dev.vanlid.pqvolt.vault.SshKeyStore
 import dev.vanlid.pqvolt.vault.SecretKind
 import dev.vanlid.pqvolt.vault.TokenStore
 import dev.vanlid.pqvolt.vault.VaultClient
@@ -241,6 +244,8 @@ class AppState(
     val updates: UpdateState = UpdateState.unavailable(main, io),
     /** Settings > Lock app with fingerprint (rc1 A11); off by default. */
     val appLock: AppLock = AppLock.disabled(main, io),
+    /** rc2 K: the deploy keys of the SSH repos (encrypted at rest). */
+    private val sshKeys: SshKeyStore = MemSshKeyStore(),
     /** Epoch milliseconds; the OTP countdown reads it (tests pass a fake). */
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -604,6 +609,10 @@ class AppState(
     fun addRepo(url: String) = launchOp {
         pendingHost = null
         val info = naming.repoUrlInfo(url.trim())
+        if (info.ssh) {
+            startSsh(info.url)
+            return@launchOp
+        }
         if (!info.github && hosts.none { it.first == info.host }) {
             pendingHost = info
             return@launchOp
@@ -654,7 +663,155 @@ class AppState(
     }
 
     fun cancelBranch() {
+        val c = pendingBranch
         pendingBranch = null
+        if (c != null) launchOp { dropUnusedSshKey(c.url) }
+    }
+
+    // --- rc2 K: SSH deploy keys ----------------------------------------------------------------------------------
+
+    /** Where an SSH add is: showing the new public key, or asking to trust the server's host key. */
+    enum class SshPhase { DEPLOY_KEY, HOST_KEY }
+
+    /**
+     * The SSH add in progress (null = none). [publicKey] is the line to give the host (not secret); [host] what the server
+     * presented (HOST_KEY); [alternative] a port-443 URL to try when port 22 did not connect; [problem] why the last step failed.
+     */
+    class SshSetup(
+        val url: String,
+        val publicKey: String,
+        val phase: SshPhase,
+        val host: SshHostKey? = null,
+        val alternative: String = "",
+        val problem: String = "",
+    )
+
+    var sshSetup by mutableStateOf<SshSetup?>(null); private set
+    /** The new private key between "generated" and "stored": memory only, zeroed at the end of the add. */
+    private var sshPem: ByteArray? = null
+
+    /** An SSH repo URL was typed: a new Ed25519 deploy key for this repo; the user adds its public line to the host first. */
+    private suspend fun startSsh(url: String) {
+        endSsh()
+        val pair = withContext(io) { requireClient().generateSshKey(sshRepoName(url)) }
+        sshPem = pair.privatePem
+        sshSetup = SshSetup(url, pair.publicKey, SshPhase.DEPLOY_KEY)
+    }
+
+    /**
+     * "I added the key": the private key is stored encrypted and given to Go for that URL, then the server's host key
+     * is read (nothing is sent to log in). A failure stays on this step (with the port-443 URL when there is one).
+     */
+    fun sshContinue() {
+        val s = sshSetup ?: return
+        val pem = sshPem ?: return
+        launchOp {
+            withContext(io) { sshKeys.save(s.url, pem) }
+            sshReadHostKey(s, pem)
+        }
+    }
+
+    private suspend fun sshReadHostKey(s: SshSetup, pem: ByteArray) {
+        val c = requireClient()
+        withContext(io) { c.setSshKey(s.url, pem) }
+        try {
+            val hk = SshHostKey.parse(withContext(io) { c.sshHostKey(s.url) })
+            if (hk.pinned == "changed") {
+                sshSetup = SshSetup(s.url, s.publicKey, SshPhase.DEPLOY_KEY, problem = "The host key of ${hk.host} is not the one pinned for this repo: refused. Remove the repo and add it again if the change is expected.")
+            } else {
+                sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk)
+            }
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            val alt = runCatching { withContext(io) { c.sshAlternativeUrl(s.url) } }.getOrDefault("")
+            sshSetup = SshSetup(s.url, s.publicKey, SshPhase.DEPLOY_KEY, alternative = alt, problem = e.message?.takeIf { it.isNotBlank() } ?: "could not read the host key")
+        }
+    }
+
+    /** One tap: the same key, the port-443 URL. The key is stored for that URL too; the port-22 entry goes. */
+    fun sshUseAlternative() {
+        val s = sshSetup ?: return
+        val pem = sshPem ?: return
+        if (s.alternative.isEmpty()) return
+        launchOp {
+            withContext(io) {
+                sshKeys.save(s.alternative, pem)
+                sshKeys.remove(s.url)
+            }
+            runCatching { withContext(io) { requireClient().setSshKey(s.url, null) } }
+            sshReadHostKey(SshSetup(s.alternative, s.publicKey, SshPhase.DEPLOY_KEY), pem)
+        }
+    }
+
+    /**
+     * "Trust and add": the user compared the fingerprint with the host's published one. Only this accepts the key
+     * (Go then connects only to a server presenting exactly it and pins it when the add works); a changed key later is
+     * refused by Go with no override. A failed add forgets the stored key.
+     */
+    fun sshTrust() {
+        val s = sshSetup ?: return
+        val hk = s.host ?: return
+        if (s.phase != SshPhase.HOST_KEY) return
+        launchOp {
+            val c = requireClient()
+            val added = try {
+                withContext(io) { c.acceptSshHostKey(s.url, hk.key) }
+                addOrAskBranch(s.url)
+            } catch (e: Exception) {
+                dropSshKey(s.url)
+                endSsh()
+                throw e
+            }
+            endSsh()
+            if (added != null) finishAdd(added)
+        }
+    }
+
+    /** Cancel at any step: nothing is added and the stored key (if any) is forgotten. */
+    fun cancelSsh() {
+        val s = sshSetup ?: return
+        endSsh()
+        launchOp { dropUnusedSshKey(s.url) }
+    }
+
+    private fun endSsh() {
+        sshSetup = null
+        sshPem?.fill(0)
+        sshPem = null
+    }
+
+    /** Forgets [url]'s stored key and Go's copy. */
+    private suspend fun dropSshKey(url: String) {
+        withContext(io) {
+            runCatching { sshKeys.remove(url) }
+            runCatching { client?.setSshKey(url, null) }
+        }
+    }
+
+    /** [dropSshKey] unless a repo with that URL exists (a cancelled add must not delete a working repo's key). */
+    private suspend fun dropUnusedSshKey(url: String) {
+        if (repos.none { it.url == url }) dropSshKey(url)
+    }
+
+    /** Every new Client gets the deploy key of each SSH repo again (Go keeps them in memory only). */
+    private suspend fun applySshKeys(c: VaultClient) {
+        val stored = try {
+            withContext(io) { sshKeys.list() }
+        } catch (e: HardwareUnavailable) {
+            throw e
+        } catch (e: Exception) {
+            message = UiMessage("The stored SSH keys could not be read: SSH repos need a new deploy key", UiMessage.Kind.ERROR)
+            return
+        }
+        for (k in stored) {
+            try {
+                withContext(io) { c.setSshKey(k.url, k.pem) }
+            } catch (e: Exception) {
+                message = UiMessage("The SSH key of ${k.url} was not used: ${e.message}", UiMessage.Kind.ERROR)
+            } finally {
+                k.pem.fill(0)
+            }
+        }
     }
 
     /**
@@ -749,6 +906,7 @@ class AppState(
             }
         }
         hosts = applied.map { it.host to it.username }
+        applySshKeys(c)
         return c
     }
 
@@ -1998,7 +2156,9 @@ class AppState(
     fun removeRepo(repoId: String) = launchOp(repoId) {
         val c = requireClient()
         val mid = withContext(io) { ids.load(repoId) }
+        val sshUrl = repos.firstOrNull { it.id == repoId }?.url
         withContext(io) { c.removeRepo(repoId) }
+        if (sshUrl != null) dropSshKey(sshUrl) // an SSH repo's deploy key goes with it
         val others = repos.map { it.id }.filter { it != repoId }
         withContext(io) {
             blobs.remove(repoId)
@@ -2052,6 +2212,7 @@ class AppState(
             }
             unlocked = emptySet()
             dropSecrets()
+            runCatching { applySshKeys(fresh) }
             client = fresh
             withContext(io) { old.lock() }
             hasToken = true
@@ -2065,6 +2226,7 @@ class AppState(
         dropSecrets()
         dropTyped()
         dropQrToken()
+        cancelSsh()
         // Review 25.4 D-N5 / D-N6: the .env check of a dropped text, and a scanned link (it may hold a token).
         dotenvPreview = null
         pendingLink = null
@@ -2158,6 +2320,9 @@ class AppState(
         }
 
         /** AP1: shown after a repo without commits was added (Go started it). */
+        /** The repo name an SSH URL ends in ("git@host:o/r.git" -> "r"), for the deploy key's comment. */
+        fun sshRepoName(url: String): String = url.trimEnd('/').substringAfterLast('/').substringAfterLast(':').removeSuffix(".git")
+
         const val REPO_STARTED = "This repository had no commits, so pqvolt started it: one empty first commit, pushed to the branch."
         const val UNSUPPORTED_TYPE = "This is a value of a newer pqvolt type that this app cannot show: update pqvolt."
 

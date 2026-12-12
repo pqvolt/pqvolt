@@ -160,6 +160,19 @@ interface VaultClient {
     /** A file secret's bytes or an icon pack's ZIP: handed to a save sink at once and zeroed; anything else is refused. */
     fun secretBytes(repoId: String, project: String, environment: String, key: String): ByteArray
 
+    // --- rc2 K: SSH deploy keys ------------------------------------------------------------------------------------
+
+    /** A new Ed25519 deploy key for ONE repo named [name]: the public line to show and the private PEM to store. */
+    fun generateSshKey(name: String): SshKeyPair
+    /** Sets the deploy key of exactly that SSH repo URL (memory only); null/empty removes it. */
+    fun setSshKey(url: String, pem: ByteArray?)
+    /** Go SSHHostKey JSON: reads the server's host key without logging in; parse with [SshHostKey.parse]. */
+    fun sshHostKey(url: String): String
+    /** The explicit accept step: the next add of [url] connects only to a server presenting exactly [key]. */
+    fun acceptSshHostKey(url: String, key: String)
+    /** The port-443 URL for github.com / gitlab.com on port 22, else "". */
+    fun sshAlternativeUrl(url: String): String
+
     // --- rc2 branches (AP1/AP2) -------------------------------------------------------------------------------------
 
     /** Go ListRemoteBranches JSON {"default","branches","empty"} (nothing cloned); parse with [BranchList.parse]. */
@@ -491,6 +504,12 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
         c.fileSecretInfo(repoId, project, environment, key)
     override fun secretBytes(repoId: String, project: String, environment: String, key: String): ByteArray =
         c.secretBytes(repoId, project, environment, key)
+    override fun generateSshKey(name: String): SshKeyPair =
+        Mobile.generateSSHKey(name).let { SshKeyPair(it.publicKey, it.privatePEM) }
+    override fun setSshKey(url: String, pem: ByteArray?) = c.setSSHKey(url, pem)
+    override fun sshHostKey(url: String): String = c.sshHostKey(url)
+    override fun acceptSshHostKey(url: String, key: String) = c.acceptSSHHostKey(url, key)
+    override fun sshAlternativeUrl(url: String): String = Mobile.sshAlternativeURL(url)
     override fun listRemoteBranches(url: String): String = c.listRemoteBranches(url)
     override fun addRepoOnBranch(url: String, branch: String): String = c.addRepoOnBranch(url, branch)
     override fun listBranches(repoId: String): String = c.listBranches(repoId)
