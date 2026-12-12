@@ -148,6 +148,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Decide
@@ -221,6 +222,8 @@ jobs:
     runs-on: ${{ needs.gate.outputs.linux_runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -245,6 +248,9 @@ jobs:
           .github/scripts/test-signed-apk.sh
           .github/scripts/test-promote-fetch.sh
           .github/scripts/test-refuse-run-binaries.sh
+          .github/scripts/test-refuse-undeclared-artifacts.sh
+          .github/scripts/test-check-gradle-wrapper.sh
+          .github/scripts/check-gradle-wrapper.sh
           .github/scripts/test-rerun-not-acquired.sh
           .github/scripts/test-wolf-bump-pr.sh
           .github/scripts/test-wolf-pins.sh
@@ -342,6 +348,8 @@ jobs:
         part: [rest, 1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # softhsm2 provides the test token; opensc provides pkcs11-tool. The
       # integration tests provision their own isolated SoftHSM token in-code
@@ -403,6 +411,8 @@ jobs:
     runs-on: ${{ needs.gate.outputs.linux_runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -444,6 +454,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # The module and the package versions (go-setup key-extra: a new
       # SoftHSM2/OpenSC starts from an empty Go test cache).
@@ -527,6 +539,8 @@ jobs:
         runner: ${{ fromJSON(needs.gate.outputs.swtpm_runners) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # The swtpm tests run with -count=1 (never from the test cache); the
       # cache still saves compiling the test binaries and the smoke build.
@@ -673,6 +687,8 @@ jobs:
         os: ${{ fromJSON(needs.gate.outputs.probe_os) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -729,6 +745,8 @@ jobs:
     runs-on: ${{ needs.gate.outputs.linux_runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -775,6 +793,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -818,6 +838,8 @@ jobs:
 
       - if: steps.secrets.outputs.have == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - if: steps.secrets.outputs.have == 'true'
         uses: ./.github/actions/go-setup
@@ -853,6 +875,8 @@ jobs:
       NDK_VERSION: "28.2.13676358"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # Source guard of the secret text fields, Android and iOS (seconds; the
       # checks job runs it too, but not on a mobile-only change).
@@ -988,6 +1012,8 @@ jobs:
       SIM_NAME: iPhone 17
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # scripts/ios-build.sh test boots it again (no-op) and waits for
       # `simctl bootstatus` before it builds; SIM_UDID makes it use this one.
@@ -1092,6 +1118,8 @@ jobs:
       NDK_VERSION: "28.2.13676358"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -1169,6 +1197,69 @@ jobs:
       # (repairs the launcher/SystemUI if not), then runs the tests; a failed
       # first attempt is retried once with a ::warning:: and its reports and
       # device focus state kept (uploaded below).
+      # R-R10: AVD snapshot cache. A cached AVD with a quick-boot snapshot
+      # saves the cold boot. Key: AVD parameters + the runner image version +
+      # the preinstalled emulator revision (a newer emulator cannot load an
+      # older snapshot, and would cold boot anyway). Default-safe: the main
+      # step below boots from the snapshot only when the cache hit or the
+      # generation step succeeded; any other case (miss + failed generation)
+      # runs exactly the old way (new AVD, -no-snapshot). The window-focus
+      # probe in android-emulator-tests.sh runs either way.
+      - name: AVD cache key
+        id: avd-key
+        run: |
+          rev=$(sed -n 's/^Pkg.Revision=//p' "${ANDROID_HOME:-/nonexistent}/emulator/source.properties" 2>/dev/null | head -1 || true)
+          echo "key=avd-v1-api34-x86_64-google_apis-pixel_6-${ImageVersion:-unknown}-emu${rev:-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the AVD snapshot
+        id: avd-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: ${{ steps.avd-key.outputs.key }}
+
+      # Miss: boot once without -no-snapshot, so the emulator saves a
+      # quick-boot snapshot on exit. A failure here never fails the job.
+      - name: Create the AVD and its snapshot (cache miss)
+        id: avd-gen
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "AVD snapshot generated"
+
+      - name: Save the AVD snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true' && steps.avd-gen.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: ${{ steps.avd-key.outputs.key }}
+
+      - name: Boot mode
+        id: avd
+        env:
+          HIT: ${{ steps.avd-cache.outputs.cache-hit }}
+          GEN: ${{ steps.avd-gen.outcome }}
+        run: |
+          if [ "$HIT" = true ] || [ "$GEN" = success ]; then
+            echo "snapshot=true" >> "$GITHUB_OUTPUT"
+            echo "AVD: quick boot from the snapshot (cache hit=${HIT:-false}, generated=$GEN)"
+          else
+            echo "snapshot=false" >> "$GITHUB_OUTPUT"
+            echo "AVD: new AVD, no snapshot (as before the cache)"
+          fi
+
       - name: connectedDebugAndroidTest (emulator API 34, x86_64)
         id: emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -1177,8 +1268,8 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          force-avd-creation: true
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          force-avd-creation: ${{ steps.avd.outputs.snapshot != 'true' }}
+          emulator-options: -no-window ${{ steps.avd.outputs.snapshot == 'true' && '-no-snapshot-save' || '-no-snapshot' }} -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           working-directory: mobile/android
           script: ../../scripts/android-emulator-tests.sh --no-daemon -Pnvolt.aar="$RUNNER_TEMP/nvoltcore.aar"
@@ -1226,6 +1317,8 @@ jobs:
       SIM_NAME: ${{ matrix.sim }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Boot the simulator (background)
         # Only this job's simulator: any other booted one is shut down first.

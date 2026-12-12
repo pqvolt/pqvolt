@@ -92,6 +92,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # Full history + tags so `git describe` can see the release tags.
           fetch-depth: 0
 
@@ -157,6 +158,8 @@ jobs:
       # was never picked up twice ("capacity constraints") and the publish gate
       # refused. darwin-amd64 stays on the hosted Intel runner (the Mac mini is
       # arm64); the CLI binaries stay cross-built on ubuntu.
+      # R-M2r: develop runs never pick it (hosted macos-latest there); only
+      # tags and manual runs on other branches do.
       - name: Pick the macOS runner
         id: mac
         env:
@@ -166,7 +169,11 @@ jobs:
           mac=macos-latest
           now=$(date +%s)
           case "${MAC_RUNNER_SEEN:-}" in '' | *[!0-9]*) seen= ;; *) seen=$MAC_RUNNER_SEEN ;; esac
-          if [ "${MAC_RUNNER:-}" = on ] && [ -n "$seen" ] \
+          # R-M2r: a develop run (the build every tag promotes and attests)
+          # never uses the self-hosted Mac: the darwin-arm64 smoke runs on a
+          # hosted runner there. Tags and manual runs on other branches may.
+          if [ "$GITHUB_REF" != refs/heads/develop ] \
+            && [ "${MAC_RUNNER:-}" = on ] && [ -n "$seen" ] \
             && [ $((now - seen)) -le 900 ] && [ $((now - seen)) -ge -300 ]; then
             mac=vanlid-mac
           fi
@@ -284,11 +291,29 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
+      # R-L1r: no setup-go cache in any release build (its cache is one entry
+      # per go.sum, restored into the build). B3: develop builds restore only
+      # the Go MODULE cache (go-setup, gocache false): module content is
+      # verified against go.sum when it is used, and a poisoned entry would
+      # fail that check. Never the build cache (GOCACHE): these bytes are
+      # attested. Tags and manual runs on other branches build clean, and
+      # github-release (the signing build) never uses a cache.
       - name: Set up Go
+        if: github.ref != 'refs/heads/develop'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Set up Go (develop, module cache only)
+        if: github.ref == 'refs/heads/develop'
+        uses: ./.github/actions/go-setup
+        with:
+          id: release-build
+          gocache: "false"
 
       # -----------------------------------------------------------------
       # Cross-toolchain / build-dependency installation (pkcs11 + tpm only)
@@ -475,6 +500,10 @@ jobs:
           path: ${{ env.DEBUG_MODULE_ARTIFACT }}
           retention-days: 1
 
+      - name: Save the Go module cache (develop)
+        if: ${{ !cancelled() && github.ref == 'refs/heads/develop' }}
+        uses: ./.github/actions/go-cache-save
+
   # ---------------------------------------------------------------------
   # U16 (rc1): the macOS Secure Enclave helper pqvolt-se (tools/pqvolt-se,
   # Swift + CryptoKit), shipped as pqvolt-se-darwin-{arm64,amd64}. install.sh
@@ -511,6 +540,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Build + ad-hoc sign
         env:
@@ -587,6 +618,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # This run's build, or on a tag the develop run's (source_run).
       - name: Download this target's CLI binaries
@@ -659,11 +692,14 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache: false
 
       # No gradle cache on the release path: a release build starts clean.
       - name: Set up JDK 21
@@ -686,6 +722,10 @@ jobs:
       # The release APK keeps only arm64-v8a (abiFilters), so bind just that.
       - name: gomobile bind (android/arm64, API 33)
         run: gomobile bind -target android/arm64 -androidapi 33 -o "$RUNNER_TEMP/nvoltcore.aar" ./pkg/mobile
+
+      # R-L5r: the wrapper jar is the officially published one.
+      - name: Validate the Gradle wrapper
+        run: .github/scripts/check-gradle-wrapper.sh
 
       - name: assembleRelease (unsigned)
         working-directory: mobile/android
@@ -727,22 +767,54 @@ jobs:
     # caches, so the release IPA is built from scratch as on a hosted runner.
     runs-on: ${{ needs.version.outputs.mac_runner }}
     timeout-minutes: 60
+    outputs:
+      runner_env: ${{ steps.runner.outputs.env }}
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      # R-M2r: the attest job states in its summary where the IPA was built
+      # (the attestation itself is issued by the hosted attest job).
+      - name: Record the runner environment
+        id: runner
+        run: echo "env=$RUNNER_ENVIRONMENT" >> "$GITHUB_OUTPUT"
 
       - name: Toolchain versions
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      - name: Install xcodegen
-        run: brew install xcodegen
+      # R-L6r: the release asset of a pinned version, checked against its
+      # sha256 (GitHub's asset digest of xcodegen.zip, read 2026-12-12), not
+      # `brew install` (whatever the tap has today). A bump changes both
+      # values and ci.yml's brew installs stay as they are (tests only).
+      - name: Install xcodegen (pinned)
+        env:
+          XCODEGEN_VERSION: "2.49.0"
+          XCODEGEN_SHA256: "ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53"
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/xcodegen.zip"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $zip" | shasum -a 256 -c -
+          rm -rf "$RUNNER_TEMP/xcodegen-pinned"
+          mkdir "$RUNNER_TEMP/xcodegen-pinned"
+          unzip -q "$zip" -d "$RUNNER_TEMP/xcodegen-pinned"
+          bin="$RUNNER_TEMP/xcodegen-pinned/xcodegen/bin"
+          [ -x "$bin/xcodegen" ] || { echo "::error::xcodegen.zip has no xcodegen/bin/xcodegen"; exit 1; }
+          echo "$bin" >> "$GITHUB_PATH"
+          got=$("$bin/xcodegen" --version)
+          echo "$got"
+          [ "$got" = "Version: ${XCODEGEN_VERSION}" ] || { echo "::error::xcodegen reports '$got'"; exit 1; }
 
       - name: Install gomobile + gobind
         run: |
@@ -801,7 +873,10 @@ jobs:
   #     --source-ref refs/tags/<tag>
   attest:
     name: Attest build provenance
-    needs: [version, build, se-helper, android-release, ios-release]
+    # R-M2r: every job that can upload an artifact, the self-hosted ones
+    # (smoke on vanlid-mac, ios-release) included, has finished before the
+    # artifact list is checked and anything is attested.
+    needs: [version, build, se-helper, smoke, android-release, ios-release]
     # Attest whatever built (github-release is best-effort too).
     if: ${{ always() && needs.version.result == 'success' }}
     runs-on: ubuntu-latest
@@ -817,6 +892,22 @@ jobs:
       # For install.sh, versions.env and release-files.sh (same commit as the build).
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # R-M2r: only artifacts a job of this workflow declares may exist in
+      # this run (the download patterns below would attest any pqvolt-* or
+      # wolfpkcs11-* artifact, whichever job uploaded it).
+      - name: Refuse undeclared artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTE: ${{ needs.version.outputs.promote }}
+        run: |
+          set -euo pipefail
+          if [ "$PROMOTE" = true ]; then mode=tag
+          elif [ "$GITHUB_REF" = refs/heads/develop ]; then mode=develop
+          else mode=dispatch; fi
+          .github/scripts/refuse-undeclared-artifacts.sh "$GITHUB_RUN_ID" "$mode"
 
       # The same downloads as github-release: exactly the files it publishes
       # (no smoke records), so release-files.sh gives the same SHA256SUMS.
@@ -956,8 +1047,12 @@ jobs:
       - name: Verify commands
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          IPA_RUNNER: ${{ needs.ios-release.outputs.runner_env }}
         run: |
           {
+            if [ -n "${IPA_RUNNER:-}" ]; then
+              echo "pqvolt-ios.ipa was built on a ${IPA_RUNNER} runner; the attestation covers its bytes, not that runner (CLI binaries and TPM modules are built on GitHub-hosted runners only)."
+            fi
             echo "### Attestations for \`$ATTEST_REPO\`"
             echo '```'
             echo "# CLI binaries and TPM modules: built once by the develop run at $GITHUB_SHA"
@@ -968,65 +1063,6 @@ jobs:
             echo "  --signer-workflow $ATTEST_REPO/.github/workflows/release.yml --source-ref $GITHUB_REF"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-  upload-to-r2:
-    name: Upload binaries to R2
-    needs: [version, build]
-    # R2 / install.nvolt.io is the UPSTREAM distribution channel. This fork
-    # publishes to GitHub Releases (github-release job below), so this job is
-    # gated to the upstream repo and never runs here — kept to minimise
-    # divergence from upstream and preserve the option.
-    if: github.repository == 'iluxav/nvolt' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          path: ./binaries
-
-      - name: Install rclone
-        run: |
-          curl https://rclone.org/install.sh | sudo bash
-
-      - name: Configure rclone for R2
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: |
-          mkdir -p ~/.config/rclone
-          cat > ~/.config/rclone/rclone.conf <<EOF
-          [r2]
-          type = s3
-          provider = Cloudflare
-          access_key_id = ${R2_ACCESS_KEY_ID}
-          secret_access_key = ${R2_SECRET_ACCESS_KEY}
-          endpoint = ${R2_ENDPOINT}
-          acl = private
-          EOF
-
-      - name: Upload binaries + checksums to R2
-        env:
-          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          # Flatten binaries + include the install script, then checksum.
-          mkdir -p upload
-          find ./binaries -type f -exec mv {} ./upload/ \;
-          cp install.sh upload/install.sh
-          chmod +x upload/install.sh
-          (cd upload && sha256sum -- * > SHA256SUMS)
-
-          # This job only runs on tags, so publish to both the version dir and
-          # the rolling 'latest/' prefix.
-          for f in ./upload/*; do
-            rclone copy "$f" "r2:${R2_BUCKET_NAME}/${VERSION}/" --s3-no-check-bucket --progress
-            rclone copy "$f" "r2:${R2_BUCKET_NAME}/latest/" --s3-no-check-bucket --progress
-          done
-          echo "All binaries uploaded to R2."
 
   github-release:
     name: Publish binaries to GitHub Releases
@@ -1062,6 +1098,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # Assets by name pattern or exact name, so the smoke-<target> records
       # never land in ./binaries (and never in the release). The same
@@ -1303,6 +1341,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Wait for the signed APK (up to 15 min)
         env:
