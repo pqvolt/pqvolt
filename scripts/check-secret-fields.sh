@@ -46,8 +46,8 @@ root = pathlib.Path(sys.argv[1])
 problems = []
 
 # --- Android -----------------------------------------------------------------
-ANDROID_SECRET_LABELS = {"Value", "New value", "GitHub token", "Host token", ".env text"}
-ANDROID_NOT_SECRET_LABELS = {"Name", "Repo URL", "Machine name", "User name", "Project name", "Environment name"}
+ANDROID_SECRET_LABELS = {"Value", "New value", "GitHub token", "Host token", ".env text", "OTP link", "OTP import text"}
+ANDROID_NOT_SECRET_LABELS = {"Name", "Repo URL", "Machine name", "User name", "Project name", "Environment name", "Key name", "Key prefix"}
 ANDROID_REQUIRED = [
     "keyboardType = KeyboardType.Password",
     "autoCorrectEnabled = false",

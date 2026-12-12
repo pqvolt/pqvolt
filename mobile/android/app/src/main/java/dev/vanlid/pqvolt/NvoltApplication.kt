@@ -53,7 +53,7 @@ class NvoltApplication : Application() {
             ),
             appLock = AppLock(
                 store = PrefsAppLockStore(this),
-                auth = { title -> Biometric({ host?.get() }).confirmDeviceOwner(title) },
+                auth = { title -> Biometric({ host?.get() }).confirm(title) },
                 main = Dispatchers.Main.immediate,
                 io = Dispatchers.IO,
             ),

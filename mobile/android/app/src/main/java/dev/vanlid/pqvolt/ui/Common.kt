@@ -86,6 +86,16 @@ const val HEADER_SYNC_TAG = "headerSync"
 const val REVIEW_VAULT_ID_TAG = "reviewVaultIDButton"
 const val HEADER_PUSH_TAG = "headerPush"
 
+/** Buttons that wrap onto the next line on a narrow phone. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun FlowActionRow(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
 @Composable
 fun ActionRow(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }

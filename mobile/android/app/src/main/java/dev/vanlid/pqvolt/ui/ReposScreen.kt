@@ -17,6 +17,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import dev.vanlid.pqvolt.AppState
 import dev.vanlid.pqvolt.Screen
 import dev.vanlid.pqvolt.vault.RepoUrlInfo
@@ -57,8 +66,51 @@ fun ReposScreen(state: AppState) {
             "GitHub: https://github.com/owner/repo. Other git hosts (GitLab, Gitea, Bitbucket, self-hosted): their https URL.",
             style = MaterialTheme.typography.bodySmall,
         )
-        ItemList(state.repos, label = { it.id }, detail = { "${it.kind} vault · ${it.url}" }) { state.open(Screen.Repo(it.id)) }
+        ItemList(
+            state.repos,
+            label = { it.id },
+            detail = { "${it.kind} vault · ${it.url}" + if (it.kind == "project" && it.branch.isNotEmpty()) " · branch ${it.branch}" else "" },
+        ) { state.open(Screen.Repo(it.id)) }
     }
+    state.pendingBranch?.let { BranchPickerDialog(it, onPick = { b -> state.confirmBranch(b) }, onCancel = { state.cancelBranch() }) }
+}
+
+const val BRANCH_DIALOG_TAG = "branchPicker"
+const val BRANCH_OPTION_TAG = "branch:"
+
+/**
+ * rc2 AP2: the repo has several branches. A project vault keeps its secrets on the branch picked here (the default
+ * is preselected); an org vault always uses the default branch and refuses another. Nothing is cloned before Add.
+ */
+@Composable
+private fun BranchPickerDialog(choice: dev.vanlid.pqvolt.BranchChoice, onPick: (String) -> Unit, onCancel: () -> Unit) {
+    var selected by remember(choice) { mutableStateOf(choice.default) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        modifier = Modifier.testTag(BRANCH_DIALOG_TAG),
+        title = { Text("Which branch?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "${choice.url} has ${choice.branches.size} branches. A project repo keeps its secrets on the branch you pick. " +
+                        "An org vault always uses the default branch (${choice.default}): pick another only for a project repo.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                choice.branches.forEach { b ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = b == selected, role = Role.RadioButton) { selected = b }.padding(vertical = 4.dp)
+                            .testTag(BRANCH_OPTION_TAG + b),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = b == selected, onClick = null)
+                        Text(b + if (b == choice.default) " (default)" else "", Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(if (selected == choice.default) "" else selected) }) { Text("Add repo") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }
 
 /**
