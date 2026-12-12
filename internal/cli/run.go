@@ -2,9 +2,13 @@ package cli
 
 import (
 	"fmt"
+	"github.com/iluxav/nvolt/pkg/core/machineid"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
@@ -32,11 +36,21 @@ command as arguments instead, for example: pqvolt run cmd /c echo %REH%
 The command does not inherit pqvolt's own credentials: NVOLT_SSH_KEY_PASSPHRASE
 and NVOLT_PKCS11_PIN (and their PQVOLT_ aliases) are removed from its
 environment. NVOLT_SSH_KEY_PASSPHRASE is for CI only: it is ignored when
-stdin is a terminal.`,
+stdin is a terminal.
+
+A secret from the vault always wins over a variable of the same name that the
+command would inherit. When it replaces one, run prints a warning to stderr
+(the name only, never a value), because a vault entry named PATH or
+LD_PRELOAD changes what the command runs. --allow-env NAME (repeatable)
+silences the warning for that name.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		environment, _ := cmd.Flags().GetString("env")
 		projects, _ := cmd.Flags().GetStringSlice("project")
 		command, _ := cmd.Flags().GetString("command")
+		runAllowEnv, _ = cmd.Flags().GetStringArray("allow-env")
+		if err := checkEnvProject(environment, projects...); err != nil {
+			return err
+		}
 
 		var execArgs []string
 		if command != "" {
@@ -52,6 +66,9 @@ stdin is a terminal.`,
 		return runWithSecrets(environment, projects, execArgs)
 	},
 }
+
+// runAllowEnv are the --allow-env names of this run.
+var runAllowEnv []string
 
 func runWithSecrets(environment string, projects []string, cmdArgs []string) error {
 	// Ensure machine is initialized
@@ -185,7 +202,8 @@ func runWithSecrets(environment string, projects []string, cmdArgs []string) err
 	releaseKey()
 
 	// Prepare environment (without pqvolt's own credentials)
-	env := childEnv(os.Environ(), allSecrets)
+	env, replaced := childEnv(os.Environ(), allSecrets, runAllowEnv)
+	warnReplacedEnv(os.Stderr, replaced)
 
 	// Execute command
 	cmd := exec.Command(cmdArgs[0], cmdArgs[1:]...)
@@ -217,9 +235,22 @@ var scrubbedChildEnv = []string{
 	"NVOLT_GITHUB_TOKEN", "PQVOLT_GITHUB_TOKEN",
 }
 
-// childEnv is base without scrubbedChildEnv, plus the decrypted secrets.
-func childEnv(base []string, secrets map[string]string) []string {
-	env := make([]string, 0, len(base)+len(secrets))
+// sameEnvName compares environment variable names the way the OS does:
+// case-insensitive on Windows, exact elsewhere.
+func sameEnvName(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// childEnv is base without scrubbedChildEnv, plus the decrypted secrets. A
+// secret always wins: an inherited variable of the same name is dropped. The
+// names of dropped variables are returned (sorted) unless listed in allow
+// (--allow-env), so the caller can warn. Values are never returned.
+func childEnv(base []string, secrets map[string]string, allow []string) (env, replaced []string) {
+	env = make([]string, 0, len(base)+len(secrets))
+	seen := map[string]bool{}
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
 		scrub := false
@@ -230,20 +261,61 @@ func childEnv(base []string, secrets map[string]string) []string {
 				break
 			}
 		}
-		if !scrub {
-			env = append(env, kv)
+		if scrub {
+			continue
 		}
+		won := false
+		for sk := range secrets {
+			if sameEnvName(k, sk) {
+				won = true
+				break
+			}
+		}
+		if won {
+			if !seen[strings.ToUpper(k)] {
+				seen[strings.ToUpper(k)] = true
+				silenced := false
+				for _, a := range allow {
+					if sameEnvName(a, k) {
+						silenced = true
+						break
+					}
+				}
+				if !silenced {
+					replaced = append(replaced, k)
+				}
+			}
+			continue
+		}
+		env = append(env, kv)
 	}
-	for key, value := range secrets {
-		env = append(env, fmt.Sprintf("%s=%s", key, value))
+	names := make([]string, 0, len(secrets))
+	for key := range secrets {
+		names = append(names, key)
 	}
-	return env
+	sort.Strings(names)
+	for _, key := range names {
+		env = append(env, fmt.Sprintf("%s=%s", key, secrets[key]))
+	}
+	sort.Strings(replaced)
+	return env, replaced
+}
+
+// warnReplacedEnv tells (on w, stderr) which inherited variables the vault
+// replaced. Names only; the names come from the environment, so control
+// characters are stripped.
+func warnReplacedEnv(w io.Writer, replaced []string) {
+	for _, n := range replaced {
+		fmt.Fprintf(w, "WARNING: the vault value of %s replaces the variable of the same name from the environment (--allow-env %s to silence this)\n",
+			machineid.SafeText(n), machineid.SafeText(n))
+	}
 }
 
 func init() {
 	runCmd.Flags().StringP("env", "e", "default", "Environment name")
 	runCmd.Flags().StringSliceP("project", "p", []string{}, "Project name(s) - can be specified multiple times for composition")
 	runCmd.Flags().StringP("command", "c", "", "Command to execute")
+	runCmd.Flags().StringArray("allow-env", nil, "Do not warn when a vault value replaces this inherited variable (repeatable)")
 	rootCmd.AddCommand(runCmd)
 }
 

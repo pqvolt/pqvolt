@@ -131,6 +131,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "Enable debug output (includes verbose)")
 	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false, "Suppress all output except errors")
 	rootCmd.PersistentFlags().BoolVar(&noColor, "no-color", false, "Disable colored output")
+	rootCmd.PersistentFlags().StringVar(&selectedRepo, "repo", "", "Org vault to use (org/repo) when several are cloned; init, join and mobile link use --repo for their own repository")
 
 	rootCmd.Version = versionString()
 	// Custom version template with logo

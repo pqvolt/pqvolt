@@ -33,6 +33,9 @@ Examples:
 		project, _ := cmd.Flags().GetString("project")
 		keyValues, _ := cmd.Flags().GetStringArray("key")
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
+		if err := checkEnvProject(environment, project); err != nil {
+			return err
+		}
 
 		return runPush(envFile, environment, project, keyValues, dryRun)
 	},

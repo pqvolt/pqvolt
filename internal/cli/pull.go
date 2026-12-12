@@ -30,6 +30,9 @@ Examples:
 		environment, _ := cmd.Flags().GetString("env")
 		projects, _ := cmd.Flags().GetStringSlice("project")
 		write, _ := cmd.Flags().GetBool("write")
+		if err := checkEnvProject(environment, projects...); err != nil {
+			return err
+		}
 
 		return runPull(environment, projects, write)
 	},

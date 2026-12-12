@@ -2,6 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"github.com/iluxav/nvolt/pkg/core/machineid"
+	"github.com/iluxav/nvolt/pkg/core/vaultops"
+	"github.com/iluxav/nvolt/pkg/types"
 	"os"
 
 	"github.com/iluxav/nvolt/internal/config"
@@ -17,7 +20,12 @@ var syncCmd = &cobra.Command{
 	Short: "Re-wrap or rotate master keys",
 	Long: `Synchronize and re-wrap keys for all machines in a specific environment.
 
-Use --rotate to generate a new master key and re-encrypt all secrets.
+Use --rotate to generate a new master key and re-encrypt all secrets (a
+*.enc.json that is not a secret under the current key is skipped with a
+warning; unsigned vaults do not bind a ciphertext to its secret's name).
+
+The summary lists the machines that were skipped (declined at the prompt, or
+not wrappable) and no longer claims that all machines have access.
 
 Examples:
   pqvolt sync                    # Re-wrap existing keys for default environment
@@ -28,6 +36,9 @@ Examples:
 		rotate, _ := cmd.Flags().GetBool("rotate")
 		environment, _ := cmd.Flags().GetString("env")
 		autoGrant, _ := cmd.Flags().GetBool("auto-grant")
+		if err := checkEnvProject(environment); err != nil {
+			return err
+		}
 		return runSync(rotate, environment, autoGrant)
 	},
 }
@@ -155,7 +166,11 @@ func runSync(rotate bool, environment string, autoGrant bool) (err error) {
 		// that has access, all computed in memory before anything is written
 		// (shared with `pqvolt rotate`). Machines without access are offered
 		// the new key below, as before.
-		err = vault.CoreVault(paths).Rotate(environment, oldMasterKey, masterKey, machineInfo.ID)
+		plan, err := vault.CoreVault(paths).PrepareRotate(environment, oldMasterKey, masterKey, machineInfo.ID)
+		if err == nil {
+			warnSkippedSecrets(plan)
+			err = vaultops.ApplyRotations(plan)
+		}
 		if err != nil {
 			return fmt.Errorf("failed to rotate master key (nothing changed): %w", err)
 		}
@@ -212,16 +227,36 @@ func runSync(rotate bool, environment string, autoGrant bool) (err error) {
 		ui.Success("Changes committed and pushed")
 	}
 
-	ui.Success("%s", fmt.Sprintf("Master key wrapped for %d machine(s)", len(machines)))
+	// Report what is on disk, not what was asked: a machine that was skipped
+	// (declined at the prompt, or not wrappable) has no wrap.
+	var wrapped, skipped []*types.MachineInfo
 	for _, m := range machines {
-		ui.Substep(fmt.Sprintf("%s (%s)", ui.Cyan(m.ID), ui.Gray(m.Hostname)))
+		if vault.FileExists(paths.GetWrappedKeyPath(environment, m.ID)) {
+			wrapped = append(wrapped, m)
+		} else {
+			skipped = append(skipped, m)
+		}
+	}
+	ui.Success("%s", fmt.Sprintf("Master key wrapped for %d of %d machine(s)", len(wrapped), len(machines)))
+	for _, m := range wrapped {
+		ui.Substep(fmt.Sprintf("%s (%s)", ui.Cyan(machineid.SafeText(m.ID)), ui.Gray(machineid.SafeText(m.Hostname))))
+	}
+	if len(skipped) > 0 {
+		ui.Warning("%s", fmt.Sprintf("%d machine(s) have no access to this environment (skipped):", len(skipped)))
+		for _, m := range skipped {
+			ui.Substep(fmt.Sprintf("%s (%s)", ui.Cyan(machineid.SafeText(m.ID)), ui.Gray(machineid.SafeText(m.Hostname))))
+		}
 	}
 
-	if rotate {
-		fmt.Println()
+	fmt.Println()
+	switch {
+	case len(skipped) > 0 && rotate:
+		ui.Info(ui.Yellow("Note: ") + "The master key has been rotated. The machines listed as skipped cannot decrypt secrets; grant them access with 'pqvolt machine grant' or run 'pqvolt sync --auto-grant'.")
+	case len(skipped) > 0:
+		ui.Info(ui.Yellow("Note: ") + "The machines listed as skipped have no access; grant them with 'pqvolt machine grant' or run 'pqvolt sync --auto-grant'.")
+	case rotate:
 		ui.Info(ui.Yellow("Note: ") + "The master key has been rotated. All machines can now decrypt secrets with the new key.")
-	} else {
-		fmt.Println()
+	default:
 		ui.Info(ui.Yellow("Note: ") + "All machines now have access to decrypt secrets.")
 	}
 

@@ -21,7 +21,9 @@ import (
 // projectGit runs git with English messages (some outputs are matched).
 func projectGit(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANGUAGE=")
+	// Same scrub as gitCmd: a git hook's GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE
+	// must not redirect the check to the hook's repository (review rc1 I2).
+	cmd.Env = append(gitEnv(os.Environ()), "LANGUAGE=")
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }

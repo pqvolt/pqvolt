@@ -76,6 +76,7 @@ type RotatePlan struct {
 	marker    bool // a v2 wrap needs the hybrid marker
 	machines  []string
 	stale     []string
+	skipped   []string // junk *.enc.json files left alone (unsigned vaults)
 	revoked   []string
 	removes   []fileWrite // wrap files of revoked machines
 	signed    *signedPlan // signed vault: keyinfo/<env>.json and rotation-pending/<env>.json
@@ -106,6 +107,16 @@ func (p *RotatePlan) Revoked() []string { return append([]string(nil), p.revoked
 // rotation) and nothing is wrapped for them.
 func (p *RotatePlan) Stale() []string { return append([]string(nil), p.stale...) }
 
+// Skipped lists the files in secrets/<env>/ named *.enc.json that are not
+// secrets under the current master key (not a secret file, or not decryptable
+// with it) while at least one other secret there is. An unsigned vault's
+// writer can plant such a file, and failing on it would block every rotation,
+// which also blocks revoking a machine. They are left as they are (not
+// re-encrypted, not deleted) and the caller should warn. When nothing in the
+// environment decrypts, the rotation is refused (wrong old key). Signed
+// vaults still fail closed on them.
+func (p *RotatePlan) Skipped() []string { return append([]string(nil), p.skipped...) }
+
 // Rotate replaces env's master key oldKey with newKey: every secret in env
 // is decrypted with oldKey and re-encrypted with newKey, the new key is
 // wrapped (per policy: v2 for machines with a pq block, v1 otherwise, or a
@@ -123,8 +134,9 @@ func (v Vault) Rotate(env string, oldKey, newKey []byte, grantedBy string) error
 }
 
 // PrepareRotate computes env's rotation in memory, reading but never writing
-// files. It fails if any secret does not decrypt with oldKey or any machine
-// with access cannot be wrapped for (CheckAll).
+// files. It fails if any machine with access cannot be wrapped for
+// (CheckAll). A *.enc.json that is not a secret under oldKey is skipped, see
+// Skipped.
 func (v Vault) PrepareRotate(env string, oldKey, newKey []byte, grantedBy string) (*RotatePlan, error) {
 	return v.prepare(env, oldKey, newKey, grantedBy, nil)
 }
@@ -219,6 +231,7 @@ func (v Vault) prepare(env string, oldKey, newKey []byte, grantedBy string, revo
 		return nil, fmt.Errorf("failed to read directory %s: %w", dir, err)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	var firstErr error
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, secretSuffix) {
@@ -232,9 +245,20 @@ func (v Vault) prepare(env string, oldKey, newKey []byte, grantedBy string, revo
 		}
 		data, err := reencryptSecret(old, oldKey, newKey)
 		if err != nil {
-			return nil, fmt.Errorf("secret %s: %w", key, err)
+			// Not fatal (review rc1 L15): see Skipped. Unless nothing
+			// decrypts at all: then oldKey is the wrong key, and rotating
+			// would wrap a new key no secret is under.
+			p.skipped = append(p.skipped, name)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("secret %s: %w", key, err)
+			}
+			continue
 		}
 		p.secrets = append(p.secrets, fileWrite{path: path, data: data, old: old, existed: true, isSecret: true})
+	}
+
+	if len(p.secrets) == 0 && firstErr != nil {
+		return nil, firstErr
 	}
 
 	// Wrap the new key for every machine with access.

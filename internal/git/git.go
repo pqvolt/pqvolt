@@ -140,9 +140,31 @@ func ParseRepoURL(repoSpec string) (string, error) {
 
 	// Remove .git suffix if present (we'll add it back)
 	repo = strings.TrimSuffix(repo, ".git")
+	if err := validRepoParts(org, repo); err != nil {
+		return "", err
+	}
 
 	// Default to GitHub SSH
 	return fmt.Sprintf("git@github.com:%s/%s.git", org, repo), nil
+}
+
+// validRepoParts refuses an org or repo that is "." or "..", starts with '-'
+// or '.', ends with '.', or has a character other than letters, digits, '-',
+// '_' and '.': it becomes a directory under ~/.pqvolt/orgs and an argument of
+// git (review rc1 L10, L18). The error never repeats the value.
+func validRepoParts(org, repo string) error {
+	for _, part := range []string{org, repo} {
+		if part == "" || part[0] == '-' || part[0] == '.' || strings.HasSuffix(part, ".") {
+			return fmt.Errorf("invalid repository: org and repo must not start with '-' or '.', or end with '.'")
+		}
+		for _, r := range part {
+			ok := r == '-' || r == '_' || r == '.' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+			if !ok {
+				return fmt.Errorf("invalid repository: org and repo may only contain letters, digits, '-', '_' and '.'")
+			}
+		}
+	}
+	return nil
 }
 
 // GetRepoPath extracts org and repo from org/repo string
@@ -157,6 +179,9 @@ func GetRepoPath(orgRepo string) (org string, repo string, err error) {
 
 	if org == "" || repo == "" {
 		return "", "", fmt.Errorf("invalid repository format: org and repo cannot be empty")
+	}
+	if err := validRepoParts(org, repo); err != nil {
+		return "", "", err
 	}
 
 	return org, repo, nil

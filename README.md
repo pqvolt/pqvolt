@@ -470,7 +470,7 @@ Every command accepts the global flags `-v/--verbose`, `--debug`, `-q/--quiet`, 
 | `pqvolt join [org/repo]` | register this machine in an existing vault; then someone with access runs `machine grant`; a signed vault's ID is shown and confirmed (`--vault-id` for scripts) |
 | `pqvolt push` | encrypt secrets into the vault: `-f .env` (`#` comments, a leading `export `, quotes removed), `-k KEY=value` (repeatable), `-e`, `-p`, `--dry-run` |
 | `pqvolt pull` | decrypt and print as `.env` (sorted by key): `-e`, `-p` (repeatable, composes projects), `-w/--write` writes `.env` |
-| `pqvolt run [command]` | run a command with the secrets as environment variables: `-e`, `-p` (repeatable), `-c "cmd"` |
+| `pqvolt run [command]` | run a command with the secrets as environment variables: `-e`, `-p` (repeatable), `-c "cmd"`; a vault value always replaces an inherited variable of the same name and prints a warning on stderr (name only); `--allow-env NAME` (repeatable) silences it for that name |
 | `pqvolt sync` | re-wrap keys for all machines in an environment: `-e`, `--rotate`, `--auto-grant` (signed vaults: members only) |
 | `pqvolt rotate` | new master key for an environment, re-encrypts its secrets, wraps for every machine with access: `-e`, `-p`, `--all-envs` |
 | `pqvolt status` | tree of vaults, projects, environments, machines with [protection tags](#protection-levels); this machine's protection; pending rotations: `-p`, `-e` |
@@ -499,12 +499,28 @@ pqvolt rotate -p myapp --all-envs
 pqvolt vault policy --min-scheme hybrid
 ```
 
+Environment (`-e`) and project (`-p`) names, and the org and repo of `init --repo` / `join`, are checked before they
+become paths: no `/`, `\`, `:`, leading `.`, control characters, Windows reserved names (`CON`, `NUL`, `COM1`, ...)
+or, for org and repo, a leading `-`. A refused value is never repeated in the error. With several org vault clones under
+`~/.nvolt/orgs`, commands that need one refuse and ask for `--repo org/repo` (on every command except `init`, `join` and
+`mobile link`, which use `--repo` for their own repository); a local `./.nvolt` still wins unless `--repo` is given.
+`machine grant` without access of your own to the environment exits non-zero, and `sync` lists the machines it had to
+skip instead of claiming that all have access. Hostnames, descriptions and IDs read from machine files are printed with
+control characters replaced by `?`.
+
+**Unsigned vaults.** Two limits are documented, not fixed (a [signed vault](#signed-vaults) has neither): any parseable
+wrap file in `wrapped_keys/<env>/` counts as access for that machine, so `push`, `rotate`, `machine rm` and
+`sync --auto-grant` wrap the key for a machine whose wrap file someone with git write access planted, without asking
+(`machine grant` asks, the others do not); and secret ciphertexts are not bound to their name, so a writer can swap two
+secrets' files. `rotate`, `sync --rotate` and `machine rm` skip a `*.enc.json` that is not a secret under the current key
+with a warning instead of failing (they still fail when no secret in the environment decrypts, which means a wrong key).
+
 ### Machines
 
 | Command | What it does |
 |---|---|
 | `pqvolt machine init` | create this machine's identity without touching a vault |
-| `pqvolt machine add <name>` | generate a key pair for CI or another device (prints the private key), or register an existing public key: `--pubkey pub.pem`, `--pkcs11 --pkcs11-uri U` (RSA); refused in signed vaults (use `join` there) |
+| `pqvolt machine add <name>` | generate a key pair for CI or another device (prints the private key, which then stays in the scrollback and in CI logs: `--out FILE` writes it to a new 0600 file instead), or register an existing public key: `--pubkey pub.pem`, `--pkcs11 --pkcs11-uri U` (RSA); refused in signed vaults (use `join` there) |
 | `pqvolt machine grant <machine-id>` | give a machine access to an environment: `-e`, `-p`; asks whether the device shows the printed machine code, `--fingerprint <code>` compares instead (scripts); signed vaults: the first grant vouches (the code, which covers the signing key, must be confirmed on a terminal or given with `--fingerprint`; `--yes` skips only the last question), `--readmit` re-admits a removed machine |
 | `pqvolt machine show` | this machine's ID and machine code; `--qr` also prints its machine QR for the apps' "Approve by scan" |
 | `pqvolt machine vouch <machine-id>` | signed vaults: vouch for a machine's signing key (pending machines after `vault policy --signed`) once its machine code is confirmed on a terminal or given with `--fingerprint <code>`; `--yes` skips only the last question |
@@ -594,7 +610,7 @@ pqvolt pkcs11 set-pin
 
 | Command | What it does |
 |---|---|
-| `pqvolt mobile link --repo <org/repo>` | print a QR code (and the link) for the apps' "Scan QR" button; `--with-token` also puts a GitHub token in it; a signed vault's pinned ID goes in as `&vault=` (`--vault-id` to set it) |
+| `pqvolt mobile link --repo <org/repo>` | print a QR code (and the link) for the apps' "Scan QR" button; `--with-token` also puts a GitHub token in it, drawn on the terminal's alternate screen (Enter clears it, nothing stays in the scrollback) and refused without a TTY; a signed vault's pinned ID goes in as `&vault=` (`--vault-id` to set it) |
 
 ```bash
 pqvolt mobile link --repo myorg/vault
@@ -817,8 +833,11 @@ occurs is a real TPM or token error.
 | `NVOLT_SE_HELPER` | path to the `pqvolt-se` helper |
 | `WOLFPKCS11_TOKEN_PATH` | built-in TPM module token store (default `<config>/pkcs11`) |
 
-`pqvolt run` removes `NVOLT_SSH_KEY_PASSPHRASE` and `NVOLT_PKCS11_PIN` (and their `PQVOLT_` aliases) from the command's
-environment.
+`pqvolt run` removes `NVOLT_SSH_KEY_PASSPHRASE`, `NVOLT_PKCS11_PIN`, `NVOLT_PKCS11_NEW_PIN` and `NVOLT_GITHUB_TOKEN` (and
+their `PQVOLT_` aliases) from the command's environment. A secret from the vault always wins over an inherited variable
+of the same name, so a vault entry such as `PATH` or `LD_PRELOAD` changes what the command runs; when that happens `run`
+prints `WARNING: the vault value of NAME replaces ...` on stderr (never a value). `--allow-env NAME` (repeatable)
+silences the warning for that name.
 
 ## Development
 

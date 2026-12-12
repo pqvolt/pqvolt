@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/iluxav/nvolt/pkg/core/machineid"
 	"io/fs"
 	"os"
 	"strings"
@@ -189,11 +190,11 @@ func WrapMasterKeyForMachines(paths *Paths, environment string, masterKey []byte
 		// Skip prompt for the current machine (self)
 		if needsPrompt(machine) {
 			if err := v.CheckWrappable(machine); err != nil {
-				fmt.Printf("⊘ Skipping machine '%s': %v\n", machine.ID, err)
+				fmt.Printf("⊘ Skipping machine '%s': %v\n", machineid.SafeText(machine.ID), err)
 				continue
 			}
 			fmt.Printf("\nMachine '%s' (%s) does not have access to '%s' environment.\n",
-				machine.ID, machine.Hostname, environment)
+				machineid.SafeText(machine.ID), machineid.SafeText(machine.Hostname), environment)
 			if code, err := vaultops.MachineCode(machine); err == nil {
 				fmt.Printf("Machine code: %s (compare with `pqvolt machine show` on that device)\n", code)
 			}
@@ -340,7 +341,7 @@ func UnwrapMasterKey(paths *Paths, environment string, ck hybrid.ClassicalKey, p
 	// No wrap for this machine is "access denied"; a missing file further
 	// down (e.g. the local sealed pq seed) is not.
 	if errors.Is(err, fs.ErrNotExist) && !FileExists(paths.GetWrappedKeyPath(environment, machineID)) {
-		return nil, fmt.Errorf("access denied to '%s' environment: %w\nYou may need to request access from someone with push permissions", environment, err)
+		return nil, fmt.Errorf("%w to '%s' environment: %w\nYou may need to request access from someone with push permissions", ErrAccessDenied, environment, err)
 	}
 	if err != nil {
 		mk, perr := pqMismatch(paths, environment, machineID, ck)
@@ -357,6 +358,10 @@ func UnwrapMasterKey(paths *Paths, environment string, ck hybrid.ClassicalKey, p
 	}
 	return masterKey, nil
 }
+
+// ErrAccessDenied is wrapped by UnwrapMasterKey when this machine has no wrap
+// for the environment ("access denied to 'env' environment").
+var ErrAccessDenied = errors.New("access denied")
 
 // AfterUnwrap, set by the CLI, runs after every successful UnwrapMasterKey
 // (the first vault decrypt after a TPM token migration deletes the
