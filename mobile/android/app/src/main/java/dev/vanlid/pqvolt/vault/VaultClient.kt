@@ -71,8 +71,11 @@ interface VaultClient {
     fun previewDotEnv(repoId: String, project: String, environment: String, text: String): String
     /** Encrypts every KEY=VALUE of [text] (needs Unlock). Local until Push. */
     fun importDotEnv(repoId: String, project: String, environment: String, text: String)
-    /** Every secret as .env text (needs Unlock): for the clipboard only, never shown or logged. */
-    fun exportDotEnv(repoId: String, project: String, environment: String): String
+    /**
+     * Every plain secret as .env text (needs Unlock): for the clipboard only, never shown or logged. Typed values (OTP
+     * entries, icon packs, files) are skipped and counted in the note ("skipped ..."); only typed values = Go's error.
+     */
+    fun exportDotEnvWithNote(repoId: String, project: String, environment: String): DotEnvExport
     fun push(repoId: String, message: String)
     fun discardLocal(repoId: String)
     /** Fetches and returns pkg/mobile's RewriteStatus JSON; parse it with [RewriteInfo.parse]. */
@@ -109,6 +112,64 @@ interface VaultClient {
     fun grantSigned(repoId: String, project: String, environment: String, machineId: String, allowVouch: Boolean, code: String)
     /** Vouches for a pending machine's signing key (needs an unlocked environment); [code] as for [grantSigned]. Local until Push. */
     fun vouch(repoId: String, machineId: String, code: String)
+
+    // --- rc2 typed secrets: OTP, icon packs, files (pkg/mobile typed.go, otp.go, iconpack.go) ------------------------
+    // Every call that decrypts needs the environment unlocked (the app unlocks it first, like Reveal).
+
+    /** Go ListSecretTypes JSON; parse with [SecretEntry.parseList]. Never a value. Reveal refuses typed values: ask this first. */
+    fun listSecretTypes(repoId: String, project: String, environment: String): String
+    /** The current code of an OTP entry at [unixTime] (0 = now); no seed. */
+    fun otpCode(repoId: String, project: String, environment: String, key: String, unixTime: Long): OtpEntry
+    /** The OTP seed (base32): only after an explicit Reveal. */
+    fun revealOtpSeed(repoId: String, project: String, environment: String, key: String): String
+    /** The full stored otpauth:// URI (with icon=/image=; holds the seed): only after an explicit Reveal. */
+    fun revealOtpUri(repoId: String, project: String, environment: String, key: String): String
+    /** The otpauth:// URI for "Show as QR" (holds the seed; no icon/image parts). */
+    fun otpShareUri(repoId: String, project: String, environment: String, key: String): String
+    /** Go PreviewOTPURI JSON (no seed); parse with [OtpUriPreview.parse]. No unlock. */
+    fun previewOtpUri(uri: String): String
+    /** Stores an otpauth:// URI as an OTP entry; an existing [key] is refused unless [replace]. Returns the preview JSON plus "key". Local until Push. */
+    fun addOtp(repoId: String, project: String, environment: String, key: String, uri: String, replace: Boolean): String
+    /** Own icon: [icon] a pack reference "<uuid>/<file>" OR [png] (at most 128x128, 16 KB); both null/empty = reset. */
+    fun setOtpIcon(repoId: String, project: String, environment: String, key: String, icon: String, png: ByteArray?)
+    /** Go PreviewOTPImport JSON (otpauth-migration:// and otpauth:// lines, or unencrypted Aegis JSON); no unlock. */
+    fun previewOtpImport(text: String, prefix: String): String
+    /** Go ImportOTP JSON; existing keys are never replaced. Local until Push. */
+    fun importOtp(repoId: String, project: String, environment: String, text: String, prefix: String): String
+    /** Go PreviewOTPExport JSON (no seed) for the environments (a JSON array of names); parse with [OtpExport.parse]. */
+    fun previewOtpExport(repoId: String, project: String, environmentsJson: String): String
+    /** Go ExportOTP JSON with the "uris": only after the user confirmed the preview. */
+    fun exportOtp(repoId: String, project: String, environmentsJson: String): String
+    /** What the entry's row draws (image / icon / issuer / letter), [size] px square (0 = 128). */
+    fun otpIconFor(repoId: String, project: String, environment: String, key: String, size: Int): OtpIcon
+    /** Go ListIconPacks JSON (vault packs of the environment, then device packs); parse with [IconPackInfo.parseList]. */
+    fun listIconPacks(repoId: String, project: String, environment: String): String
+    /** Go IconPackIcons JSON of the pack [uuid]; parse with [PackIcon.parseList]. */
+    fun iconPackIcons(repoId: String, project: String, environment: String, uuid: String): String
+    /** One icon of a pack ([ref] "<uuid>/<file>") as PNG for the picker grid; an error = draw the letter. */
+    fun iconPng(repoId: String, project: String, environment: String, ref: String, size: Int): ByteArray
+    /** Stores a ZIP (at most 10 MB, checked by Go) as the icon pack secret [key]; returns the pack JSON. Local until Push. */
+    fun addIconPack(repoId: String, project: String, environment: String, key: String, zip: ByteArray, replace: Boolean): String
+    fun removeIconPack(repoId: String, project: String, environment: String, key: String)
+    /** Device icon packs (kept on this phone, any environment can use them). ZIP at most 20 MB; returns the pack JSON. No unlock. */
+    fun importDeviceIconPack(zip: ByteArray): String
+    fun listDeviceIconPacks(): String
+    fun removeDeviceIconPack(uuid: String)
+    /** Go FileSecretInfo JSON {"name","size"}; never the content. */
+    fun fileSecretInfo(repoId: String, project: String, environment: String, key: String): String
+    /** A file secret's bytes or an icon pack's ZIP: handed to a save sink at once and zeroed; anything else is refused. */
+    fun secretBytes(repoId: String, project: String, environment: String, key: String): ByteArray
+
+    // --- rc2 branches (AP1/AP2) -------------------------------------------------------------------------------------
+
+    /** Go ListRemoteBranches JSON {"default","branches","empty"} (nothing cloned); parse with [BranchList.parse]. */
+    fun listRemoteBranches(url: String): String
+    /** AddRepo on [branch] ("" = the default branch); an org vault on another branch is refused. A repo without commits is started. */
+    fun addRepoOnBranch(url: String, branch: String): String
+    /** Go ListBranches JSON (default, branches, empty, current, kind); parse with [BranchList.parse]. */
+    fun listBranches(repoId: String): String
+    /** Project vaults only: refused with local changes not pushed; then a sync with the history check (its error may follow). */
+    fun switchBranch(repoId: String, branch: String)
 
     companion object {
         /** Substring of pkg/mobile's errLocked: the environment needs Unlock first. */
@@ -367,8 +428,8 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
         c.previewDotEnv(repoId, project, environment, text)
     override fun importDotEnv(repoId: String, project: String, environment: String, text: String) =
         c.importDotEnv(repoId, project, environment, text)
-    override fun exportDotEnv(repoId: String, project: String, environment: String): String =
-        c.exportDotEnv(repoId, project, environment)
+    override fun exportDotEnvWithNote(repoId: String, project: String, environment: String): DotEnvExport =
+        c.exportDotEnvWithNote(repoId, project, environment).let { DotEnvExport(it.text, it.note, it.skipped.toInt()) }
     override fun push(repoId: String, message: String) = c.push(repoId, message)
     override fun discardLocal(repoId: String) = c.discardLocal(repoId)
     override fun rewriteStatus(repoId: String): String = c.rewriteStatus(repoId)
@@ -384,4 +445,54 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
     override fun grantSigned(repoId: String, project: String, environment: String, machineId: String, allowVouch: Boolean, code: String) =
         c.grantSigned(repoId, project, environment, machineId, allowVouch, code)
     override fun vouch(repoId: String, machineId: String, code: String) = c.vouch(repoId, machineId, code)
+
+    override fun listSecretTypes(repoId: String, project: String, environment: String): String =
+        c.listSecretTypes(repoId, project, environment)
+    override fun otpCode(repoId: String, project: String, environment: String, key: String, unixTime: Long): OtpEntry =
+        c.otpCode(repoId, project, environment, key, unixTime).let {
+            OtpEntry(
+                it.issuer, it.account, it.name, it.algorithm, it.digits.toInt(), it.period.toInt(), it.steam, it.icon, it.hasImage,
+                it.code, it.secondsLeft.toInt(),
+            )
+        }
+    override fun revealOtpSeed(repoId: String, project: String, environment: String, key: String): String =
+        c.revealOTPSeed(repoId, project, environment, key)
+    override fun revealOtpUri(repoId: String, project: String, environment: String, key: String): String =
+        c.revealOTPURI(repoId, project, environment, key)
+    override fun otpShareUri(repoId: String, project: String, environment: String, key: String): String =
+        c.otpShareURI(repoId, project, environment, key)
+    override fun previewOtpUri(uri: String): String = Mobile.previewOTPURI(uri)
+    override fun addOtp(repoId: String, project: String, environment: String, key: String, uri: String, replace: Boolean): String =
+        c.addOTP(repoId, project, environment, key, uri, replace)
+    override fun setOtpIcon(repoId: String, project: String, environment: String, key: String, icon: String, png: ByteArray?) =
+        c.setOTPIcon(repoId, project, environment, key, icon, png ?: ByteArray(0))
+    override fun previewOtpImport(text: String, prefix: String): String = Mobile.previewOTPImport(text, prefix)
+    override fun importOtp(repoId: String, project: String, environment: String, text: String, prefix: String): String =
+        c.importOTP(repoId, project, environment, text, prefix)
+    override fun previewOtpExport(repoId: String, project: String, environmentsJson: String): String =
+        c.previewOTPExport(repoId, project, environmentsJson)
+    override fun exportOtp(repoId: String, project: String, environmentsJson: String): String =
+        c.exportOTP(repoId, project, environmentsJson)
+    override fun otpIconFor(repoId: String, project: String, environment: String, key: String, size: Int): OtpIcon =
+        c.otpIconFor(repoId, project, environment, key, size.toLong()).let { OtpIcon(it.source, it.png ?: ByteArray(0), it.letter) }
+    override fun listIconPacks(repoId: String, project: String, environment: String): String = c.listIconPacks(repoId, project, environment)
+    override fun iconPackIcons(repoId: String, project: String, environment: String, uuid: String): String =
+        c.iconPackIcons(repoId, project, environment, uuid)
+    override fun iconPng(repoId: String, project: String, environment: String, ref: String, size: Int): ByteArray =
+        c.iconPNG(repoId, project, environment, ref, size.toLong())
+    override fun addIconPack(repoId: String, project: String, environment: String, key: String, zip: ByteArray, replace: Boolean): String =
+        c.addIconPack(repoId, project, environment, key, zip, replace)
+    override fun removeIconPack(repoId: String, project: String, environment: String, key: String) =
+        c.removeIconPack(repoId, project, environment, key)
+    override fun importDeviceIconPack(zip: ByteArray): String = c.importDeviceIconPack(zip)
+    override fun listDeviceIconPacks(): String = c.listDeviceIconPacks()
+    override fun removeDeviceIconPack(uuid: String) = c.removeDeviceIconPack(uuid)
+    override fun fileSecretInfo(repoId: String, project: String, environment: String, key: String): String =
+        c.fileSecretInfo(repoId, project, environment, key)
+    override fun secretBytes(repoId: String, project: String, environment: String, key: String): ByteArray =
+        c.secretBytes(repoId, project, environment, key)
+    override fun listRemoteBranches(url: String): String = c.listRemoteBranches(url)
+    override fun addRepoOnBranch(url: String, branch: String): String = c.addRepoOnBranch(url, branch)
+    override fun listBranches(repoId: String): String = c.listBranches(repoId)
+    override fun switchBranch(repoId: String, branch: String) = c.switchBranch(repoId, branch)
 }

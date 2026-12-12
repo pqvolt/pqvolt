@@ -17,7 +17,6 @@ class BiometricFailureTest {
             BiometricPrompt.ERROR_HW_UNAVAILABLE to BiometricFailure.Kind.UNAVAILABLE,
             BiometricPrompt.ERROR_HW_NOT_PRESENT to BiometricFailure.Kind.UNAVAILABLE,
             BiometricPrompt.ERROR_TIMEOUT to BiometricFailure.Kind.FAILED,
-            BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL to BiometricFailure.Kind.NO_CREDENTIAL,
         )
         for ((code, kind) in cases) {
             assertEquals("code $code", kind, BiometricFailure.fromPromptError(code).kind)

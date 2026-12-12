@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.unit.dp
 import dev.vanlid.pqvolt.AppState
 import dev.vanlid.pqvolt.JoinStatus
@@ -36,6 +38,7 @@ fun ProjectsScreen(state: AppState, s: Screen.Repo) {
     val id = state.machineId
     var newProject by remember(s) { mutableStateOf(false) }
     var removeRepo by remember(s) { mutableStateOf(false) }
+    var switchBranch by remember(s) { mutableStateOf(false) }
     Column {
         // The vault line (25.4) shares the subtitle row: no extra height on small screens.
         Header(state, s.repoId) { VaultLine(state, s.repoId, repo?.let { "${it.kind} vault" }) }
@@ -67,6 +70,20 @@ fun ProjectsScreen(state: AppState, s: Screen.Repo) {
             }
             JoinStatus.UNKNOWN -> Unit
         }
+        if (repo?.kind == "project") {
+            // rc2 AP2: a project vault is on one branch; org vaults use the default branch and show nothing.
+            val current = state.branches?.current?.ifEmpty { null } ?: repo.branch
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (current.isEmpty()) "Branch" else "Branch: $current",
+                    Modifier.weight(1f).testTag(BRANCH_LINE_TAG),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = { switchBranch = true }, enabled = !state.busy && (state.branches?.branches?.size ?: 0) > 1, modifier = Modifier.testTag(SWITCH_BRANCH_TAG)) {
+                    Text("Switch branch")
+                }
+            }
+        }
         ActionRow {
             OutlinedButton(onClick = { state.sync(s.repoId) }, enabled = !state.busy) { Text("Sync") }
             OutlinedButton(onClick = { state.push(s.repoId) }, enabled = !state.busy) { Text("Push") }
@@ -93,11 +110,57 @@ fun ProjectsScreen(state: AppState, s: Screen.Repo) {
         }
         ItemList(state.projects, label = { it.ifEmpty { "(project vault)" } }) { state.open(Screen.Envs(s.repoId, it)) }
     }
+    if (switchBranch) {
+        state.branches?.let { b ->
+            SwitchBranchDialog(b, onDismiss = { switchBranch = false }) {
+                switchBranch = false
+                state.switchBranch(s.repoId, it)
+            }
+        }
+    }
     if (newProject) NewEnvironmentDialog(state, s.repoId, null) { newProject = false }
     if (removeRepo) RemoveRepoDialog(s.repoId, id.takeIf { state.joinStatus != JoinStatus.NOT_JOINED }, { removeRepo = false }) {
         removeRepo = false
         state.removeRepo(s.repoId)
     }
+}
+
+const val BRANCH_LINE_TAG = "branchLine"
+const val SWITCH_BRANCH_TAG = "switchBranch"
+const val SWITCH_OPTION_TAG = "switchTo:"
+
+/**
+ * Switch branch (project vaults): refused while local changes are not pushed (push or discard them first); the repo's
+ * unlocked keys are dropped, then it syncs on the new branch with the history check ("history rewritten": Review rewrite).
+ */
+@Composable
+private fun SwitchBranchDialog(list: dev.vanlid.pqvolt.vault.BranchList, onDismiss: () -> Unit, onSwitch: (String) -> Unit) {
+    var selected by remember(list) { mutableStateOf(list.current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Switch branch") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Local changes that are not pushed block the switch: push or discard them first. This repo is locked again " +
+                        "and synced on the new branch.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                list.branches.forEach { b ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = b == selected, role = androidx.compose.ui.semantics.Role.RadioButton) { selected = b }
+                            .padding(vertical = 4.dp).testTag(SWITCH_OPTION_TAG + b),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = b == selected, onClick = null)
+                        Text(b + if (b == list.default) " (default)" else "", Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSwitch(selected) }, enabled = selected.isNotEmpty() && selected != list.current) { Text("Switch") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Remove repo (V15): what goes and what stays, then Remove / Cancel. */

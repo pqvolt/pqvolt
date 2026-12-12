@@ -1,6 +1,7 @@
 package dev.vanlid.pqvolt
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -8,7 +9,10 @@ import androidx.compose.runtime.setValue
 import dev.vanlid.pqvolt.hw.HardwareUnavailable
 import dev.vanlid.pqvolt.vault.BlobStore
 import dev.vanlid.pqvolt.vault.Device
+import dev.vanlid.pqvolt.vault.BranchList
 import dev.vanlid.pqvolt.vault.DotEnvPreview
+import dev.vanlid.pqvolt.vault.FileInfo
+import dev.vanlid.pqvolt.vault.IconPackInfo
 import dev.vanlid.pqvolt.vault.GoNaming
 import dev.vanlid.pqvolt.vault.GrantInfo
 import dev.vanlid.pqvolt.vault.HostToken
@@ -17,11 +21,20 @@ import dev.vanlid.pqvolt.vault.KeyStatus
 import dev.vanlid.pqvolt.vault.MachineIdStore
 import dev.vanlid.pqvolt.vault.Naming
 import dev.vanlid.pqvolt.vault.OnboardingLink
+import dev.vanlid.pqvolt.vault.OtpEntry
+import dev.vanlid.pqvolt.vault.OtpExport
+import dev.vanlid.pqvolt.vault.OtpIcon
+import dev.vanlid.pqvolt.vault.OtpImportPreview
+import dev.vanlid.pqvolt.vault.OtpImportResult
+import dev.vanlid.pqvolt.vault.OtpUriPreview
+import dev.vanlid.pqvolt.vault.PackIcon
 import dev.vanlid.pqvolt.vault.OwnMachine
 import dev.vanlid.pqvolt.vault.Rc1MachineId
 import dev.vanlid.pqvolt.vault.RemovalPlan
 import dev.vanlid.pqvolt.vault.RepoUrlInfo
 import dev.vanlid.pqvolt.vault.RewriteInfo
+import dev.vanlid.pqvolt.vault.SecretEntry
+import dev.vanlid.pqvolt.vault.SecretKind
 import dev.vanlid.pqvolt.vault.TokenStore
 import dev.vanlid.pqvolt.vault.VaultClient
 import dev.vanlid.pqvolt.vault.VaultStatus
@@ -55,9 +68,29 @@ sealed interface Screen {
     /** Paste a .env into an environment (25.3, `pqvolt push -f`). */
     data class ImportDotEnv(val repoId: String, val project: String, val env: String) : Screen
     data object License : Screen
+    /** rc2 O9: add an OTP entry (scan or paste an otpauth:// link). */
+    data class AddOtp(val repoId: String, val project: String, val env: String) : Screen
+    /** rc2 O9: import otpauth-migration / Aegis JSON text. */
+    data class ImportOtp(val repoId: String, val project: String, val env: String) : Screen
+    /** rc2 O9: "Show as QR": the OTP entry's otpauth:// link as a QR code. */
+    data class OtpQr(val repoId: String, val project: String, val env: String, val key: String) : Screen
+    /** rc2 O9: "Export OTP codes" of one project's environments (otpauth-migration QR codes, "1 of N"). */
+    data class OtpExport(val repoId: String, val project: String) : Screen
+    /** rc2 IC4: the Change icon sheet of an OTP entry. */
+    data class ChangeIcon(val repoId: String, val project: String, val env: String, val key: String) : Screen
 }
 
-data class RepoInfo(val id: String, val url: String, val kind: String)
+/** [branch]: the branch last used (Go ListRepos "branch"); "" from an older core. */
+data class RepoInfo(val id: String, val url: String, val kind: String, val branch: String = "")
+
+/** rc2 AP2: a repo URL with more than one branch waits for the user's pick ([default] preselected, [empty]: no commits yet). */
+data class BranchChoice(val url: String, val branches: List<String>, val default: String, val empty: Boolean)
+
+/** The current code of one OTP entry and the moment it ends (epoch ms), for the countdown ring. */
+data class OtpState(val entry: OtpEntry, val expiresAtMs: Long)
+
+/** What the camera scans for in the OTP screens. */
+enum class OtpScanTarget { ADD, IMPORT }
 /** [status]/[problem]: signed vaults only (25.4: member, pending, not-member, removed, unverified); "" otherwise. */
 data class MachineInfo(
     val id: String,
@@ -208,6 +241,8 @@ class AppState(
     val updates: UpdateState = UpdateState.unavailable(main, io),
     /** Settings > Lock app with fingerprint (rc1 A11); off by default. */
     val appLock: AppLock = AppLock.disabled(main, io),
+    /** Epoch milliseconds; the OTP countdown reads it (tests pass a fake). */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + main)
     private var client: VaultClient? = null
@@ -254,7 +289,8 @@ class AppState(
     /** The repo whose Sync/Push the screen header offers: only the screens below the repo screen. */
     val headerRepo: String?
         get() = when (val s = screen) {
-            is Screen.Envs, is Screen.Keys, is Screen.Secret, is Screen.Grant, is Screen.Machines, is Screen.ImportDotEnv -> repoOf(s)
+            is Screen.Envs, is Screen.Keys, is Screen.Secret, is Screen.Grant, is Screen.Machines, is Screen.ImportDotEnv,
+            is Screen.AddOtp, is Screen.ImportOtp, is Screen.OtpQr, is Screen.OtpExport, is Screen.ChangeIcon -> repoOf(s)
             else -> null
         }
 
@@ -297,6 +333,7 @@ class AppState(
      */
     fun lock() = launchOp {
         dropSecrets()
+        dropTyped()
         unlocked = emptySet()
         val c = client ?: return@launchOp
         withContext(io) { c.lock() }
@@ -376,6 +413,7 @@ class AppState(
     fun open(s: Screen) {
         leave()
         stack.add(s)
+        syncTyped()
         load(s)
     }
 
@@ -383,6 +421,7 @@ class AppState(
         if (stack.size <= 1) return false
         leave()
         stack.removeAt(stack.lastIndex)
+        syncTyped()
         load(screen)
         return true
     }
@@ -400,6 +439,16 @@ class AppState(
         pendingVouch = null
         dotenvPreview = null
         pendingHost = null
+        pendingBranch = null
+        branches = null
+        otpPreview = null
+        otpImportPreview = null
+        otpImportResult = null
+        otpExportPreview = null
+        packIcons = emptyList()
+        packIconsFor = null
+        fileInfo = null
+        otpScanning = false
         message = null
         grantHint = null
         joinStatus = JoinStatus.UNKNOWN
@@ -431,6 +480,7 @@ class AppState(
                 } finally {
                     loadVaultStatus(s.repoId)
                     loadRepo(s.repoId)
+                    loadBranches(s.repoId)
                 }
             }
             is Screen.Envs -> envs = strings(withContext(io) { c.listEnvs(s.repoId, s.project) })
@@ -456,6 +506,8 @@ class AppState(
                     keys = ks
                 }
                 loadPending(s, s.repoId, s.project, s.env)
+                // rc2: an environment this session unlocked shows its OTP entries, files and icon packs by type.
+                if (ref in unlocked) refreshTypes(ref)
             }
             is Screen.Grant -> {
                 // This phone's own ID in the repo, so it is never offered for grant/revoke.
@@ -485,7 +537,18 @@ class AppState(
                 machineId = id
                 machines = ms
             }
-            is Screen.Secret, is Screen.ImportDotEnv, Screen.Settings, Screen.License -> Unit
+            is Screen.Secret -> {
+                val ref = EnvRef(s.repoId, s.project, s.env)
+                if (s.key != null && ref in unlocked) {
+                    refreshTypes(ref)
+                    loadFileInfo(s, ref)
+                }
+            }
+            Screen.Settings -> loadDevicePacks()
+            is Screen.OtpQr -> loadOtpQr(s)
+            is Screen.ChangeIcon -> loadIconPacks(s)
+            is Screen.OtpExport -> loadOtpExportEnvs(s)
+            is Screen.ImportDotEnv, Screen.License, is Screen.AddOtp, is Screen.ImportOtp -> Unit
         }
     }
 
@@ -493,7 +556,7 @@ class AppState(
         val c = client ?: return
         repos = withContext(io) { c.listRepos() }.let { json ->
             val a = JSONArray(json)
-            List(a.length()) { a.getJSONObject(it).run { RepoInfo(getString("id"), getString("url"), getString("kind")) } }
+            List(a.length()) { a.getJSONObject(it).run { RepoInfo(getString("id"), getString("url"), getString("kind"), optString("branch")) } }
         }
     }
 
@@ -545,10 +608,53 @@ class AppState(
             pendingHost = info
             return@launchOp
         }
-        val c = requireClient()
-        val id = withContext(io) { c.addRepo(info.url) }
+        val added = addOrAskBranch(info.url) ?: return@launchOp
+        finishAdd(added)
+    }
+
+    /**
+     * rc2 AP1/AP2: what comes after a repo was added from a typed URL: the repo list, the "started" note for a repo
+     * that had no commits, and the signed-vault trust question.
+     */
+    private suspend fun finishAdd(added: AddResult, text: String? = null) {
         loadRepos()
-        askTrustIfSigned(id)
+        if (text != null || added.started) {
+            message = UiMessage(listOfNotNull(text, if (added.started) REPO_STARTED else null).joinToString(" "), UiMessage.Kind.INFO)
+        }
+        askTrustIfSigned(added.id)
+    }
+
+    /** A repo that was added: its ID, and whether it had no commits (pqvolt started it, AP1). */
+    private class AddResult(val id: String, val started: Boolean)
+
+    /**
+     * rc2 AP2: lists the remote's branches first (nothing is cloned). More than one branch: [pendingBranch] asks which
+     * one (an org vault always uses the default branch: the add refuses another; the picker preselects it). One branch,
+     * or none yet (an empty repo is started by the add): added at once on the default branch. null = waiting for the pick.
+     */
+    private suspend fun addOrAskBranch(url: String): AddResult? {
+        val c = requireClient()
+        val list = BranchList.parse(withContext(io) { c.listRemoteBranches(url) })
+        if (list.branches.size > 1) {
+            pendingBranch = BranchChoice(url, list.branches, list.default, list.empty)
+            return null
+        }
+        return AddResult(withContext(io) { c.addRepo(url) }, list.empty)
+    }
+
+    /** The branch picker's answer ("" = the default branch). */
+    fun confirmBranch(branch: String) {
+        val choice = pendingBranch ?: return
+        pendingBranch = null
+        launchOp {
+            val c = requireClient()
+            val id = withContext(io) { c.addRepoOnBranch(choice.url, branch) }
+            finishAdd(AddResult(id, choice.empty))
+        }
+    }
+
+    fun cancelBranch() {
+        pendingBranch = null
     }
 
     /**
@@ -568,8 +674,8 @@ class AppState(
                 hostTokens.save(t)
             }
             loadHosts()
-            val id = try {
-                withContext(io) { c.addRepo(info.url) }
+            val added = try {
+                addOrAskBranch(info.url)
             } catch (e: Exception) {
                 if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 // The add failed: the token typed for it is not kept (nothing stored before this add is touched).
@@ -582,9 +688,11 @@ class AppState(
                 message = m.copy(text = m.text + "\n\nThe token for ${info.host} was not kept.")
                 return@launchOp
             }
-            message = UiMessage("Added $id; token for ${info.host} saved", UiMessage.Kind.INFO)
-            loadRepos()
-            askTrustIfSigned(id)
+            if (added == null) {
+                message = UiMessage("Token for ${info.host} saved. Pick the branch to add.", UiMessage.Kind.INFO)
+                return@launchOp
+            }
+            finishAdd(added, "Added ${added.id}; token for ${info.host} saved.")
         }
     }
 
@@ -593,10 +701,8 @@ class AppState(
         val info = pendingHost ?: return
         pendingHost = null
         launchOp {
-            val c = requireClient()
-            val id = withContext(io) { c.addRepo(info.url) }
-            loadRepos()
-            askTrustIfSigned(id)
+            val added = addOrAskBranch(info.url) ?: return@launchOp
+            finishAdd(added)
         }
     }
 
@@ -765,10 +871,24 @@ class AppState(
             return@launchOp
         }
         val gen = stops
-        val value = withUnlock(s.repoId, s.project, s.env) { it.reveal(s.repoId, s.project, s.env, key) }
-        // Stopped or navigated away while Unlock/Reveal ran: the value must not appear later.
-        if (stops == gen && screen == s) revealed = value
+        // rc2: Reveal refuses typed (pqvolt:) values, so what the secret is comes first (one unlock for both).
+        val r = withUnlock(s.repoId, s.project, s.env) { c ->
+            val types = SecretEntry.parseList(c.listSecretTypes(s.repoId, s.project, s.env))
+            val e = types.firstOrNull { it.key == key }
+            // A plain secret, or one that did not decrypt or verify (Reveal says why): Reveal. Typed: never as text.
+            if (e == null || e.isPlain || e.type.isEmpty()) TypedReveal(types, c.reveal(s.repoId, s.project, s.env, key)) else TypedReveal(types, null)
+        }
+        if (stops != gen || screen != s) return@launchOp // the value must not appear later
+        if (r.value != null) {
+            revealed = r.value
+            return@launchOp
+        }
+        adoptTypes(EnvRef(s.repoId, s.project, s.env), r.types)
+        if (typeOf(key)?.isUnknown == true) message = UiMessage(UNSUPPORTED_TYPE, UiMessage.Kind.ERROR, s.repoId)
     }
+
+    /** [value] null: the secret is typed (its screen shows it by type). */
+    private class TypedReveal(val types: List<SecretEntry>, val value: String?)
 
     fun hide() {
         dropSecrets()
@@ -1165,11 +1285,467 @@ class AppState(
      */
     fun copyDotEnv(s: Screen.Keys, copy: (String) -> Unit) = launchOp(s.repoId) {
         val gen = stops
-        val text = withUnlock(s.repoId, s.project, s.env) { it.exportDotEnv(s.repoId, s.project, s.env) }
+        val export = withUnlock(s.repoId, s.project, s.env) { it.exportDotEnvWithNote(s.repoId, s.project, s.env) }
         if (stops != gen || screen != s) return@launchOp // stopped or left meanwhile: nothing reaches the clipboard
-        copy(text)
+        copy(export.text)
         val title = if (s.project.isEmpty()) s.env else "${s.project}/${s.env}"
-        message = UiMessage("Copied ${keys.size} secret(s) of $title as .env. The clipboard clears in 60 s.", UiMessage.Kind.INFO)
+        // rc2 F1: OTP entries, icon packs and files are never in the text; the note says what was skipped.
+        val count = (keys.size - export.skipped).coerceAtLeast(0)
+        message = UiMessage(
+            "Copied $count secret(s) of $title as .env. The clipboard clears in 60 s." +
+                if (export.note.isNotEmpty()) " Skipped: ${export.note.removePrefix("skipped ")}." else "",
+            UiMessage.Kind.INFO,
+        )
+    }
+
+    // --- rc2: typed secrets (OTP, icon packs, files), icons, branches ---------------------------------------------------
+
+    /** What each secret of the environment [typesFor] is (ListSecretTypes); empty while locked or not asked yet. */
+    var secretTypes by mutableStateOf<List<SecretEntry>>(emptyList()); private set
+    private var typesFor: EnvRef? = null
+    /** The environment's own icon packs (ListIconPacks, source vault) by secret name. */
+    var vaultPacks by mutableStateOf<List<IconPackInfo>>(emptyList()); private set
+    /** Current OTP codes by secret name, with the moment each ends; refreshed by [tickOtp]. */
+    val otp = mutableStateMapOf<String, OtpState>()
+    /** Why an OTP entry has no code (its own error text), by secret name. Never a seed. */
+    val otpErrors = mutableStateMapOf<String, String>()
+    /** The row icons (OTPIconFor) by secret name. */
+    val otpIcons = mutableStateMapOf<String, OtpIcon>()
+    /** The clock the countdown ring reads (epoch ms), updated by every [tickOtp]. */
+    var nowMs by mutableLongStateOf(clock()); private set
+
+    /** The screen's environment, for the screens that work on one. */
+    private fun envOf(s: Screen): EnvRef? = when (s) {
+        is Screen.Keys -> EnvRef(s.repoId, s.project, s.env)
+        is Screen.Secret -> EnvRef(s.repoId, s.project, s.env)
+        is Screen.AddOtp -> EnvRef(s.repoId, s.project, s.env)
+        is Screen.ImportOtp -> EnvRef(s.repoId, s.project, s.env)
+        is Screen.OtpQr -> EnvRef(s.repoId, s.project, s.env)
+        is Screen.ChangeIcon -> EnvRef(s.repoId, s.project, s.env)
+        else -> null
+    }
+
+    fun typeOf(key: String): SecretEntry? = secretTypes.firstOrNull { it.key == key }
+
+    /** Another environment's types never show on this one. */
+    private fun syncTyped() {
+        if (envOf(screen) != typesFor) dropTyped()
+    }
+
+    private fun dropTyped() {
+        secretTypes = emptyList()
+        vaultPacks = emptyList()
+        typesFor = null
+        otp.clear()
+        otpErrors.clear()
+        otpIcons.clear()
+    }
+
+    /** Keys screen "Unlock": the one fingerprint, then the environment's entries by type. */
+    fun unlockEnv(s: Screen.Keys) = launchOp(s.repoId) {
+        val ref = EnvRef(s.repoId, s.project, s.env)
+        val types = withUnlock(s.repoId, s.project, s.env) { SecretEntry.parseList(it.listSecretTypes(s.repoId, s.project, s.env)) }
+        if (screen == s) adoptTypes(ref, types)
+    }
+
+    /** The types of an environment this session unlocked; a Go "locked" answer (key dropped meanwhile) forgets the unlock. */
+    private suspend fun refreshTypes(ref: EnvRef) {
+        val types = try {
+            SecretEntry.parseList(withContext(io) { requireClient().listSecretTypes(ref.repoId, ref.project, ref.env) })
+        } catch (e: Exception) {
+            if (e.message?.contains(VaultClient.LOCKED) == true) {
+                unlocked = unlocked - ref
+                return
+            }
+            throw e
+        }
+        if (envOf(screen) == ref) adoptTypes(ref, types)
+    }
+
+    /** Keeps [types] for [ref] and loads what the rows draw: icons of the OTP entries and the environment's packs. */
+    private suspend fun adoptTypes(ref: EnvRef, types: List<SecretEntry>) {
+        if (typesFor != ref) {
+            otp.clear()
+            otpErrors.clear()
+            otpIcons.clear()
+        }
+        typesFor = ref
+        secretTypes = types
+        val c = requireClient()
+        val names = types.map { it.key }.toSet()
+        otp.keys.filter { it !in names }.forEach { otp.remove(it) }
+        otpIcons.keys.filter { it !in names }.forEach { otpIcons.remove(it) }
+        vaultPacks = if (types.any { it.isIconPack && it.error.isEmpty() }) {
+            runCatching { IconPackInfo.parseList(withContext(io) { c.listIconPacks(ref.repoId, ref.project, ref.env) }).filter { it.isVault } }
+                .getOrDefault(emptyList())
+        } else emptyList()
+        for (e in types.filter { it.isOtp && it.error.isEmpty() }) {
+            runCatching { withContext(io) { c.otpIconFor(ref.repoId, ref.project, ref.env, e.key, ICON_ROW_PX) } }
+                .onSuccess { otpIcons[e.key] = it }
+        }
+        if (envOf(screen) != ref) return
+        tickOtp()
+    }
+
+    /** True while an OTP entry of the open environment is listed (the screens run [tickOtp] once a second then). */
+    val hasOtp: Boolean get() = typesFor in unlocked && secretTypes.any { it.isOtp && it.error.isEmpty() }
+
+    /**
+     * Once a second while an OTP row is on screen: moves the clock, and asks Go for a new code only when the code
+     * of that entry has ended (OTPCode, at the second the period changes). No seed ever passes here.
+     */
+    suspend fun tickOtp() {
+        val now = clock()
+        nowMs = now
+        val ref = typesFor ?: return
+        if (ref !in unlocked) return
+        val c = client ?: return
+        for (e in secretTypes.filter { it.isOtp && it.error.isEmpty() }) {
+            val cur = otp[e.key]
+            if (cur != null && now < cur.expiresAtMs) continue
+            try {
+                val entry = withContext(io) { c.otpCode(ref.repoId, ref.project, ref.env, e.key, now / 1000) }
+                otp[e.key] = OtpState(entry, (now / 1000 + entry.secondsLeft) * 1000)
+                otpErrors.remove(e.key)
+            } catch (ex: Exception) {
+                if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                if (ex.message?.contains(VaultClient.LOCKED) == true) unlocked = unlocked - ref
+                otp.remove(e.key)
+                otpErrors[e.key] = ex.message?.takeIf { it.isNotBlank() } ?: "no code"
+            }
+        }
+    }
+
+    // --- OTP: reveal seed, show as QR -------------------------------------------------------------------------------
+
+    /** The OTP seed (base32) as an explicit Reveal: the same unlock, the same 30 s display as a secret value. */
+    fun revealSeed(s: Screen.Secret) = launchOp(s.repoId) {
+        val key = requireNotNull(s.key)
+        val gen = stops
+        val seed = withUnlock(s.repoId, s.project, s.env) { it.revealOtpSeed(s.repoId, s.project, s.env, key) }
+        if (stops == gen && screen == s) revealed = seed
+    }
+
+    /** Reveal the full stored link (otpauth://, with icon and image parts): same unlock, same 30 s display as the seed. */
+    fun revealLink(s: Screen.Secret) = launchOp(s.repoId) {
+        val key = requireNotNull(s.key)
+        val gen = stops
+        val uri = withUnlock(s.repoId, s.project, s.env) { it.revealOtpUri(s.repoId, s.project, s.env, key) }
+        if (stops == gen && screen == s) revealed = uri
+    }
+
+    /** "Show as QR": the otpauth:// link of the entry (holds the seed), dropped with the screen and on every stop. */
+    var otpQrUri by mutableStateOf<String?>(null); private set
+
+    private suspend fun loadOtpQr(s: Screen.OtpQr) {
+        val gen = stops
+        val uri = withUnlock(s.repoId, s.project, s.env) { it.otpShareUri(s.repoId, s.project, s.env, s.key) }
+        if (stops == gen && screen == s) otpQrUri = uri
+    }
+
+    // --- OTP: add by scan / paste ---------------------------------------------------------------------------------------
+
+    /** The camera scans an OTP QR (otpauth:// for Add, otpauth-migration:// for Import). */
+    var otpScanning by mutableStateOf(false); private set
+    private var otpScanTarget = OtpScanTarget.ADD
+    /** The decoded text of the last OTP scan for the screen to take (it holds a seed): see [takeScannedOtp]. */
+    var scannedOtp by mutableStateOf<String?>(null); private set
+
+    fun startOtpScan(target: OtpScanTarget) {
+        message = null
+        otpScanTarget = target
+        otpScanning = true
+    }
+
+    fun cancelOtpScan() {
+        otpScanning = false
+    }
+
+    /** The scanned text (nothing is parsed or stored here); the screen shows it in its secret field. */
+    fun onOtpScanned(text: String) {
+        otpScanning = false
+        scannedOtp = text
+    }
+
+    fun takeScannedOtp(): String? = scannedOtp.also { scannedOtp = null }
+
+    /** What the pasted or scanned link would store (no seed, no unlock): shown for confirmation before Add. */
+    var otpPreview by mutableStateOf<OtpUriPreview?>(null); private set
+
+    fun previewOtp(uri: String) = launchOp {
+        otpPreview = null
+        val p = OtpUriPreview.parse(withContext(io) { requireClient().previewOtpUri(uri.trim()) })
+        otpPreview = p
+    }
+
+    fun clearOtpPreview() {
+        otpPreview = null
+    }
+
+    /** The default secret name for a previewed entry: OTP_ + its name in capitals (Go checks the final name). */
+    fun suggestOtpKey(p: OtpUriPreview): String = otpKeyFor(p.name.ifEmpty { p.issuer.ifEmpty { p.account } })
+
+    /** Add after the confirmation: stored locally (one fingerprint if locked). [replace]: overwrite an entry of that name. */
+    fun addOtp(s: Screen.AddOtp, key: String, uri: String, replace: Boolean) = launchOp(s.repoId) {
+        val gen = stops
+        withUnlock(s.repoId, s.project, s.env) { it.addOtp(s.repoId, s.project, s.env, key, uri.trim(), replace) }
+        markUnpushed(s.repoId)
+        if (stops == gen && screen == s) back()
+        message = UiMessage("Added OTP entry $key locally, not pushed yet", UiMessage.Kind.INFO, pushRepo = s.repoId)
+    }
+
+    // --- OTP: import ---------------------------------------------------------------------------------------------------------
+
+    var otpImportPreview by mutableStateOf<OtpImportPreview?>(null); private set
+    var otpImportResult by mutableStateOf<OtpImportResult?>(null); private set
+
+    fun previewOtpImport(text: String, prefix: String) = launchOp {
+        otpImportPreview = null
+        otpImportResult = null
+        otpImportPreview = OtpImportPreview.parse(withContext(io) { requireClient().previewOtpImport(text, prefix.trim()) })
+    }
+
+    fun clearOtpImportPreview() {
+        otpImportPreview = null
+    }
+
+    fun importOtp(s: Screen.ImportOtp, text: String, prefix: String) = launchOp(s.repoId) {
+        val gen = stops
+        val r = OtpImportResult.parse(withUnlock(s.repoId, s.project, s.env) { it.importOtp(s.repoId, s.project, s.env, text, prefix.trim()) })
+        markUnpushed(s.repoId)
+        if (stops == gen && screen == s) {
+            otpImportPreview = null
+            otpImportResult = r
+        }
+        message = UiMessage(r.summary, UiMessage.Kind.INFO, pushRepo = s.repoId)
+    }
+
+    // --- OTP: export ----------------------------------------------------------------------------------------------------------
+
+    /** The environments of the export screen's project, with the checked ones (all start checked). */
+    var exportEnvs by mutableStateOf<List<String>>(emptyList()); private set
+    var otpExportPreview by mutableStateOf<OtpExport?>(null); private set
+    /** The confirmed export with its "1 of N" links (seeds): dropped with the screen and on every stop. */
+    var otpExportCodes by mutableStateOf<OtpExport?>(null); private set
+
+    private suspend fun loadOtpExportEnvs(s: Screen.OtpExport) {
+        val list = strings(withContext(io) { requireClient().listEnvs(s.repoId, s.project) })
+        if (screen == s) exportEnvs = list
+    }
+
+    /**
+     * Step 1 of Export OTP codes: unlocks every chosen environment (one fingerprint each when locked: Go skips an
+     * environment that is not unlocked), then asks Go what the export would hold (no seed) for the confirmation.
+     */
+    fun previewOtpExport(s: Screen.OtpExport, environments: List<String>) = launchOp(s.repoId) {
+        if (environments.isEmpty()) throw IllegalArgumentException("pick at least one environment")
+        otpExportPreview = null
+        otpExportCodes = null
+        for (env in environments) {
+            withUnlock(s.repoId, s.project, env) { it.listSecretTypes(s.repoId, s.project, env) }
+        }
+        val p = OtpExport.parse(withContext(io) { requireClient().previewOtpExport(s.repoId, s.project, JSONArray(environments).toString()) })
+        if (screen == s) otpExportPreview = p
+    }
+
+    fun cancelOtpExport() {
+        otpExportPreview = null
+    }
+
+    /** Step 2, after the user confirmed the preview: the QR links ("1 of N"). */
+    fun confirmOtpExport(s: Screen.OtpExport, environments: List<String>) = launchOp(s.repoId) {
+        val gen = stops
+        val x = OtpExport.parse(withContext(io) { requireClient().exportOtp(s.repoId, s.project, JSONArray(environments).toString()) })
+        if (stops == gen && screen == s) {
+            otpExportPreview = null
+            otpExportCodes = x
+        }
+    }
+
+    /** Done with the codes: they leave the screen. */
+    fun closeOtpExport() {
+        otpExportCodes = null
+    }
+
+    // --- icons (IC4/IC5) -------------------------------------------------------------------------------------------------
+
+    /** Change icon: the packs the environment can use (its own, then this phone's). */
+    var iconPacks by mutableStateOf<List<IconPackInfo>>(emptyList()); private set
+    /** The icons of the pack the Change icon sheet opened ([packIconsFor]). */
+    var packIcons by mutableStateOf<List<PackIcon>>(emptyList()); private set
+    var packIconsFor by mutableStateOf<IconPackInfo?>(null); private set
+
+    private suspend fun loadIconPacks(s: Screen.ChangeIcon) {
+        val list = IconPackInfo.parseList(withUnlock(s.repoId, s.project, s.env) { it.listIconPacks(s.repoId, s.project, s.env) })
+        if (screen == s) {
+            iconPacks = list
+            packIcons = emptyList()
+            packIconsFor = null
+        }
+    }
+
+    fun openPack(s: Screen.ChangeIcon, pack: IconPackInfo) = launchOp(s.repoId) {
+        val list = PackIcon.parseList(withUnlock(s.repoId, s.project, s.env) { it.iconPackIcons(s.repoId, s.project, s.env, pack.uuid) })
+        if (screen == s) {
+            packIcons = list
+            packIconsFor = pack
+        }
+    }
+
+    fun closePack() {
+        packIcons = emptyList()
+        packIconsFor = null
+    }
+
+    /** One picker thumbnail (PNG); null = draw the letter. Never prompts: only what the unlocked environment can give. */
+    suspend fun iconThumb(s: Screen.ChangeIcon, ref: String): ByteArray? =
+        runCatching { withContext(io) { requireClient().iconPng(s.repoId, s.project, s.env, ref, ICON_GRID_PX) } }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** Picks an icon of a pack ([ref] "<uuid>/<file>"). */
+    fun pickIcon(s: Screen.ChangeIcon, ref: String) = launchOp(s.repoId) { setIcon(s, ref, null, "Icon changed") }
+
+    /**
+     * Own image: [makePng] reads the picked picture and scales it to a small PNG (at most 128 px, off the main thread);
+     * Go checks the size again. A picture that cannot be used is an error message, nothing is stored.
+     */
+    fun useOwnImage(s: Screen.ChangeIcon, makePng: () -> ByteArray) = launchOp(s.repoId) {
+        val png = withContext(io) { makePng() }
+        setIcon(s, "", png, "Own image set as the icon")
+    }
+
+    /** Back to the default icon (issuer, then the first letter). */
+    fun resetIcon(s: Screen.ChangeIcon) = launchOp(s.repoId) { setIcon(s, "", null, "Icon reset") }
+
+    private suspend fun setIcon(s: Screen.ChangeIcon, icon: String, png: ByteArray?, done: String) {
+        withUnlock(s.repoId, s.project, s.env) { it.setOtpIcon(s.repoId, s.project, s.env, s.key, icon, png) }
+        markUnpushed(s.repoId)
+        val ref = EnvRef(s.repoId, s.project, s.env)
+        runCatching { withContext(io) { requireClient().otpIconFor(s.repoId, s.project, s.env, s.key, ICON_ROW_PX) } }
+            .onSuccess { if (typesFor == ref) otpIcons[s.key] = it }
+        if (screen == s) back()
+        message = UiMessage("$done locally, not pushed yet", UiMessage.Kind.INFO, pushRepo = s.repoId)
+    }
+
+    /** The environment's pack as the picker line "Icon pack: name, N icons" ("" when unknown yet). */
+    fun packLineFor(key: String): String =
+        vaultPacks.firstOrNull { it.key == key }?.line ?: typeOf(key)?.let { dev.vanlid.pqvolt.vault.packLine(it.label.ifEmpty { key }, 0) }.orEmpty()
+
+    /**
+     * Add icon pack (ZIP from Files, at most [MAX_PACK_BYTES]): stored as secret [key]; [replace] overwrites that name.
+     * [readZip] reads the picked file (off the main thread).
+     */
+    fun addIconPackFrom(s: Screen.Keys, key: String, replace: Boolean, readZip: () -> ByteArray) = launchOp(s.repoId) {
+        val zip = withContext(io) { readZip() }
+        val gen = stops
+        val p = IconPackInfo.parse(withUnlock(s.repoId, s.project, s.env) { it.addIconPack(s.repoId, s.project, s.env, key, zip, replace) })
+        markUnpushed(s.repoId)
+        if (stops == gen && screen == s) reloadCurrent() // the new secret joins the key list
+        message = UiMessage("Added ${p.line} as $key locally, not pushed yet", UiMessage.Kind.INFO, pushRepo = s.repoId)
+    }
+
+    /** Replace the pack stored as [Screen.Secret.key] with another ZIP ([readZip] reads the picked file, off the main thread). */
+    fun replaceIconPackFrom(s: Screen.Secret, readZip: () -> ByteArray) = launchOp(s.repoId) {
+        val key = requireNotNull(s.key)
+        val zip = withContext(io) { readZip() }
+        val gen = stops
+        val p = IconPackInfo.parse(withUnlock(s.repoId, s.project, s.env) { it.addIconPack(s.repoId, s.project, s.env, key, zip, true) })
+        markUnpushed(s.repoId)
+        if (stops == gen && screen == s) refreshTypes(EnvRef(s.repoId, s.project, s.env))
+        message = UiMessage("Replaced $key: ${p.line}. Locally, not pushed yet", UiMessage.Kind.INFO, pushRepo = s.repoId)
+    }
+
+    fun removeIconPack(s: Screen.Secret) = launchOp(s.repoId) {
+        val key = requireNotNull(s.key)
+        val gen = stops
+        withUnlock(s.repoId, s.project, s.env) { it.removeIconPack(s.repoId, s.project, s.env, key) }
+        markUnpushed(s.repoId)
+        if (stops == gen && screen == s) back()
+        message = UiMessage("Removed icon pack $key locally, not pushed yet", UiMessage.Kind.INFO, pushRepo = s.repoId)
+    }
+
+    // --- device icon packs (Settings > Icon packs) ---------------------------------------------------------------
+
+    var devicePacks by mutableStateOf<List<IconPackInfo>>(emptyList()); private set
+
+    private suspend fun loadDevicePacks() {
+        val list = IconPackInfo.parseList(withContext(io) { requireClient().listDeviceIconPacks() })
+        if (screen == Screen.Settings) devicePacks = list
+    }
+
+    /** Settings > Icon packs > Import: a ZIP kept on this phone (at most 20 MB, same or newer version replaces). */
+    fun importDevicePackFrom(readZip: () -> ByteArray) = launchOp {
+        val zip = withContext(io) { readZip() }
+        val p = IconPackInfo.parse(withContext(io) { requireClient().importDeviceIconPack(zip) })
+        loadDevicePacks()
+        message = UiMessage("Imported ${p.line} on this phone", UiMessage.Kind.INFO)
+    }
+
+    fun removeDevicePack(uuid: String) = launchOp {
+        withContext(io) { requireClient().removeDeviceIconPack(uuid) }
+        loadDevicePacks()
+        message = UiMessage("Icon pack removed from this phone", UiMessage.Kind.INFO)
+    }
+
+    // --- files (F1) and pack export ---------------------------------------------------------------------------------
+
+    /** "File: name, size" of the open file secret (FileSecretInfo); null until loaded. */
+    var fileInfo by mutableStateOf<FileInfo?>(null); private set
+
+    private suspend fun loadFileInfo(s: Screen.Secret, ref: EnvRef) {
+        val key = s.key ?: return
+        if (typeOf(key)?.isFile != true) return
+        val info = FileInfo.parse(withContext(io) { requireClient().fileSecretInfo(ref.repoId, ref.project, ref.env, key) })
+        if (screen == s) fileInfo = info
+    }
+
+    /**
+     * Save to Files (and the pack's Export): the bytes of a file secret or an icon pack ZIP go to [write] (the UI's
+     * Storage Access Framework stream) and are zeroed afterwards. Nothing is decoded before the user asks, and
+     * the same unlock as Reveal comes first. [what] names the result in the message.
+     */
+    fun saveBytes(s: Screen.Secret, what: String, write: (ByteArray) -> Unit) = launchOp(s.repoId) {
+        val key = requireNotNull(s.key)
+        val gen = stops
+        val bytes = withUnlock(s.repoId, s.project, s.env) { it.secretBytes(s.repoId, s.project, s.env, key) }
+        try {
+            if (stops != gen) return@launchOp // stopped meanwhile: nothing is written
+            withContext(io) { write(bytes) }
+        } finally {
+            bytes.fill(0)
+        }
+        message = UiMessage("Saved $what", UiMessage.Kind.INFO)
+    }
+
+    // --- branches (AP1/AP2) ---------------------------------------------------------------------------------------
+
+    /** A typed repo URL with several branches: the picker is shown while set. */
+    var pendingBranch by mutableStateOf<BranchChoice?>(null); private set
+    /** The open project vault's branches (ListBranches); null for org vaults and while loading. */
+    var branches by mutableStateOf<BranchList?>(null); private set
+
+    private suspend fun loadBranches(repoId: String) {
+        val kind = repos.firstOrNull { it.id == repoId }?.kind
+        if (kind != "project") return
+        val b = runCatching { BranchList.parse(withContext(io) { requireClient().listBranches(repoId) }) }.getOrNull()
+        if (repoOf(screen) == repoId) branches = b
+    }
+
+    /**
+     * Repo screen > Switch branch (project vaults): Go refuses with local changes not pushed; otherwise the clone moves
+     * to [branch] and syncs with the history check. That sync's error ("history rewritten": Review rewrite) comes with the
+     * clone already on the branch, so the lists are reloaded either way. The repo's unlocked keys are dropped by Go.
+     */
+    fun switchBranch(repoId: String, branch: String) = launchOp(repoId) {
+        try {
+            withContext(io) { requireClient().switchBranch(repoId, branch) }
+            message = UiMessage("Now on branch $branch", UiMessage.Kind.INFO)
+        } finally {
+            unlocked = unlocked.filterTo(mutableSetOf()) { it.repoId != repoId }
+            unpushed.remove(repoId)
+            loadRepos()
+            loadBranches(repoId)
+            if (repoOf(screen) == repoId) loadRepo(repoId)
+        }
     }
 
     // --- settings / lifecycle ----------------------------------------------
@@ -1487,6 +2063,7 @@ class AppState(
     fun onStop() {
         appLock.onStop()
         dropSecrets()
+        dropTyped()
         dropQrToken()
         // Review 25.4 D-N5 / D-N6: the .env check of a dropped text, and a scanned link (it may hold a token).
         dotenvPreview = null
@@ -1497,12 +2074,21 @@ class AppState(
         scope.launch(io) { c.lock() }
     }
 
+    /** A short note in the banner (e.g. a code was copied). */
+    fun showInfo(text: String) {
+        message = UiMessage(text, UiMessage.Kind.INFO)
+    }
+
     fun dismissMessage() {
         message = null
     }
 
     private fun dropSecrets() {
         revealed = null
+        // rc2: what holds an OTP seed leaves with the shown values.
+        otpQrUri = null
+        otpExportCodes = null
+        scannedOtp = null
         if (editFilled) {
             editFilled = false
             editDrops++
@@ -1531,6 +2117,11 @@ class AppState(
         is Screen.MachineQr -> s.repoId
         is Screen.Machines -> s.repoId
         is Screen.ImportDotEnv -> s.repoId
+        is Screen.AddOtp -> s.repoId
+        is Screen.ImportOtp -> s.repoId
+        is Screen.OtpQr -> s.repoId
+        is Screen.OtpExport -> s.repoId
+        is Screen.ChangeIcon -> s.repoId
         Screen.Repos, Screen.Settings, Screen.License -> null
     }
 
@@ -1552,6 +2143,23 @@ class AppState(
     companion object {
         /** [unpushedCount] after a local edit: some change waits for Push, how many is unknown. */
         const val UNPUSHED_UNKNOWN = -1
+
+        /** Row icon size (px) asked of Go, the picker's grid size, and the largest icon pack ZIP (Go checks both again). */
+        const val ICON_ROW_PX = 96
+        const val ICON_GRID_PX = 64
+        const val MAX_PACK_BYTES = 10 * 1024 * 1024
+        const val MAX_DEVICE_PACK_BYTES = 20 * 1024 * 1024
+
+        /** OTP_ plus [name] in capitals with every other character an underscore ("GitHub: me" -> OTP_GITHUB_ME). */
+        fun otpKeyFor(name: String): String {
+            val body = name.uppercase().map { if (it in 'A'..'Z' || it in '0'..'9') it else '_' }.joinToString("")
+                .replace(Regex("_+"), "_").trim('_')
+            return "OTP_" + body.ifEmpty { "ENTRY" }
+        }
+
+        /** AP1: shown after a repo without commits was added (Go started it). */
+        const val REPO_STARTED = "This repository had no commits, so pqvolt started it: one empty first commit, pushed to the branch."
+        const val UNSUPPORTED_TYPE = "This is a value of a newer pqvolt type that this app cannot show: update pqvolt."
 
         const val TOKEN_UNREADABLE = "The stored GitHub token could not be read: set it again in Settings"
 

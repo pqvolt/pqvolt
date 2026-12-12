@@ -18,6 +18,7 @@ fun EnvsScreen(state: AppState, s: Screen.Envs) {
         Header(state, "Environments", "${s.repoId} · ${s.project.ifEmpty { "(project vault)" }}")
         ActionRow {
             OutlinedButton(onClick = { newEnv = true }, enabled = !state.busy) { Text("New environment") }
+            OutlinedButton(onClick = { state.open(Screen.OtpExport(s.repoId, s.project)) }, enabled = !state.busy && state.envs.isNotEmpty()) { Text("Export OTP codes") }
         }
         ItemList(state.envs, label = { it }) { state.open(Screen.Keys(s.repoId, s.project, it)) }
     }
