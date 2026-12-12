@@ -122,6 +122,8 @@ interface VaultClient {
     fun otpCode(repoId: String, project: String, environment: String, key: String, unixTime: Long): OtpEntry
     /** The OTP seed (base32): only after an explicit Reveal. */
     fun revealOtpSeed(repoId: String, project: String, environment: String, key: String): String
+    /** The full stored otpauth:// URI (with icon=/image=; holds the seed): only after an explicit Reveal. */
+    fun revealOtpUri(repoId: String, project: String, environment: String, key: String): String
     /** The otpauth:// URI for "Show as QR" (holds the seed; no icon/image parts). */
     fun otpShareUri(repoId: String, project: String, environment: String, key: String): String
     /** Go PreviewOTPURI JSON (no seed); parse with [OtpUriPreview.parse]. No unlock. */
@@ -455,6 +457,8 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
         }
     override fun revealOtpSeed(repoId: String, project: String, environment: String, key: String): String =
         c.revealOTPSeed(repoId, project, environment, key)
+    override fun revealOtpUri(repoId: String, project: String, environment: String, key: String): String =
+        c.revealOTPURI(repoId, project, environment, key)
     override fun otpShareUri(repoId: String, project: String, environment: String, key: String): String =
         c.otpShareURI(repoId, project, environment, key)
     override fun previewOtpUri(uri: String): String = Mobile.previewOTPURI(uri)

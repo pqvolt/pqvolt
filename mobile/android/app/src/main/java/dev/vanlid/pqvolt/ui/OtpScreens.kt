@@ -151,12 +151,15 @@ fun OtpDetail(state: AppState, s: Screen.Secret) {
         OutlinedButton(onClick = { state.open(Screen.ChangeIcon(s.repoId, s.project, s.env, key)) }, enabled = !state.busy) { Text("Change icon") }
     }
     if (revealed == null) {
-        Button(onClick = { state.revealSeed(s) }, enabled = !state.busy, modifier = Modifier.padding(top = 4.dp)) { Text("Reveal seed") }
+        ActionRow {
+            Button(onClick = { state.revealSeed(s) }, enabled = !state.busy) { Text("Reveal seed") }
+            OutlinedButton(onClick = { state.revealLink(s) }, enabled = !state.busy) { Text("Reveal full link") }
+        }
     } else {
         Text(revealed, Modifier.padding(vertical = 8.dp), fontFamily = FontFamily.Monospace)
         Text("Hidden again in 30 s. Copied values leave the clipboard after 60 s.", style = MaterialTheme.typography.bodySmall)
         ActionRow {
-            OutlinedButton(onClick = { SecretClipboard.copy(context, revealed) }) { Text("Copy seed") }
+            OutlinedButton(onClick = { SecretClipboard.copy(context, revealed) }) { Text("Copy") }
             OutlinedButton(onClick = { state.hide() }) { Text("Hide") }
         }
     }

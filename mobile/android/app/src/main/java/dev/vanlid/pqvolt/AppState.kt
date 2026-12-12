@@ -1426,6 +1426,14 @@ class AppState(
         if (stops == gen && screen == s) revealed = seed
     }
 
+    /** Reveal the full stored link (otpauth://, with icon and image parts): same unlock, same 30 s display as the seed. */
+    fun revealLink(s: Screen.Secret) = launchOp(s.repoId) {
+        val key = requireNotNull(s.key)
+        val gen = stops
+        val uri = withUnlock(s.repoId, s.project, s.env) { it.revealOtpUri(s.repoId, s.project, s.env, key) }
+        if (stops == gen && screen == s) revealed = uri
+    }
+
     /** "Show as QR": the otpauth:// link of the entry (holds the seed), dropped with the screen and on every stop. */
     var otpQrUri by mutableStateOf<String?>(null); private set
 
@@ -1631,7 +1639,7 @@ class AppState(
         val gen = stops
         val p = IconPackInfo.parse(withUnlock(s.repoId, s.project, s.env) { it.addIconPack(s.repoId, s.project, s.env, key, zip, replace) })
         markUnpushed(s.repoId)
-        if (stops == gen && screen == s) refreshTypes(EnvRef(s.repoId, s.project, s.env))
+        if (stops == gen && screen == s) reloadCurrent() // the new secret joins the key list
         message = UiMessage("Added ${p.line} as $key locally, not pushed yet", UiMessage.Kind.INFO, pushRepo = s.repoId)
     }
 

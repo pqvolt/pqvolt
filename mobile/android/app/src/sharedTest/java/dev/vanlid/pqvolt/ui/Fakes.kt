@@ -363,6 +363,12 @@ class FakeVaultClient : VaultClient {
         return OTP_SEED
     }
 
+    override fun revealOtpUri(repoId: String, project: String, environment: String, key: String): String {
+        requireUnlocked(repoId, project, environment)
+        otpFor(key)
+        typedCalls += "revealOtpUri:$key"
+        return "otpauth://totp/Acme:me?secret=$OTP_SEED&issuer=Acme&icon=pk/a.png"
+    }
     override fun otpShareUri(repoId: String, project: String, environment: String, key: String): String {
         requireUnlocked(repoId, project, environment)
         otpFor(key)

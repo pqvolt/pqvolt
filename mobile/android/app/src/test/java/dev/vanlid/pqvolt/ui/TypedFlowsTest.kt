@@ -13,6 +13,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -175,6 +177,19 @@ class TypedFlowsTest {
         seen(OTP_SEED)
         click("Hide")
         absent(OTP_SEED, substring = true)
+    }
+
+    @Test
+    fun revealFullLinkIsExplicitAndHidesAgain() {
+        val h = unlockKeys(joined())
+        click("Details")
+        rule.waitForIdle()
+        assertTrue(h.client.typedCalls.none { it.startsWith("revealOtpUri") })
+        click("Reveal full link")
+        rule.waitForIdle()
+        assertEquals("otpauth://totp/Acme:me?secret=$OTP_SEED&issuer=Acme&icon=pk/a.png", h.state.revealed)
+        click("Hide")
+        assertNull(h.state.revealed)
     }
 
     @Test
@@ -389,15 +404,15 @@ class TypedFlowsTest {
         h.state.addIconPackFrom(h.state.screen as Screen.Keys, "ICONS", false) { ByteArray(7) }
         rule.waitForIdle()
         assertEquals(listOf("addIconPack:ICONS:7:replace=false"), h.client.typedCalls.filter { it.startsWith("addIconPack") })
-        println("DBG packs=${h.state.vaultPacks} types=${h.state.secretTypes.map { it.key + ":" + it.type }} n=${rule.onAllNodes(hasText("Icon pack: Packy, 2 icons")).fetchSemanticsNodes().size}")
-        seen("Icon pack: Packy, 2 icons")
-        click("ICONS")
+        click("OK") // the banner also names the pack
+        seen("Icon pack: Packy, 2 icons", substring = true)
+        rule.onNodeWithText("ICONS", substring = true).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(PACK_INFO_TAG).assertIsDisplayed()
         rule.onNodeWithTag(PACK_REPLACE_TAG).assertIsEnabled()
         rule.onNodeWithTag(PACK_EXPORT_TAG).assertIsEnabled()
         rule.onNodeWithTag(PACK_REMOVE_TAG).performClick()
-        click("Remove")
+        rule.onAllNodesWithTextLast("Remove").performClick()
         rule.waitForIdle()
         assertEquals(listOf("removeIconPack:ICONS"), h.client.typedCalls.filter { it.startsWith("removeIconPack") })
     }
@@ -410,7 +425,7 @@ class TypedFlowsTest {
         h.client.addTyped("ID_RSA", FakeTyped("file", name = "id_rsa", size = 1536, bytes = byteArrayOf(5, 6, 7)))
         unlockKeys(h)
         seen("File: id_rsa, 1.5 KB")
-        click("ID_RSA")
+        rule.onNodeWithText("ID_RSA", substring = true).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(FILE_INFO_TAG).assertIsDisplayed()
         absent("Reveal")
@@ -424,7 +439,7 @@ class TypedFlowsTest {
         val h = joined()
         h.client.addTyped("ID_RSA", FakeTyped("file", name = "id_rsa", size = 3, bytes = byteArrayOf(5, 6, 7)))
         unlockKeys(h)
-        click("ID_RSA")
+        rule.onNodeWithText("ID_RSA", substring = true).performClick()
         rule.waitForIdle()
         var seen: ByteArray? = null
         var copy: List<Byte> = emptyList()
@@ -440,7 +455,7 @@ class TypedFlowsTest {
         val h = joined()
         h.client.addTyped("ID_RSA", FakeTyped("file", name = "id_rsa", size = 3, bytes = byteArrayOf(5, 6, 7)))
         unlockKeys(h)
-        click("ID_RSA")
+        rule.onNodeWithText("ID_RSA", substring = true).performClick()
         rule.waitForIdle()
         h.client.onReveal = {}
         var written = false
