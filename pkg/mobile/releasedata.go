@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -30,10 +31,12 @@ import (
 //     on the user's request only), kept per family under the data dir and
 //     verified again every time it is read.
 //
-// Host keys from both count (keys from the data only add trust); the icon
-// pack list is the fetched one when there is one, else the baseline's. A
-// fetched file with a build number not above the kept one is ignored (no
-// rollback).
+// One of the two is active (user ruling 2026-12-13, "Newest signed data
+// replaces"): the fetched data when its build number is above the app's
+// own build (SetAppFamily), else the built-in baseline. Its ssh_host_keys
+// and icon_packs are used INSTEAD of the other's (no union), so a key
+// removed in newer data is no longer trusted. A fetched file with a build
+// number not above the kept one is ignored (no rollback).
 
 const (
 	releaseDataDir     = "release-data"
@@ -57,26 +60,41 @@ func dataSource() selfupdate.Source {
 	return selfupdate.NewGitHub()
 }
 
-// SetAppFamily sets the app's family ("release" or "dev", from its build
-// config; the same value it passes to CheckUpdate). It selects which signed
-// release data the Client fetches and trusts; until it is set only the
-// baseline built into the app is used. Families never mix: a release app
-// never trusts dev-signed data and the reverse.
-func (c *Client) SetAppFamily(family string) error {
+// SetAppFamily sets the app's family ("release" or "dev") and build number
+// (decimal, "" or "0" for a local build), from its build config: the same
+// values it passes to CheckUpdate. The family selects which signed release
+// data the Client fetches and trusts; the build decides whether the kept
+// data is newer than the baseline built into the app (only then it
+// replaces it). Until it is set only the built-in baseline is used.
+// Families never mix: a release app never trusts dev-signed data and the
+// reverse.
+func (c *Client) SetAppFamily(family, build string) error {
 	fam := release.Family(family)
 	if fam != release.FamilyRelease && fam != release.FamilyDev {
 		return fmt.Errorf("unknown app family %q", family)
 	}
+	n := 0
+	if build != "" {
+		var err error
+		if n, err = strconv.Atoi(build); err != nil || n < 0 || strconv.Itoa(n) != build {
+			return fmt.Errorf("app build %q is not a decimal build number", build)
+		}
+	}
 	c.credMu.Lock()
 	defer c.credMu.Unlock()
-	c.appFamily = family
+	c.appFamily, c.appBuild = family, n
 	return nil
 }
 
 func (c *Client) family() release.Family {
+	f, _ := c.familyBuild()
+	return f
+}
+
+func (c *Client) familyBuild() (release.Family, int) {
 	c.credMu.Lock()
 	defer c.credMu.Unlock()
-	return release.Family(c.appFamily)
+	return release.Family(c.appFamily), c.appBuild
 }
 
 func (c *Client) storedDataPath(fam release.Family) string {
@@ -109,37 +127,37 @@ func (c *Client) storedData(fam release.Family) *release.ReleaseData {
 	return d
 }
 
-// trustedData is what the Client trusts now: the built-in baseline and the
-// kept verified data of its family (nil when none).
-func (c *Client) trustedData() (base, fetched *release.ReleaseData, err error) {
-	base, err = baseReleaseData()
+// activeData is the release data the Client trusts now: the kept verified
+// data of its family when its build is above the app's own, else the
+// built-in baseline. fetched reports which.
+func (c *Client) activeData() (d *release.ReleaseData, fetched bool, err error) {
+	base, err := baseReleaseData()
 	if err != nil {
-		return nil, nil, fmt.Errorf("the app's built-in release data: %w", err)
+		return nil, false, fmt.Errorf("the app's built-in release data: %w", err)
 	}
-	return base, c.storedData(c.family()), nil
+	fam, build := c.familyBuild()
+	if kept := c.storedData(fam); kept != nil && kept.Build.N > build {
+		return kept, true, nil
+	}
+	return base, false, nil
 }
 
-// listedHostKeys are the trusted host keys of u's host and port (nil: the
+// listedHostKeys are the active host keys of u's host and port (nil: the
 // host is not listed).
 func (c *Client) listedHostKeys(u sshURL) ([]ssh.PublicKey, error) {
-	base, fetched, err := c.trustedData()
+	d, _, err := c.activeData()
 	if err != nil {
 		return nil, err
 	}
 	hk := release.HostKey(u.host, u.port)
 	var out []ssh.PublicKey
-	for _, d := range []*release.ReleaseData{base, fetched} {
-		if d == nil {
-			continue
+	for _, line := range d.SSHHostKeys[hk] {
+		k, err := parseHostKey(line)
+		if err != nil {
+			return nil, fmt.Errorf("release data: host key of %s: %w", hk, err)
 		}
-		for _, line := range d.SSHHostKeys[hk] {
-			k, err := parseHostKey(line)
-			if err != nil {
-				return nil, fmt.Errorf("release data: host key of %s: %w", hk, err)
-			}
-			if !keyIn(out, k) {
-				out = append(out, k)
-			}
+		if !keyIn(out, k) {
+			out = append(out, k)
 		}
 	}
 	return out, nil
@@ -150,6 +168,7 @@ type releaseDataJSON struct {
 	Release   string `json:"release"`    // the release the data came from ("" when none has any)
 	Build     int    `json:"build"`      // its build.n
 	Kept      int    `json:"kept"`       // build.n of the data kept now (0: only the built-in baseline)
+	Active    string `json:"active"`     // "fetched" (the kept data is in use) or "built-in" (it is not newer than the app)
 	Hosts     int    `json:"hosts"`      // listed SSH hosts in the kept data
 	IconPacks int    `json:"icon_packs"` // icon packs in the kept data
 	Message   string `json:"message,omitempty"`
@@ -235,7 +254,7 @@ func (c *Client) FetchReleaseData(channel string) (string, error) {
 		out.Release, out.Build = r.Tag, d.Build.N
 		if kept != nil && d.Build.N <= kept.Build.N {
 			out.Message = fmt.Sprintf("the kept release data (build %d) is as new or newer; nothing changed", kept.Build.N)
-			return jsonString(out)
+			return c.withActive(out)
 		}
 		p := c.storedDataPath(fam)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -250,23 +269,29 @@ func (c *Client) FetchReleaseData(channel string) (string, error) {
 		}
 		out.Updated = true
 		setKept(d)
-		return jsonString(out)
+		return c.withActive(out)
 	}
 	out.Message = "no release of this channel has release data yet"
+	return c.withActive(out)
+}
+
+func (c *Client) withActive(out releaseDataJSON) (string, error) {
+	out.Active = "built-in"
+	if _, fetched, err := c.activeData(); err != nil {
+		return "", err
+	} else if fetched {
+		out.Active = "fetched"
+	}
 	return jsonString(out)
 }
 
-// iconPacks is the trusted icon pack list: the fetched data's, else the
-// baseline's.
+// iconPacks is the active icon pack list.
 func (c *Client) iconPacks() ([]release.IconPackEntry, error) {
-	base, fetched, err := c.trustedData()
+	d, _, err := c.activeData()
 	if err != nil {
 		return nil, err
 	}
-	if fetched != nil {
-		return fetched.IconPacks, nil
-	}
-	return base.IconPacks, nil
+	return d.IconPacks, nil
 }
 
 type downloadablePackJSON struct {

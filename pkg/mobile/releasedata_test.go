@@ -68,6 +68,7 @@ func TestEmbeddedBaselineInMobile(t *testing.T) {
 		"git@github.com:o/r.git":               true,
 		"ssh://git@ssh.github.com:443/o/r.git": true,
 		"git@gitlab.com:g/r.git":               true,
+		"ssh://git@altssh.gitlab.com:443/g/r":  true,
 		"git@git.example.com:o/r.git":          false,
 	} {
 		u, _ := canonicalSSH(raw)
@@ -96,8 +97,8 @@ func splitHostPort(a string) (string, string, error) {
 }
 
 type hostKeyInfo struct {
-	Key, Fingerprint, Pinned, PinnedType, PinnedFingerprint string
-	Listed, InList                                          bool
+	Key, Fingerprint, Pinned, PinnedType, PinnedFingerprint, Accept string
+	Listed, InList                                                  bool
 }
 
 func hostKeyOf(t *testing.T, c *Client, url string) hostKeyInfo {
@@ -113,6 +114,7 @@ func hostKeyOf(t *testing.T, c *Client, url string) hostKeyInfo {
 	hk.PinnedFingerprint, _ = raw["pinned_fingerprint"].(string)
 	hk.Listed, _ = raw["listed"].(bool)
 	hk.InList, _ = raw["in_list"].(bool)
+	hk.Accept, _ = raw["accept"].(string)
 	return hk
 }
 
@@ -191,18 +193,133 @@ func TestSSHListedHost(t *testing.T) {
 		t.Fatalf("sync after the confirmed change: %v", err)
 	}
 
-	// A new repo on a listed host whose key is not in the list: refused,
-	// and AcceptSSHHostKey cannot widen the list.
+	if !mustRepo(t, c, id).SSHHostKeyOverride {
+		t.Fatal("biometric accept not recorded")
+	}
+
+	// A new repo on a listed host whose key is not in the list (2026-12-13
+	// answer 2): the same typed error, AcceptSSHHostKey cannot widen the
+	// list, only the biometric AcceptChangedSSHHostKey can.
 	c2 := NewClient(t.TempDir(), "")
 	_ = c2.SetSSHKey(url, se.key.PrivatePEM)
-	if _, err := c2.AddRepo(url); err == nil || !strings.Contains(err.Error(), "not in the signed list") {
+	_, err = c2.AddRepo(url)
+	if !errors.As(err, &ce) || ce.pinned != nil || !errors.Is(err, errHostKeyNotInList) || !errors.Is(err, errHostKeyChanged) ||
+		!strings.Contains(err.Error(), "FetchReleaseData") || !strings.Contains(err.Error(), ssh.FingerprintSHA256(k3pub)) {
 		t.Fatalf("add with an unlisted key: %v", err)
 	}
-	if err := c2.AcceptSSHHostKey(url, hk.Key); err == nil || !strings.Contains(err.Error(), "not in the signed list") {
+	if hk2 := hostKeyOf(t, c2, url); hk2.Accept != "biometric" || hk2.Pinned != "" || hk2.InList {
+		t.Fatalf("SSHHostKey: %+v", hk2)
+	}
+	if err := c2.AcceptSSHHostKey(url, hk.Key); !errors.Is(err, errHostKeyNotInList) {
 		t.Fatalf("accept an unlisted key for a listed host: %v", err)
+	}
+	if _, err := c2.AddRepo(url); !errors.Is(err, errHostKeyNotInList) {
+		t.Fatalf("AddRepo after AcceptSSHHostKey: %v", err)
 	}
 	if rs, _ := c2.loadRepos(); len(rs) != 0 {
 		t.Fatal("repo added")
+	}
+	if err := c2.AcceptChangedSSHHostKey(url, authorizedLine(newTestHostKey(t))); err == nil {
+		t.Fatal("biometric accept of a key the server does not present")
+	}
+	if err := c2.AcceptChangedSSHHostKey(url, hk.Key); err != nil {
+		t.Fatal(err)
+	}
+	id2, err := c2.AddRepo(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := mustRepo(t, c2, id2); e.SSHHostKey != hk.Key || !e.SSHHostKeyOverride {
+		t.Fatalf("pin %+v", e)
+	}
+	if err := c2.Sync(id2); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Newer signed data replaces the built-in list (2026-12-13 answer 3): a key
+// it removes is no longer trusted, also for an existing pin (biometric
+// path); data not newer than the app's build is not used.
+func TestReleaseDataReplacesBaseline(t *testing.T) {
+	useTestDataKeys(t)
+	se, url := sshListedEnv(t)
+	k1 := authorizedLine(se.ssrv.host.PublicKey())
+	other := authorizedLine(newTestHostKey(t))
+	setBaseline(t, map[string][]string{"github.com": {k1}}, nil)
+	c := NewClient(t.TempDir(), "")
+	if err := c.SetAppFamily("release", "40"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetAppFamily("release", "4x"); err == nil {
+		t.Fatal("bad build accepted")
+	}
+	_ = c.SetAppFamily("release", "40")
+	_ = c.SetSSHKey(url, se.key.PrivatePEM)
+	id, err := c.AddRepo(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Data of build 30 (older than the app's 40) without k1: kept, not used.
+	newFakeDataGitHub(t, dataRelease{tag: "v1.0.25.3", n: 30, signer: updReleaseKey, hosts: map[string][]string{"github.com": {other}}})
+	r, err := fetch(t, c, "stable")
+	if err != nil || !r.Updated || r.Active != "built-in" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if err := c.Sync(id); err != nil {
+		t.Fatalf("older data took effect: %v", err)
+	}
+	// Build 50 without k1: replaces the baseline (no union).
+	newFakeDataGitHub(t, dataRelease{tag: "v1.0.25.4", n: 50, signer: updReleaseKey, hosts: map[string][]string{"github.com": {other}}})
+	if r, err = fetch(t, c, "stable"); err != nil || !r.Updated || r.Active != "fetched" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	u, _ := canonicalSSH(url)
+	if ks, _ := c.listedHostKeys(u); len(ks) != 1 || authorizedLine(ks[0]) != other {
+		t.Fatal("fetched list did not replace the baseline")
+	}
+	// The pin k1 is no longer in the active list: the sync stops.
+	err = c.Sync(id)
+	var ce *hostKeyChangedError
+	if !errors.As(err, &ce) || ce.pinned == nil || !errors.Is(err, errHostKeyNotInList) || !strings.Contains(err.Error(), "no longer has it") {
+		t.Fatalf("sync with a removed key: %v", err)
+	}
+	if hk := hostKeyOf(t, c, url); hk.Pinned != "same" || hk.InList || hk.Accept != "biometric" {
+		t.Fatalf("SSHHostKey: %+v", hk)
+	}
+	// A new Client on the same data dir, same family/build: still stopped.
+	c3 := NewClient(c.dataDir, "")
+	_ = c3.SetAppFamily("release", "40")
+	_ = c3.SetSSHKey(url, se.key.PrivatePEM)
+	if err := c3.Sync(id); !errors.Is(err, errHostKeyNotInList) {
+		t.Fatalf("new client: %v", err)
+	}
+	// The biometric accept of the same key: trusted again (override).
+	if err := c.AcceptChangedSSHHostKey(url, k1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Sync(id); err != nil {
+		t.Fatal(err)
+	}
+	if hk := hostKeyOf(t, c, url); hk.Accept != "" {
+		t.Fatalf("after override: %+v", hk)
+	}
+	// An app build newer than the kept data: the baseline is active again.
+	c4 := NewClient(c.dataDir, "")
+	_ = c4.SetAppFamily("release", "60")
+	if ks, _ := c4.listedHostKeys(u); len(ks) != 1 || authorizedLine(ks[0]) != k1 {
+		t.Fatal("kept data used although the app is newer")
+	}
+	// Icon packs follow the active data too.
+	setBaseline(t, map[string][]string{"github.com": {k1}}, []release.IconPackEntry{{UUID: "c1018b93-4e8c-490a-b575-30dde62a833e", Name: "P", Version: 1,
+		Homepage: "https://example.com/", Licence: "CC0-1.0", URL: "https://example.com/p.zip", SHA256: strings.Repeat("a", 64), Size: 1}})
+	var rows []struct{ UUID string }
+	decodeJSON(t, mustStr(t)(c4.ListDownloadableIconPacks()), &rows)
+	if len(rows) != 1 {
+		t.Fatalf("baseline packs: %+v", rows)
+	}
+	decodeJSON(t, mustStr(t)(c.ListDownloadableIconPacks()), &rows)
+	if len(rows) != 0 {
+		t.Fatalf("fetched (empty) packs: %+v", rows)
 	}
 }
 
@@ -241,8 +358,14 @@ func TestSSHAcceptChangedHostKey(t *testing.T) {
 	if err := se.phone.AcceptChangedSSHHostKey(se.sshURL, "nope"); err == nil {
 		t.Fatal("garbage accepted")
 	}
-	if err := se.phone.AcceptChangedSSHHostKey("git@"+sshTestHost+":owner/other.git", hk.Key); err == nil {
-		t.Fatal("not-added repo accepted")
+	// A repo not added yet: the biometric accept is an accept like
+	// AcceptSSHHostKey, after the same fresh check of the server's key.
+	otherURL := "git@" + sshTestHost + ":owner/other.git"
+	if err := se.phone.AcceptChangedSSHHostKey(otherURL, other); err == nil {
+		t.Fatal("not-added repo: accepted a key the server does not present")
+	}
+	if err := se.phone.AcceptChangedSSHHostKey(otherURL, hk.Key); err != nil || se.phone.acceptedHostKey("ssh://git@"+sshTestHost+"/owner/other.git") != hk.Key {
+		t.Fatalf("not-added repo: %v", err)
 	}
 	// Sync never re-pins by itself.
 	if err := se.phone.Sync(se.phID); err == nil {
@@ -363,6 +486,7 @@ type fetchResult struct {
 	Kept      int
 	Hosts     int
 	IconPacks int `json:"icon_packs"`
+	Active    string
 	Message   string
 }
 
@@ -386,10 +510,10 @@ func TestFetchReleaseData(t *testing.T) {
 	if _, err := c.FetchReleaseData("stable"); err == nil {
 		t.Fatal("fetch without SetAppFamily")
 	}
-	if err := c.SetAppFamily("beta"); err == nil {
+	if err := c.SetAppFamily("beta", ""); err == nil {
 		t.Fatal("unknown family accepted")
 	}
-	if err := c.SetAppFamily("release"); err != nil {
+	if err := c.SetAppFamily("release", ""); err != nil {
 		t.Fatal(err)
 	}
 	// stable channel: the newest stable with release data (rc2 is newer but
@@ -464,7 +588,7 @@ func TestFetchReleaseData(t *testing.T) {
 
 	// The dev family: only dev-signed data of the dev release.
 	cd := NewClient(t.TempDir(), "")
-	_ = cd.SetAppFamily("dev")
+	_ = cd.SetAppFamily("dev", "")
 	newFakeDataGitHub(t, dataRelease{tag: "dev", n: 60, signer: updReleaseKey}, dataRelease{tag: "v1.0.25.9", n: 99, signer: updReleaseKey})
 	if _, err := fetch(t, cd, ""); err == nil {
 		t.Fatal("dev app took release-signed data")
@@ -474,7 +598,7 @@ func TestFetchReleaseData(t *testing.T) {
 		t.Fatalf("dev: %+v %v", r, err)
 	}
 	// The release app ignores the dev app's data even on the same dir.
-	if c2 := NewClient(cd.dataDir, ""); c2.SetAppFamily("release") == nil {
+	if c2 := NewClient(cd.dataDir, ""); c2.SetAppFamily("release", "") == nil {
 		if ks, _ := c2.listedHostKeys(u); len(ks) != 0 {
 			t.Fatal("release family trusted dev data")
 		}
@@ -486,7 +610,7 @@ func TestFetchReleaseData(t *testing.T) {
 	}
 }
 
-func (c *Client) withFamily(f string) *Client { _ = c.SetAppFamily(f); return c }
+func (c *Client) withFamily(f string) *Client { _ = c.SetAppFamily(f, ""); return c }
 
 func tagBase(tag string) string {
 	if _, b, _ := release.ParseTag(tag); b != "" {
@@ -600,7 +724,7 @@ func TestDownloadIconPack(t *testing.T) {
 	}
 	// The fetched list replaces the baseline's.
 	useTestDataKeys(t)
-	_ = c.SetAppFamily("release")
+	_ = c.SetAppFamily("release", "")
 	newFakeDataGitHub(t, dataRelease{tag: "v1.0.25.3", n: 7, signer: updReleaseKey})
 	if _, err := fetch(t, c, "stable"); err != nil {
 		t.Fatal(err)
