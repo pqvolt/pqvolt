@@ -251,6 +251,18 @@ pqvolt join org/repo              # or: pqvolt join --repo org/repo</code>
                 </div>
                 <h3>Typed values (<code>pqvolt:</code> prefix) and file secrets</h3>
                 <p>A secret whose value starts with <code>pqvolt:</code> (<code>pqvolt:otp:</code>, <code>pqvolt:iconpack:v1;base64,</code>, <code>pqvolt:file:v1;name=...;base64,</code>) is a typed value: an ordinary secret with the prefix only at rest, stripped on show, copy and export. <code>run</code>, <code>pull</code> / <code>pull --write</code> and the apps' Copy as .env skip every such value and print a note; plain values are never touched, and an unknown <code>pqvolt:</code> type is skipped and never handed out. <code>push -k KEY=@file</code> stores a binary file, or one over 128 KB, as a file secret (at most 10 MB); small text files stay normal values. <code>pull -k KEY -o FILE</code> writes the plain content of any type (mode 0600, <code>--force</code> to replace; an unknown type is refused: update pqvolt). Every version of a big secret stays in git history. Upstream nvolt and older pqvolt see prefixed values as ordinary text.</p>
+                <h3>OTP codes (TOTP)</h3>
+                <p>An OTP entry is a secret holding an <code>otpauth://totp</code> URI, stored as <code>pqvolt:otp:&lt;URI&gt;</code>, so <code>run</code> and <code>pull</code> never pass it to programs.</p>
+                <div class="code-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                    <code>pqvolt otp add GITHUB_OTP -e prod      # URI from a hidden prompt or stdin, never argv
+pqvolt otp GITHUB_OTP -e prod          # current code on stdout
+pqvolt otp GITHUB_OTP -e prod --qr     # QR code, terminal only (alternate screen)
+pqvolt otp import -e prod              # otpauth-migration:// (Google Authenticator) or otpauth:// lines
+pqvolt otp import aegis.json -e prod   # Aegis JSON, unencrypted
+pqvolt otp export -p myapp --all-envs  # otpauth-migration QR codes, ~10 accounts each</code>
+                </div>
+                <p>Supported: TOTP with SHA1/SHA256/SHA512, 6-8 digits, any period (draft-andesco-otpauth-uri-01), and Steam Guard (issuer Steam). Refused: HOTP (a git write per code), mOTP and Yandex. Import names each account <code>OTP_&lt;ISSUER&gt;_&lt;ACCOUNT&gt;</code> (<code>--prefix</code>) and never replaces an existing key. Export asks first, covers only environments this machine can open, and leaves out (by name, never converted) entries the format cannot carry: period other than 30 s, 7 digits, Steam. QR codes are drawn only on a terminal's alternate screen; nothing stays in the scrollback. Do not keep a site's password and its TOTP seed in the same environment. A seed copied to another app cannot be revoked: change it at the site. Upstream nvolt sees <code>pqvolt:otp:</code> values as plain text.</p>
                 <h3>Flags</h3>
                 <ul>
                     <li><code>-r, --repo</code> - GitHub repository (org/repo) for global mode</li>

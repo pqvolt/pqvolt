@@ -63,9 +63,9 @@ func TestWriteSecretValue(t *testing.T) {
 	dir := t.TempDir()
 	file, _ := pqvalue.WrapFile("cert.p12", []byte{0, 1, 2})
 	pack, _ := pqvalue.WrapIconPack([]byte("PK-zip"))
-	otp, _ := pqvalue.WrapOTP("otpauth://totp/x?secret=AA")
+	otp, _ := pqvalue.WrapOTP("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ")
 	for name, c := range map[string]struct{ val, want string }{
-		"f": {file, "\x00\x01\x02"}, "p": {pack, "PK-zip"}, "o": {otp, "otpauth://totp/x?secret=AA"}, "n": {"plain", "plain"},
+		"f": {file, "\x00\x01\x02"}, "p": {pack, "PK-zip"}, "o": {otp, "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ"}, "n": {"plain", "plain"},
 	} {
 		out := filepath.Join(dir, name)
 		if _, err := writeSecretValue("K", c.val, out, false); err != nil {
@@ -148,7 +148,7 @@ func TestPullRunPrefixedValues(t *testing.T) {
 	f := newSignedFixture(t, false)
 	file, _ := pqvalue.WrapFile("cert.p12", []byte{0, 1, 2, 0xff})
 	pack, _ := pqvalue.WrapIconPack([]byte("PK-zip"))
-	otp, _ := pqvalue.WrapOTP("otpauth://totp/x?secret=AA")
+	otp, _ := pqvalue.WrapOTP("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ")
 	f.seedEnv("prod", map[string]string{
 		"API": "s3cret", "PLAINOTP": "otpauth://totp/p?secret=BB", "CERT": file, "PACK": pack, "TOTP": otp, "FUTURE": "pqvolt:passkey:v1;zz",
 	})
@@ -175,7 +175,7 @@ func TestPullRunPrefixedValues(t *testing.T) {
 	}
 	// pull -k -o
 	d := t.TempDir()
-	for k, want := range map[string]string{"CERT": "\x00\x01\x02\xff", "PACK": "PK-zip", "TOTP": "otpauth://totp/x?secret=AA", "API": "s3cret"} {
+	for k, want := range map[string]string{"CERT": "\x00\x01\x02\xff", "PACK": "PK-zip", "TOTP": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ", "API": "s3cret"} {
 		p := filepath.Join(d, k)
 		if _, err := captureStdout(func() error { return runPull("prod", nil, false, k, p, false) }); err != nil {
 			t.Fatal(k, err)
