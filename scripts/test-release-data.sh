@@ -169,6 +169,63 @@ check "retag of another schema is refused" test "$rc" = 1
 rc=0; "$BASH" "$script" retag "$d/dev.json" "$d/z.json" 'v1.0.25.3-rc2","x' >/dev/null 2>&1 || rc=$?
 check "retag to a tag with JSON characters is refused" test "$rc" = 1
 
+# rotation policy (Mac's call): develop warns and builds FROM THE BASELINE; a tag run's
+# check-live (and gen without warn mode) refuses.
+fresh
+sed 's/GITLABEXAMPLEGITLAB/ROTATEDEXAMPLEGITLAB/' "$d/scan-gitlab.com-22.txt" >"$d/m" && mv "$d/m" "$d/scan-gitlab.com-22.txt"
+rc=0; FAKE_DIR=$d RDATA_ON_MISMATCH=warn "$BASH" "$script" gen "$d/base.json" "$d/w.json" dev 1.0.25.3 812 "$commit" >"$d/log" 2>&1 || rc=$?
+check "warn mode builds despite a rotated key" test "$rc" = 0
+check "warn mode annotates with ::warning::" grep -q '^::warning::release-data: the host keys of gitlab.com' "$d/log"
+check "the warn-mode file is built from the BASELINE (old key)" grep -q 'GITLABEXAMPLEGITLAB' "$d/w.json"
+check "the warn-mode file has no rotated key" test "$(grep -c ROTATED "$d/w.json")" = 0
+rc=0; FAKE_DIR=$d "$BASH" "$script" check-live "$d/base.json" >"$d/log" 2>&1 || rc=$?
+check "check-live refuses a rotated key" test "$rc" = 1
+rc=0; FAKE_DIR=$d RDATA_ON_MISMATCH=warn "$BASH" "$script" check-live "$d/base.json" >"$d/log" 2>&1 || rc=$?
+check "check-live ignores warn mode" test "$rc" = 1
+rc=0; FAKE_DIR=$d RDATA_ON_MISMATCH=maybe "$BASH" "$script" gen "$d/base.json" "$d/w2.json" dev 1.0.25.3 812 "$commit" >/dev/null 2>&1 || rc=$?
+check "an unknown RDATA_ON_MISMATCH is refused" test "$rc" = 1
+fresh
+rc=0; FAKE_DIR=$d "$BASH" "$script" check-live "$d/base.json" >"$d/log" 2>&1 || rc=$?
+check "check-live passes when the live keys match" test "$rc" = 0
+fresh
+rm "$d/scan-gitlab.com-22.txt"
+rc=0; FAKE_DIR=$d RDATA_ON_MISMATCH=warn "$BASH" "$script" gen "$d/base.json" "$d/w3.json" dev 1.0.25.3 812 "$commit" >/dev/null 2>&1 || rc=$?
+check "warn mode does not hide a failed scan" test "$rc" = 1
+rc=0; "$BASH" "$script" check-live >/dev/null 2>&1 || rc=$?
+check "check-live without a baseline exits 2" test "$rc" = 2
+
+# the REAL pqvolt: the file gen writes is byte-identical to what sign-data --from
+# writes (Go's Marshal is the authority for the layout), and retag keeps it.
+if command -v go >/dev/null 2>&1; then
+  r="$tmp/real"; mkdir -p "$r"
+  if (cd "$root" && CGO_ENABLED=0 go build -o "$r/pqvolt" ./cmd/pqvolt) >"$r/build.log" 2>&1; then
+    "$r/pqvolt" release-key generate --out "$r/key" >/dev/null 2>&1
+    # live data served from the REAL baseline (valid keys), plus one pack
+    cp "$root/release/release-data.base.json" "$r/base0.json"
+    printf 'zip real' >"$r/real.zip"
+    psha=$(shasum -a 256 "$r/real.zip" | cut -d' ' -f1)
+    jq --arg sha "$psha" '.icon_packs = [{"uuid": "0b7e3f1a-1111-4222-8333-444455556666", "name": "Real pack", "version": 2, "homepage": "https://example.org/p", "licence": "CC0-1.0", "url": "https://example.org/real.zip", "sha256": $sha, "size": 8}]' "$r/base0.json" >"$r/base.json"
+    jq -r '.ssh_host_keys["github.com"][]' "$r/base.json" | jq -R . | jq -s '{ssh_keys: .}' >"$r/meta.json"
+    jq -r '.ssh_host_keys | to_entries[] | .key as $h | .value[] | "\($h)\t\(.)"' "$r/base.json" | while IFS="$(printf '\t')" read -r h k; do
+      case "$h" in *:*) host=${h%%:*} port=${h##*:} ;; *) host=$h port=22 ;; esac
+      printf '%s %s\n' "$host" "$k" >>"$r/scan-$host-$port.txt"
+    done
+    FAKE_DIR=$r "$BASH" "$script" gen "$r/base.json" "$r/dev.json" dev 1.0.25.3 812 "$commit" >"$r/log" 2>&1 || { cat "$r/log"; bad "gen against the real baseline"; }
+    "$r/pqvolt" release-key sign-data --key "$r/key" --release dev --from "$r/dev.json" "$r/signed.json" >/dev/null 2>"$r/err" || { cat "$r/err"; bad "sign-data accepts the generated file"; }
+    check "gen output is byte-identical to sign-data --from output (dev)" cmp -s "$r/dev.json" "$r/signed.json"
+    if ! cmp -s "$r/dev.json" "$r/signed.json"; then diff "$r/dev.json" "$r/signed.json" | head -20 || true; fi
+    check "sign-data wrote the signature" test -s "$r/signed.json.sig"
+    "$BASH" "$script" retag "$r/dev.json" "$r/tag.json" v1.0.25.3-rc2 >/dev/null
+    "$r/pqvolt" release-key sign-data --key "$r/key" --release v1.0.25.3-rc2 --from "$r/tag.json" "$r/signed-tag.json" >/dev/null 2>"$r/err" || { cat "$r/err"; bad "sign-data accepts the retagged file"; }
+    check "the retagged file is byte-identical to sign-data's output (tag)" cmp -s "$r/tag.json" "$r/signed-tag.json"
+    "$r/pqvolt" release-key verify-data --key "$r/key" "$r/signed-tag.json" >/dev/null 2>&1 && ok "verify-data --key accepts it" || bad "verify-data"
+  else
+    cat "$r/build.log"; bad "go build ./cmd/pqvolt"
+  fi
+else
+  echo "skip real-binary interop test: go is not available"
+fi
+
 # wiring: release.yml keeps release-data-unsigned.json out of release.json/SHA256SUMS
 wf="$root/.github/workflows/release.yml"
 check "release.yml runs release-data.sh gen in the attest job" grep -q 'release-data.sh gen' "$wf"

@@ -140,8 +140,10 @@ domain label (`pqvolt/release-data/v1`), so a signed `release.json` can never st
 round. It is a separate file because `release.json` is strict and older installs must keep parsing it. It is not
 listed in `release.json` or `SHA256SUMS`. The develop build generates `release-data-unsigned.json` (attested like
 `release-unsigned.json`; a tag promotes the same bytes with only its `release` field set to the tag) and fails
-when the live host keys (api.github.com/meta, `ssh-keyscan` of every listed host) differ from the reviewed
-baseline `release/release-data.base.json`, or when an icon pack ZIP does not have the listed size and sha256: a
+when an icon pack ZIP does not have the listed size and sha256. The live SSH host keys (api.github.com/meta,
+`ssh-keyscan` of every listed host) are compared with the reviewed baseline `release/release-data.base.json`: a
+difference only raises a warning on the develop build, which still builds the file from the baseline (a GitHub key
+rotation never blocks development), but it FAILS the tag run, so no release is cut over an unreviewed rotation; a
 human looks and changes the baseline in a reviewed PR. A client keeps only the highest build number it has seen
 per family, so an older file never removes a key. Signing it is the signer's job (see `deploy/signer/README.md`);
 check a file with `pqvolt release-key verify-data`.
