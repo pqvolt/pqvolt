@@ -4,7 +4,9 @@ name: CI
 # docs/superpowers/notes/2026-12-rulings-and-ledger.md, "rc2 item 27"):
 #   push            main, dist and v* tags only (feature branches run through
 #                   their pull request, never twice)
-#   pull_request    every PR; ready_for_review re-runs a PR that left draft
+#   pull_request    every READY PR (a draft runs nothing: user 2026-12-12 "Only
+#                   when ready"); ready_for_review starts the run when a PR
+#                   leaves draft
 #   workflow_dispatch  manual run of everything by default (how the heavy jobs
 #                   are validated while PR #5 is a draft), or of selected job
 #                   groups: input `only`, see "Manual runs" below
@@ -119,6 +121,11 @@ jobs:
   # The single heavy/light decision (rc2 item 27 H). Seconds on ubuntu.
   gate:
     name: Heavy jobs gate
+    # A draft PR runs nothing (user ruling 2026-12-12, "Only when ready"): the
+    # gate is skipped and every job that needs it is skipped with it. The run
+    # starts when the PR is marked ready (ready_for_review) or on a new push
+    # to a ready PR.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
       heavy: ${{ steps.decide.outputs.heavy }}

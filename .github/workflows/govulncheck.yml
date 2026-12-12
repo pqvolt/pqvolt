@@ -23,7 +23,11 @@ on:
     tags: ["v*"]
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
-    branches: [feat/hybrid-mobile, dist, main]
+    # develop is a PR target too (it was missing, so a PR to develop was never
+    # scanned). A draft PR runs nothing (user 2026-12-12, "Only when ready");
+    # ready_for_review starts the run.
+    branches: [develop, dist, main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ["docs/**", "**/*.md"]
   schedule:
     # Mondays 05:43 UTC, off the hour.
@@ -41,6 +45,7 @@ env:
 
 jobs:
   scan:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
