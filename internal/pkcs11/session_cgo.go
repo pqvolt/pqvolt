@@ -255,6 +255,9 @@ func (m *Module) EnsureTokenInitialized(tokenLabel, pin string, onInit func()) (
 	if pin == "" && !m.sealedWolfSlot(slot) {
 		return false, nil
 	}
+	if err := refuseInitOfInitializedToken(uintptr(flags), m.sealedWolfSlot(slot)); err != nil {
+		return false, err
+	}
 	if onInit != nil {
 		onInit()
 	}

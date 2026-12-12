@@ -195,6 +195,9 @@ func Open(path string) (*Module, error) {
 	if err := testguard.PKCS11ModuleError(path); err != nil {
 		return nil, err
 	}
+	if err := CheckModulePath(path); err != nil {
+		return nil, err
+	}
 	m, err := openModule(path)
 	if err != nil {
 		return nil, err

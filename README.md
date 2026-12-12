@@ -385,6 +385,11 @@ ML-KEM key fingerprint, so the same hardware key can recover it on another compu
 default for fido2, opt-in for tpm and software, and not available for keychain. A copy in the vault is only as strong as
 its sealer.
 
+**Keychain limits.** The `keychain` sealer protects the seed against other users and against a stolen disk, not against
+other programs of the same macOS user: pqvolt writes the item through `/usr/bin/security` without an access prompt, so any
+process running as you can read the seed with `security find-generic-password -w` while the login keychain is unlocked, and
+the Secure Enclave key has no user-presence check. Where that matters, use `tpm` or `fido2` (a key press or PIN per use).
+
 ### Key sources and key types
 
 The hardware only limits which key types a machine can have (source: `internal/keyprovider/capabilities.go`):
@@ -426,7 +431,7 @@ A file key (`~/.nvolt/private_key.pem`) is protected by file permissions and dis
 | `p11` | another machine's PKCS#11 token whose kind its vault record does not tell |
 | `pq:<sealer>` | hybrid machine (ML-KEM key), seed sealed by `sw`, `keychain`, `tpm`, `fido2` or `strongbox` (Android); no `pq` tag: classical only |
 
-This machine's tags in `status` come from its token. Other machines' tags come from their vault record (the module name),
+This machine's tags in `status` come from its token. Other machines' tags come from their vault record (its module kind, not the module path),
 so there `tpm` only says "TPM-bound": where the PIN is checked shows on that machine's own `status`. The apps show the
 same tags on their Machines and Access rows and under "This device's code": a phone reads `[hw, pq:keychain]` (iPhone,
 iPad) or `[hw, pq:strongbox]` (Android).
@@ -697,7 +702,13 @@ Already have a machine? Move its identity onto the token (same key) with
 **Finding the module.** pqvolt talks to the token through a PKCS#11 module (a `.so` on Linux/macOS, a `.dll` on Windows,
 installed by OpenSC or the vendor's software) and checks the common install locations. If it cannot find yours, pass
 `--pkcs11-module /path/to/opensc-pkcs11.so` (Windows: `"C:\Program Files\OpenSC Project\OpenSC\pkcs11\opensc-pkcs11.dll"`)
-or set `NVOLT_PKCS11_MODULE`. Nothing shows up? Install OpenSC: `sudo apt install opensc pcscd` (Debian/Ubuntu),
+or set `NVOLT_PKCS11_MODULE`. `--pkcs11-module` accepts a bare name (looked up in the usual module folders, never the current directory) or a relative
+path; pqvolt resolves it once to an absolute path and stores that in this computer's local config
+(`~/.nvolt/machines/machine-info.json`). The module path is local only: it is not written to the vault, and a module named
+by a vault file is never loaded. Network (UNC) paths are refused, and autodetection skips a module whose folder is owned by
+another account or writable by everyone.
+A token that is already initialized but has no user PIN is never re-initialized by pqvolt:
+set its user PIN with the token's own tool first. Nothing shows up? Install OpenSC: `sudo apt install opensc pcscd` (Debian/Ubuntu),
 `brew install opensc` (macOS), `winget install OpenSC.OpenSC` (Windows). `pkcs11-tool --list-slots` (from OpenSC) confirms
 the card is seen at all.
 

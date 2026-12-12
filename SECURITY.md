@@ -135,6 +135,18 @@ its Secure Enclave keys live in a blob file pqvolt keeps, and the keychain item 
 through `/usr/bin/security`). Its integrity comes from the attestation, `SHA256SUMS` and the signed
 `release.json`, like every other asset.
 
+PKCS#11 modules and libfido2 are loaded only from paths in this computer's own config or from autodetected, ownership-checked
+folders (not from a repository or vault: key_source.module is no longer written to vault machine files, and any value an
+older record still carries is ignored). `--pkcs11-module` takes a bare name or a relative path at enrollment and stores the
+resolved absolute path locally; loading refuses relative and network paths, so a library planted in the current directory
+is not picked up.
+
+The macOS `keychain` sealer has a known limit: the seed item is added through `/usr/bin/security` with no access
+prompt, so any process running as the same user can read it while the login keychain is unlocked, and the Secure
+Enclave key has no user-presence requirement. It protects against other users and a stolen disk, not against malware
+running as you. Use the `tpm` or `fido2` sealer where that matters. A prompt per read (a keychain access control)
+needs a change to how pqvolt reads the item and a check on a real Mac; it is tracked as open.
+
 The build toolchain and sources are pinned: the wolfSSL/wolfTPM/wolfPKCS11 sources by tag **and**
 commit (`build/pkcs11/versions.env`; the build refuses a clone at another commit), the llvm-mingw
 toolchain of the windows-arm64 module by sha256 (`release.yml`), and every GitHub Action by commit.

@@ -3,6 +3,7 @@
 package pkcs11
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -120,5 +121,29 @@ func TestDetectModulesUnixEmpty(t *testing.T) {
 	)
 	if len(mods) != 0 {
 		t.Fatalf("got %d modules, want 0: %+v", len(mods), mods)
+	}
+}
+
+// An autodetected module that fails the ownership check is not offered (review L21).
+func TestDetectModulesUnixSkipsUntrusted(t *testing.T) {
+	d := t.TempDir()
+	bad := filepath.Join(d, "bad.so")
+	good := filepath.Join(d, "good.so")
+	for _, f := range []string{bad, good} {
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := moduleTrusted
+	t.Cleanup(func() { moduleTrusted = old })
+	moduleTrusted = func(p string) error {
+		if p == bad {
+			return errors.New("owned by another account")
+		}
+		return nil
+	}
+	mods := detectModulesUnix([]string{bad}, []string{bad, good})
+	if len(mods) != 1 || mods[0].Path != good {
+		t.Fatalf("mods = %+v, want only %s", mods, good)
 	}
 }
