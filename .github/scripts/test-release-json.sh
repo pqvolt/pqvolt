@@ -62,6 +62,18 @@ check "dev is dev (any base)" test "$(chan_of dev 1.0.25.3)" = dev
 d="$tmp/dev"; up "$d"; gen "$d" dev 1.0.25.3 7 "$commit"
 check "build is a JSON number" grep -q '^  "build": 7,$' "$d/release.json"
 
+# rc2 (K2 + IC3): release-data-unsigned.json is an UNLISTED asset. It is not in
+# SHA256SUMS (release-files.sh builds that before it exists) and release.json
+# is made from SHA256SUMS only, so release.json is byte-identical with and
+# without the file next to it, and it lists no release-data entry (rc1
+# installs parse rc2's release.json strictly and ClassifyAsset must never see it).
+up "$tmp/rd1"; printf '{"schema": 1}\n' >"$tmp/rd1/release-data-unsigned.json"
+gen "$tmp/rd1" v1.0.25.3-rc1 1.0.25.3 1234 "$commit"
+check "release.json is byte-identical with release-data-unsigned.json present" cmp -s "$golden" "$tmp/rd1/release.json"
+check "SHA256SUMS is left alone with release-data-unsigned.json present" cmp -s "$sums" "$tmp/rd1/SHA256SUMS"
+check "release.json does not mention release-data" test "$(grep -c 'release-data' "$tmp/rd1/release.json")" = 0
+check "no release.json field or asset kind is added (schema 2, golden keys)" test "$(grep -c '^  "schema": 2,$' "$tmp/a/release.json")" = 1
+
 refused() { # DESC DIR ARGS...: the script must exit non-zero
   local desc=$1; shift
   if "$BASH" "$script" "$@" >/dev/null 2>&1; then bad "$desc"; else ok "$desc"; fi
@@ -99,6 +111,18 @@ check "attest attests release.json / release-unsigned.json" grep -q 'subject-pat
 check "tags publish release-unsigned.json (the signer makes release.json)" grep -q 'mv upload/release.json upload/release-unsigned.json' <<<"$(job_body github-release)"
 check "github-release compares release.json with the attested digest" grep -q 'ATTESTED_RELEASE_JSON' <<<"$(job_body github-release)"
 check "attest outputs the release.json digest" grep -q 'release_json_sha256:' <<<"$(job_body attest)"
+
+# rc2: release-data-unsigned.json is generated AFTER release-json.sh, outside
+# the binaries tree, and is never fed to release-files.sh.
+check "attest builds release-data after release.json (so it is in no SHA256SUMS)" \
+  test "$(grep -n 'release-json.sh ./upload\|release-data.sh gen' <<<"$(job_body attest)" | head -2 | cut -d: -f2- | grep -c 'release-json.sh')" = 1
+check "attest runs release-data.sh gen on develop" grep -q 'release-data.sh gen' <<<"$(job_body attest)"
+check "tags retag the promoted release-data in attest and github-release" \
+  test "$(grep -c 'release-data.sh retag' <<<"$(job_body attest)$(job_body github-release)")" = 2
+check "the promoted release-data is moved out of ./binaries (both jobs)" \
+  test "$(grep -c 'mv ./binaries/release-data-unsigned.json' <<<"$(job_body attest)$(job_body github-release)")" = 2
+check "github-release compares release-data with the attested digest" grep -q 'ATTESTED_RELEASE_DATA' <<<"$(job_body github-release)"
+check "attest outputs the release-data digest" grep -q 'release_data_sha256:' <<<"$(job_body attest)"
 
 echo "release-json tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

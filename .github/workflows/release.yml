@@ -888,6 +888,7 @@ jobs:
     outputs:
       sums_sha256: ${{ steps.files.outputs.sums_sha256 }}
       release_json_sha256: ${{ steps.files.outputs.release_json_sha256 }}
+      release_data_sha256: ${{ steps.rdata.outputs.release_data_sha256 }}
     steps:
       # For install.sh, versions.env and release-files.sh (same commit as the build).
       - name: Checkout code
@@ -954,7 +955,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN: ${{ needs.version.outputs.source_run }}
-        run: .github/scripts/promote-fetch.sh "$SOURCE_RUN" ./binaries "$GITHUB_SHA"
+        run: |
+          set -euo pipefail
+          .github/scripts/promote-fetch.sh "$SOURCE_RUN" ./binaries "$GITHUB_SHA"
+          # release-data-unsigned.json (rc2, K2 + IC3) is not a release asset
+          # of the binaries set: it stays out of SHA256SUMS and release.json.
+          mkdir -p ./rdata
+          mv ./binaries/release-data-unsigned.json/release-data-unsigned.json ./rdata/dev-release-data-unsigned.json
+          rmdir ./binaries/release-data-unsigned.json
 
       # release.json (25.3, rc3 item 1): what self-update pulls, made from
       # SHA256SUMS by .github/scripts/release-json.sh (deterministic, so
@@ -976,6 +984,45 @@ jobs:
           # Tags and dev: published as release-unsigned.json; the signer makes
           # the signed release.json from it (tags: adds the signed APK).
           mv upload/release.json upload/release-unsigned.json
+
+      # release-data-unsigned.json (rc2, K2 + IC3; spec reports/release-data-spec.md):
+      # the curated SSH host keys + icon pack list, signed by the signer into
+      # release-data.json(.sig) next to release.json. NOT in release.json,
+      # SHA256SUMS or the asset kinds (rc1 installs parse rc2's release.json
+      # and must keep doing so). The develop build generates it (live host
+      # keys checked against release/release-data.base.json, icon pack ZIPs
+      # downloaded and checked; the job FAILS on a difference) and keeps it as
+      # an artifact; a tag run promotes that attested file, changing only its
+      # "release" field to the tag.
+      - name: Build release-data-unsigned.json
+        id: rdata
+        if: github.ref == 'refs/heads/develop' || needs.version.outputs.promote == 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BASE: ${{ needs.version.outputs.base }}
+          BUILD: ${{ needs.version.outputs.build }}
+          PROMOTE: ${{ needs.version.outputs.promote }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$PROMOTE" = true ]; then
+            .github/scripts/release-data.sh retag ./rdata/dev-release-data-unsigned.json upload/release-data-unsigned.json "$VERSION"
+          else
+            .github/scripts/release-data.sh gen release/release-data.base.json upload/release-data-unsigned.json "$VERSION" "$BASE" "$BUILD" "$GITHUB_SHA"
+          fi
+          echo "release_data_sha256=$(sha256sum upload/release-data-unsigned.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          cat upload/release-data-unsigned.json
+
+      # The promotion source of every tag (90 days, like the binaries).
+      - name: Keep release-data-unsigned.json for the tags (develop)
+        if: github.ref == 'refs/heads/develop' && needs.version.outputs.promote != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-data-unsigned.json
+          path: upload/release-data-unsigned.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
 
       # Same globs as the attest steps below; a step is skipped when none of
       # its subjects built (the action fails on an empty subject list).
@@ -1033,6 +1080,8 @@ jobs:
         with:
           subject-path: upload/SHA256SUMS
 
+      # release*.json also covers release-data-unsigned.json (develop and tag
+      # runs; the signer verifies its attestation before signing it).
       # Always present: release-unsigned.json, which the signer (on the Mac,
       # keys in the vault) turns into the signed release.json +
       # release.json.sig: tags with the release key (and the signed APK
@@ -1058,7 +1107,7 @@ jobs:
             echo "# CLI binaries and TPM modules: built once by the develop run at $GITHUB_SHA"
             echo "gh attestation verify pqvolt-linux-amd64 --repo $ATTEST_REPO \\"
             echo "  --signer-workflow $ATTEST_REPO/.github/workflows/release.yml --source-ref refs/heads/develop --source-digest $GITHUB_SHA"
-            echo "# app files, SHA256SUMS, release-unsigned.json: this run"
+            echo "# app files, SHA256SUMS, release-unsigned.json, release-data-unsigned.json: this run"
             echo "gh attestation verify pqvolt-android-unsigned.apk --repo $ATTEST_REPO \\"
             echo "  --signer-workflow $ATTEST_REPO/.github/workflows/release.yml --source-ref $GITHUB_REF"
             echo '```'
@@ -1147,7 +1196,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN: ${{ needs.version.outputs.source_run }}
-        run: .github/scripts/promote-fetch.sh "$SOURCE_RUN" ./binaries "$GITHUB_SHA"
+        run: |
+          set -euo pipefail
+          .github/scripts/promote-fetch.sh "$SOURCE_RUN" ./binaries "$GITHUB_SHA"
+          # release-data-unsigned.json (rc2, K2 + IC3) is not a release asset
+          # of the binaries set: it stays out of SHA256SUMS and release.json.
+          mkdir -p ./rdata
+          mv ./binaries/release-data-unsigned.json/release-data-unsigned.json ./rdata/dev-release-data-unsigned.json
+          rmdir ./binaries/release-data-unsigned.json
 
       - name: Download the smoke records
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -1210,6 +1266,35 @@ jobs:
           # Clients read release.json only with its signature; the signer
           # builds both from release-unsigned.json (tags and dev).
           mv upload/release.json upload/release-unsigned.json
+
+      # release-data-unsigned.json (rc2): the attested bytes. Develop: the
+      # artifact the attest job kept; tags: the promoted develop file with its
+      # release field set to the tag. Same digest as the attested one or no
+      # release.
+      - name: Download release-data-unsigned.json (develop)
+        if: needs.version.outputs.promote != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-data-unsigned.json
+          path: ./rdata-dev
+
+      - name: Collect release-data-unsigned.json
+        env:
+          ATTESTED_RELEASE_DATA: ${{ needs.attest.outputs.release_data_sha256 }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PROMOTE: ${{ needs.version.outputs.promote }}
+        run: |
+          set -euo pipefail
+          if [ "$PROMOTE" = true ]; then
+            .github/scripts/release-data.sh retag ./rdata/dev-release-data-unsigned.json upload/release-data-unsigned.json "$VERSION"
+          else
+            cp ./rdata-dev/release-data-unsigned.json upload/release-data-unsigned.json
+          fi
+          got=$(sha256sum upload/release-data-unsigned.json | cut -d' ' -f1)
+          if [[ -z "$ATTESTED_RELEASE_DATA" || "$got" != "$ATTESTED_RELEASE_DATA" ]]; then
+            echo "::error::release-data-unsigned.json ($got) is not the attested one ('$ATTESTED_RELEASE_DATA'); refusing to publish"
+            exit 1
+          fi
 
       - name: Publish to GitHub Releases
         env:

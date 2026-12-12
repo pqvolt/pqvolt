@@ -56,7 +56,7 @@ arts() { # DIR NAMES...: one artifact folder per name
   local n
   for n in "$@"; do mkdir -p "$d/$n"; printf 'bytes of %s' "$n" >"$d/$n/$n"; done
 }
-good=(pqvolt-linux-amd64 pqvolt-windows-arm64.exe pqvolt-linux-arm64-tpm-static pqvolt-se-darwin-arm64 wolfpkcs11-tpm-linux-amd64.so wolfpkcs11-tpm-linux-amd64-debug.so)
+good=(pqvolt-linux-amd64 pqvolt-windows-arm64.exe pqvolt-linux-arm64-tpm-static pqvolt-se-darwin-arm64 wolfpkcs11-tpm-linux-amd64.so wolfpkcs11-tpm-linux-amd64-debug.so release-data-unsigned.json)
 run_case() { # DESC WANT(0|1) [env...]
   local desc=$1 want=$2; shift 2
   rm -rf "$tmp/out"
@@ -73,6 +73,16 @@ if [ -f "$tmp/out/pqvolt-linux-amd64/pqvolt-linux-amd64" ] && [ ! -e "$tmp/out/w
   ok "layout DIR/<name>/<name>, debug module dropped"
 else bad "layout"; fi
 if [ -f "$tmp/out/pqvolt-se-darwin-arm64/pqvolt-se-darwin-arm64" ]; then ok "the Secure Enclave helper is promoted"; else bad "helper not promoted"; fi
+if [ -f "$tmp/out/release-data-unsigned.json/release-data-unsigned.json" ]; then ok "release-data-unsigned.json is promoted (DIR/<name>/<name>)"; else bad "release-data not promoted"; fi
+run_case "an unattested release-data-unsigned.json is refused" 1 FAKE_UNATTESTED=release-data-unsigned.json
+run_case "a release-data-unsigned.json whose sha256 is not the subject is refused" 1 FAKE_WRONG_SUBJECT=release-data-unsigned.json
+run_case "a release-data-unsigned.json attested by another commit is refused" 1 FAKE_CERT_DIGEST=0123456789012345678901234567890123456789
+arts "$tmp/arts5" pqvolt-linux-amd64
+run_case "a develop run without release-data-unsigned.json is refused" 1 FAKE_ARTS="$tmp/arts5"
+arts "$tmp/arts6" release-data-unsigned.json
+run_case "a develop run with only release-data-unsigned.json is refused" 1 FAKE_ARTS="$tmp/arts6"
+arts "$tmp/arts7" pqvolt-linux-amd64 release-data-unsigned.json release-data-other.json
+run_case "another release-data-* artifact is refused" 1 FAKE_ARTS="$tmp/arts7"
 run_case "an unattested Secure Enclave helper is refused" 1 FAKE_UNATTESTED=pqvolt-se-darwin-arm64
 run_case "run on another commit is refused" 1 FAKE_SHA=0123456789012345678901234567890123456789
 run_case "run on another branch is refused" 1 FAKE_BRANCH=feature
@@ -88,9 +98,9 @@ run_case "another source ref in the JSON is refused" 1 FAKE_CERT_REF=refs/heads/
 run_case "another repo in the JSON is refused" 1 FAKE_CERT_REPO=https://github.com/evil/pqvolt
 run_case "another commit in the JSON is refused" 1 FAKE_CERT_DIGEST=0123456789012345678901234567890123456789
 run_case "a self-hosted runner in the JSON is refused" 1 FAKE_CERT_RUNNER=self-hosted
-arts "$tmp/arts2" pqvolt-linux-amd64 pqvolt-android-unsigned.apk
+arts "$tmp/arts2" pqvolt-linux-amd64 pqvolt-android-unsigned.apk release-data-unsigned.json
 run_case "an app file in a develop run is refused" 1 FAKE_ARTS="$tmp/arts2"
-arts "$tmp/arts4" pqvolt-linux-amd64 pqvolt-se-linux-amd64
+arts "$tmp/arts4" pqvolt-linux-amd64 pqvolt-se-linux-amd64 release-data-unsigned.json
 run_case "a helper for another platform is refused" 1 FAKE_ARTS="$tmp/arts4"
 arts "$tmp/arts3"
 run_case "an empty run is refused" 1 FAKE_ARTS="$tmp/arts3"

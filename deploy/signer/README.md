@@ -152,6 +152,30 @@ release key.
   trusted); (4) existing `pqvolt-dev` installs trust only the old dev key and need a one-time reinstall with
   `install.sh`.
 
+## release-data.json (rc2, K2 + IC3; the signing step is not implemented yet)
+
+Status: `release.yml` already publishes the attested `release-data-unsigned.json` on every tag and on the
+rolling dev release (the develop build generates it, a tag promotes the same bytes with only the `release` field
+set to the tag; `.github/scripts/release-data.sh`, `.github/scripts/promote-fetch.sh`). It is not listed in
+`release.json` or `SHA256SUMS`. The signer does not sign it yet; this section describes what it will do, after
+the Go side (`pqvolt release-key sign-data` / `verify-data`) is in the pinned pqvolt.
+
+- **What:** `release-data.json` + `release-data.json.sig` (hybrid Ed25519 + ML-DSA-65, label
+  `pqvolt/release-data/v1`), over the exact bytes of `release-data.json`; tags with the release key, the dev
+  release with the dev key, the same vault projects and variables as `release.json`.
+- **Checks before signing (same as release.json):** `release-data-unsigned.json` is attested at `refs/tags/<tag>`
+  (tags) or `refs/heads/develop` (dev) at the commit it names, by `release.yml`, on a GitHub-hosted runner; its
+  `release` is the tag and its `build.commit` is the commit `release-unsigned.json` names (so the two files are
+  of one build); the dev file is also subject to the "never twice for different content" state. Signing itself
+  is `sign-data --key FILE --release TAG --from release-data-unsigned.json OUT`, which refuses anything that is
+  not a valid schema-1 file for that tag.
+- **Upload order:** `release-data.json.sig` first, then `release-data.json`, after (or with) `release.json`;
+  verified with `verify-data` before upload, idempotent (nothing is uploaded when the published pair matches).
+- **Missing file:** a release without `release-data-unsigned.json` (made before rc2) has nothing to sign; that is
+  not an error.
+- **Image:** the signer's pinned pqvolt is built from the integration source, so `sign-data` only exists after
+  the next image rebuild: do that BEFORE the rc2 tag.
+
 ## Security model
 
 - **Pull model, no self-hosted runner.** The repo is public. A self-hosted runner

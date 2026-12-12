@@ -8,7 +8,8 @@
 # run RUN_ID has any artifact whose name is not on the allowlist of MODE:
 #   develop   CLI binaries (pqvolt-<os>-..., nvolt-<os>-...), the Secure Enclave
 #             helper (pqvolt-se-darwin-...), TPM modules (wolfpkcs11-...),
-#             smoke records (smoke-<target>). No app files: a develop push
+#             smoke records (smoke-<target>), release-data-unsigned.json (rc2:
+#             the attest job's curated data, the tags' promotion source). No app files: a develop push
 #             builds no apps.
 #   dispatch  develop's list plus pqvolt-android-unsigned.apk and pqvolt-ios.ipa
 #             (a manual run on another branch builds the apps).
@@ -40,6 +41,7 @@ names=$(gh api --paginate "repos/$repo/actions/runs/$run/artifacts?per_page=100"
 allowed() { # NAME: 0 when declared for $mode
   local n=$1
   [[ $n =~ ^smoke-[a-z0-9-]+$ ]] && return 0
+  [ "$mode" = develop ] && [ "$n" = release-data-unsigned.json ] && return 0
   if [ "$mode" != develop ]; then
     case "$n" in pqvolt-android-unsigned.apk | pqvolt-ios.ipa) return 0 ;; esac
   fi

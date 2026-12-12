@@ -9,9 +9,11 @@
 #
 #   - the run must be release.yml, on develop, at COMMIT, and successful;
 #   - only CLI binaries (pqvolt-<os>-<arch>[-variant][.exe]), the macOS
-#     Secure Enclave helpers (pqvolt-se-darwin-<arch>) and TPM modules
-#     (wolfpkcs11-tpm-<os>-<arch>.<so|dll>) are taken; the dev-only -debug
-#     modules are dropped; anything else in the run is refused;
+#     Secure Enclave helpers (pqvolt-se-darwin-<arch>), TPM modules
+#     (wolfpkcs11-tpm-<os>-<arch>.<so|dll>) and release-data-unsigned.json
+#     (rc2, K2 + IC3: the curated data the develop build generated; exactly one
+#     is REQUIRED, a develop run without it cannot be tagged) are taken; the
+#     dev-only -debug modules are dropped; anything else in the run is refused;
 #   - each file: `gh attestation verify` against $ATTEST_REPO's
 #     .github/workflows/release.yml on refs/heads/develop at COMMIT, on a
 #     GitHub-hosted runner, and the file's own sha256 must be a subject of
@@ -51,11 +53,12 @@ info=$(gh api "repos/$repo/actions/runs/$run") || die "cannot read run $run of $
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/promote-fetch.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-gh run download "$run" -R "$repo" -p 'pqvolt-*' -p 'wolfpkcs11-*' -D "$tmp/dl" ||
+gh run download "$run" -R "$repo" -p 'pqvolt-*' -p 'wolfpkcs11-*' -p 'release-data-*' -D "$tmp/dl" ||
   die "downloading the artifacts of run $run failed"
 
 mkdir -p "$dir"
 n=0
+rdata=0
 for d in "$tmp/dl"/*; do
   [ -d "$d" ] || die "unexpected file $(basename "$d") in the download"
   name=$(basename "$d")
@@ -64,7 +67,8 @@ for d in "$tmp/dl"/*; do
   esac
   if [[ ! $name =~ ^pqvolt-(linux|darwin|windows)-(amd64|arm64)(-no-pkcs11-static|-tpm-static)?(\.exe)?$ ]] &&
     [[ ! $name =~ ^pqvolt-se-darwin-(amd64|arm64)$ ]] &&
-    [[ ! $name =~ ^wolfpkcs11-tpm-(linux|windows)-(amd64|arm64)\.(so|dll)$ ]]; then
+    [[ ! $name =~ ^wolfpkcs11-tpm-(linux|windows)-(amd64|arm64)\.(so|dll)$ ]] &&
+    [ "$name" != release-data-unsigned.json ]; then
     die "run $run has an artifact $name that a release does not promote"
   fi
   [ -f "$d/$name" ] || die "artifact $name does not hold the file $name"
@@ -91,6 +95,8 @@ for d in "$tmp/dl"/*; do
   cp "$d/$name" "$dir/$name/$name"
   echo "ok: $name sha256 $sum (develop run $run, attested)"
   n=$((n + 1))
+  [ "$name" != release-data-unsigned.json ] || rdata=$((rdata + 1))
 done
-[ "$n" -gt 0 ] || die "run $run has no CLI binaries or TPM modules"
+[ "$rdata" = 1 ] || die "run $run has $rdata release-data-unsigned.json artifacts, expected exactly 1"
+[ "$n" -gt 1 ] || die "run $run has no CLI binaries or TPM modules"
 echo "promote-fetch: $n files of develop run $run verified for $commit"

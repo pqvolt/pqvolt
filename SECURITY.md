@@ -130,6 +130,21 @@ release without `release.json` yet is skipped (the signer uploads `release.json.
 pqvolt release-key verify --family release release.json   # pqvolt-dev releases: --family dev
 ```
 
+### release-data.json (curated SSH host keys and icon packs, 1.0.25.3-rc2)
+
+Next to `release.json`, every release (tags and the rolling dev release) carries `release-data.json` and
+`release-data.json.sig`: the SSH host keys of GitHub and GitLab and the curated icon pack list the apps and the
+CLI use, signed with the same hybrid Ed25519 + ML-DSA-65 scheme and the same release / dev keys, under its own
+domain label (`pqvolt/release-data/v1`), so a signed `release.json` can never stand in for it or the other way
+round. It is a separate file because `release.json` is strict and older installs must keep parsing it. It is not
+listed in `release.json` or `SHA256SUMS`. The develop build generates `release-data-unsigned.json` (attested like
+`release-unsigned.json`; a tag promotes the same bytes with only its `release` field set to the tag) and fails
+when the live host keys (api.github.com/meta, `ssh-keyscan` of every listed host) differ from the reviewed
+baseline `release/release-data.base.json`, or when an icon pack ZIP does not have the listed size and sha256: a
+human looks and changes the baseline in a reviewed PR. A client keeps only the highest build number it has seen
+per family, so an older file never removes a key. Signing it is the signer's job (see `deploy/signer/README.md`);
+check a file with `pqvolt release-key verify-data`.
+
 `pqvolt-se-darwin-*` is ad-hoc signed (no Apple developer signature or notarization; none is needed:
 its Secure Enclave keys live in a blob file pqvolt keeps, and the keychain item is written by pqvolt
 through `/usr/bin/security`). Its integrity comes from the attestation, `SHA256SUMS` and the signed
