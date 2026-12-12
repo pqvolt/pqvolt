@@ -95,6 +95,21 @@ func supportsFilter(ar *packp.AdvRefs) bool {
 	return ar.Capabilities.Supports(capability.Filter)
 }
 
+// canPartial reports whether a blob:none fetch from url is safe: the server
+// offers the filter and will later serve a missing blob by id. Over smart
+// HTTP (stateless requests) git serves any reachable object; over SSH
+// (one stateful session, protocol v0) git upload-pack refuses a want that
+// is not a ref tip ("not our ref") unless it advertises
+// allow-reachable-sha1-in-want (uploadpack.allowReachableSHA1InWant or
+// allowAnySHA1InWant). Without it: a full fetch, as for a server without
+// filter.
+func canPartial(ar *packp.AdvRefs, url string) bool {
+	if !supportsFilter(ar) {
+		return false
+	}
+	return !isSSHURL(url) || ar.Capabilities.Supports(capability.AllowReachableSHA1InWant)
+}
+
 // uploadPack runs one upload-pack request on sess and stores the pack in st:
 // side-band(-64k) demuxed (progress dropped, a server error returned), no
 // thin pack (a thin pack may hold deltas against blobs a partial clone does
@@ -243,11 +258,10 @@ func (c *Client) lastFullFetch(dir string) bool {
 }
 
 // fetchTip fetches the commit tip (and every commit and tree it reaches that
-// r does not have) from the open session: blob:none when the server offers
-// the filter, else everything (full=true). Nothing is fetched when r already
-// has tip.
-func fetchTip(sess transport.UploadPackSession, ar *packp.AdvRefs, r *git.Repository, tip plumbing.Hash) (full bool, err error) {
-	full = !supportsFilter(ar)
+// r does not have) from the open session: blob:none when partial (canPartial),
+// else everything (full=true). Nothing is fetched when r already has tip.
+func fetchTip(sess transport.UploadPackSession, ar *packp.AdvRefs, r *git.Repository, tip plumbing.Hash, partial bool) (full bool, err error) {
+	full = !partial
 	if hasObject(r.Storer, tip) {
 		return full, nil
 	}
@@ -292,7 +306,7 @@ func (c *Client) fetchBranch(g *gitRepo, branch string) error {
 	if !ok || ref.Type() != plumbing.HashReference {
 		return nil
 	}
-	full, err := fetchTip(sess, ar, g.r, ref.Hash())
+	full, err := fetchTip(sess, ar, g.r, ref.Hash(), canPartial(ar, g.url))
 	c.noteFetch(g.dir, full)
 	if err != nil {
 		return fmt.Errorf("fetch: %w", gitErr(err, false, c.tokenLabel(g.url)))
@@ -530,7 +544,7 @@ func (c *Client) partialClone(repoURL, dir, branch string) error {
 	if err := r.CreateBranch(&gitconfig.Branch{Name: branch, Remote: remoteName, Merge: bref}); err != nil {
 		return err
 	}
-	full, err := fetchTip(sess, ar, r, tip)
+	full, err := fetchTip(sess, ar, r, tip, canPartial(ar, repoURL))
 	c.noteFetch(dir, full)
 	if err != nil {
 		return fmt.Errorf("clone %s: %w", repoURL, gitErr(err, false, c.tokenLabel(repoURL)))

@@ -58,8 +58,8 @@ func TestCheckRepoURL(t *testing.T) {
 		"https://github.com:443/a/b",
 		"https://github.com:8443/a/b",
 		"http://github.com/a/b",
-		"ssh://git@github.com/a/b.git",
-		"git@github.com:a/b.git",
+		"ssh://github.com/a/b.git", // SSH needs a user (accepted forms: TestSSHURLs)
+		"github.com:a/b.git",
 		"git://github.com/a/b",
 		"file:///tmp/a/b",
 		"file://github.com/a/b",
@@ -110,8 +110,8 @@ func TestCheckRepoURL(t *testing.T) {
 		"https://-bad.example.com/a/b",
 		"https://bad-.example.com/a/b",
 		"https://bad_host.example.com/a/b",
-		"ssh://git@gitlab.com/a/b.git",
-		"git@gitlab.com:a/b.git",
+		"ssh://git@gitlab.com/a",
+		"git@gitlab.com:/a/b.git",
 		"ftp://gitlab.com/a/b",
 		"https:/gitlab.com/a/b",
 		"https://",
@@ -153,7 +153,7 @@ func TestRepoURLInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"url":"https://gitlab.com/g/sub/v.git","host":"gitlab.com","github":false,"username":"oauth2"}`
+	want := `{"url":"https://gitlab.com/g/sub/v.git","host":"gitlab.com","github":false,"username":"oauth2","ssh":false}`
 	if got != want {
 		t.Fatalf("RepoURLInfo = %s, want %s", got, want)
 	}
@@ -161,7 +161,7 @@ func TestRepoURLInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = `{"url":"https://github.com/acme/vault","host":"github.com","github":true,"username":"x-access-token"}`
+	want = `{"url":"https://github.com/acme/vault","host":"github.com","github":true,"username":"x-access-token","ssh":false}`
 	if got != want {
 		t.Fatalf("RepoURLInfo = %s, want %s", got, want)
 	}

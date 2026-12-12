@@ -762,6 +762,19 @@ func (c *Client) push(repoID, message string, paths []string) error {
 // the GitHub texts are the ones the apps match (VaultErrorText.token).
 func gitErr(err error, writing bool, label string) error {
 	msg := err.Error()
+	if strings.HasPrefix(label, sshKeyLabel) {
+		switch {
+		case errors.Is(err, errHostKeyChanged), strings.Contains(msg, errHostKeyChanged.Error()):
+			return err
+		case strings.Contains(msg, "no common algorithm for host key"):
+			// the server no longer has a key of the pinned type
+			return fmt.Errorf("%w: the server does not offer the pinned host key (type) any more; refused (if the host really replaced its key, check the new fingerprint with the host, then remove the repo and add it again): %v", errHostKeyChanged, err)
+		case strings.Contains(msg, "unable to authenticate"):
+			return fmt.Errorf("the host refused the %s: add its public key as a deploy key of this repo (with write access to push): %w", label, err)
+		case writing && (strings.Contains(msg, "read only") || strings.Contains(msg, "read-only")):
+			return fmt.Errorf("the %s is read-only on this repo: give the deploy key write access: %w", label, err)
+		}
+	}
 	github := label == "GitHub token"
 	switch {
 	case errors.Is(err, transport.ErrAuthenticationRequired) && !writing:

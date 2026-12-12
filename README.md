@@ -845,6 +845,20 @@ Face ID/Touch ID unlocks it.
   `main` (or the branch picked), so the token needs write access; then Join adds the phone. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
   gitlab.com has a CI check of its own that runs once its test account is set up; Bitbucket is expected to work but is
   not tested yet.
+- SSH deploy keys (core in place; the app screens follow): add a repo by an SSH URL (`git@<host>:<owner>/<repo>.git`
+  or `ssh://git@<host>[:port]/<owner>/<repo>.git`) instead of a token. The app makes an Ed25519 key for that one repo
+  (one key per repo: GitHub refuses the same deploy key on two repos), shows its public key (comment
+  `pqvolt-<repo>`) to add as a deploy key on the host (with write access, for Join and push), and keeps the private
+  key in the Keychain/Keystore behind the same unlock; it is never written to the clone or shown in a log or error.
+  Before the first connection the app shows the server's host key (type and `SHA256:` fingerprint, compare it with
+  the host's published fingerprints) and connects only after you accept it; that key is then pinned for the repo. A
+  changed host key is refused, never accepted on its own: if the host really replaced its key, remove the repo and
+  add it again. No system `known_hosts`, `ssh_config` or ssh-agent is used, and no agent forwarding. Where port 22
+  is blocked, github.com and gitlab.com also serve SSH on port 443 (`ssh://git@ssh.github.com:443/...`,
+  `ssh://git@altssh.gitlab.com:443/...`): the app offers that URL when port 22 cannot be reached (a separate repo
+  entry with its own host key; the same deploy key works). Partial clone over SSH needs a host that serves single
+  file versions by ID (`allow-reachable-sha1-in-want`); without it the app makes a full clone. Tested against a
+  local SSH git server and a Forgejo server (`scripts/forgejo-test.sh`); not yet against GitHub or GitLab.
 - Branches: an org vault repo always uses the repo's default branch. A per-repo (project) vault has a branch picker:
   the default branch is preselected the first time, and the app stays on the branch last used for that repo. The
   rewritten-history check holds per branch: a branch used before is checked against what this phone last pulled from it

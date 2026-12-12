@@ -26,6 +26,8 @@ import (
 	"strings"
 	"sync"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/iluxav/nvolt/pkg/core/hybrid"
 	"github.com/iluxav/nvolt/pkg/core/seal"
 	"github.com/iluxav/nvolt/pkg/core/sign"
@@ -94,6 +96,10 @@ type Client struct {
 
 	credMu    sync.Mutex
 	hostCreds map[string]hostCred // other git hosts (NormalizeHost form): SetHostToken
+	// SSH repos (canonical ssh:// URL): the deploy key (SetSSHKey) and a
+	// host key accepted for a repo not added yet (AcceptSSHHostKey).
+	sshKeys     map[string]ssh.Signer
+	sshAccepted map[string]string
 
 	keysMu sync.Mutex
 	epoch  uint64               // bumped by Lock; an Unlock that began before it stores nothing
@@ -109,7 +115,8 @@ type Client struct {
 // "" means no authentication. Tokens for other git hosts are added with
 // SetHostToken.
 func NewClient(dataDir, githubToken string) *Client {
-	return &Client{mu: dataDirLock(dataDir), dataDir: dataDir, token: githubToken, keys: map[string]*unlocked{}, hostCreds: map[string]hostCred{}}
+	return &Client{mu: dataDirLock(dataDir), dataDir: dataDir, token: githubToken, keys: map[string]*unlocked{}, hostCreds: map[string]hostCred{},
+		sshKeys: map[string]ssh.Signer{}, sshAccepted: map[string]string{}}
 }
 
 // dataDirLocks holds one repo lock per data directory (cleaned, absolute).

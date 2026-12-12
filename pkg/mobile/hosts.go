@@ -46,7 +46,7 @@ func DefaultTokenUsername(host string) string {
 	return "oauth2"
 }
 
-const repoURLHint = "use https://<host>/<owner>/<repo>, for example https://github.com/<owner>/<repo> or https://gitlab.com/<group>/<repo>"
+const repoURLHint = "use https://<host>/<owner>/<repo>, for example https://github.com/<owner>/<repo> or https://gitlab.com/<group>/<repo>, or an SSH URL git@<host>:<owner>/<repo>.git"
 
 func repoURLError(reason string) error {
 	return fmt.Errorf("invalid repo URL: %s; %s", reason, repoURLHint)
@@ -121,8 +121,14 @@ type repoURL struct {
 	URL    string `json:"url"`  // canonical, stored by AddRepo
 	Host   string `json:"host"` // NormalizeHost form: the token key
 	GitHub bool   `json:"github"`
-	// Username is DefaultTokenUsername(Host).
+	// Username is DefaultTokenUsername(Host) ("" for SSH).
 	Username string `json:"username"`
+	// SSH: an SSH URL (git@host:owner/repo.git or ssh://...): no token, the
+	// repo's deploy key (SetSSHKey) and a pinned host key
+	// (SSHHostKey/AcceptSSHHostKey). GitHub is false for SSH URLs (the
+	// GitHub token is not used); Port is the SSH port.
+	SSH  bool `json:"ssh"`
+	Port int  `json:"port,omitempty"`
 }
 
 // parseRepoURL checks raw (already trimmed) as AddRepo does.
@@ -134,6 +140,13 @@ func parseRepoURL(raw string) (repoURL, error) {
 		if r <= ' ' || r == 0x7f {
 			return repoURL{}, repoURLError("spaces and control characters are not allowed")
 		}
+	}
+	if isSSHURL(raw) {
+		u, err := parseSSHURL(raw)
+		if err != nil {
+			return repoURL{}, err
+		}
+		return repoURL{URL: u.canon, Host: u.host, SSH: true, Port: u.port}, nil
 	}
 	i := strings.Index(raw, "://")
 	if i < 0 {
@@ -208,7 +221,8 @@ func checkRepoURL(raw string) (string, error) {
 }
 
 // RepoURLInfo checks a repo URL as AddRepo does (nothing is stored or
-// fetched) and returns JSON {"url","host","github","username"}: the
+// fetched) and returns JSON {"url","host","github","username","ssh","port"}
+// ("ssh": an SSH URL, see SetSSHKey and SSHHostKey; "port" only then): the
 // canonical URL, the host whose token AddRepo would use, whether it is
 // GitHub (the app's GitHub token) and the default token user name for that
 // host. The apps call it before AddRepo to show the host and ask for its
@@ -284,9 +298,14 @@ func urlHost(raw string) string {
 }
 
 // auth returns the credentials for repo URL raw: the GitHub token for
-// https://github.com, a host token for exactly its host, else nothing. Never
-// for http:// or another scheme.
+// https://github.com, a host token for exactly its host, the repo's own
+// deploy key and pinned host key for an SSH URL, else nothing. Never for
+// http:// or another scheme.
 func (c *Client) auth(raw string) transport.AuthMethod {
+	if isSSHURL(raw) {
+		// never nil: go-git would fall back to ssh-agent
+		return c.sshAuthFor(raw)
+	}
 	h := urlHost(raw)
 	if h == "" {
 		return nil
@@ -308,6 +327,12 @@ func (c *Client) auth(raw string) transport.AuthMethod {
 
 // tokenLabel names the token used for raw in error messages.
 func (c *Client) tokenLabel(raw string) string {
+	if isSSHURL(raw) {
+		if u, err := canonicalSSH(raw); err == nil {
+			return sshKeyLabel + " for " + u.host
+		}
+		return sshKeyLabel
+	}
 	h := urlHost(raw)
 	if h == "" || h == githubHost {
 		return "GitHub token"
