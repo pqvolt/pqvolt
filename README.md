@@ -457,6 +457,18 @@ encrypted secret; the prefix exists only at rest, and everything that shows, cop
   bytes (if `-o` is an existing directory, the stored name), an icon pack the plain ZIP, an OTP entry the plain URI,
   a normal value the value. The file is created with mode 0600 and an existing file is only replaced with `--force`.
   An unknown `pqvolt:` type is refused ("update pqvolt").
+- **Icon packs:** `pqvolt icon-pack add KEY pack.zip [-e ENV] [-p PROJECT] [--dry-run]` checks an
+  [Aegis-format icon pack](https://github.com/beemdevelopment/Aegis/blob/master/docs/iconpacks.md) (a ZIP with
+  `pack.json`: uuid, name, version, icons with filename and issuer; SVG, PNG or JPEG images) and stores it as the
+  secret `KEY` with the `pqvolt:iconpack:v1` prefix. The apps use it to show issuer icons for OTP entries: an entry's
+  issuer matches an icon when it equals one of the icon's issuer strings, ignoring case; a pack with the same uuid and
+  a newer version replaces the older one; no match, or an icon that cannot be drawn, shows the first letter on a
+  circle. Every pack is treated as untrusted: it is refused when the ZIP is over 10 MB (20 MB for a pack downloaded or
+  imported in the apps), over 50 MB unpacked, has a file over 1 MB, more than 10000 icons, an unsafe path (`..`, an
+  absolute path, a backslash), a link, an encrypted entry, or an icon listed in `pack.json` but missing. SVG icons are
+  drawn by pqvolt's own small renderer (no network, no external references, a 2-second and size cap per icon). A
+  vault pack is meant for your organisation's own icons: every version stays in git history on every device, so big
+  public packs are better downloaded in the apps.
 - **History:** the vault is a git repository, so every version of a big secret stays in the history on every device
   that cloned it. Keep big things out of the vault where you can.
 - **Compatibility:** upstream nvolt and older pqvolt see prefixed values as ordinary text and pass them through
@@ -498,6 +510,7 @@ Every command accepts the global flags `-v/--verbose`, `--debug`, `-q/--quiet`, 
 | `pqvolt join [org/repo]` | register this machine in an existing vault; then someone with access runs `machine grant`; a signed vault's ID is shown and confirmed (`--vault-id` for scripts) |
 | `pqvolt push` | encrypt secrets into the vault: `-f .env` (`#` comments, a leading `export `, quotes removed), `-k KEY=value` (repeatable; `-k KEY=@file` reads the value from a file, see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets)), `-e`, `-p`, `--dry-run` |
 | `pqvolt pull` | decrypt and print as `.env` (sorted by key): `-e`, `-p` (repeatable, composes projects), `-w/--write` writes `.env`, `-k KEY -o FILE` writes one secret's plain content to a file (mode 0600; `--force` to replace) |
+| `pqvolt icon-pack add KEY pack.zip` | check an Aegis-format icon pack and store it as a vault secret (`pqvolt:iconpack:v1`): `-e`, `-p`, `--dry-run`; see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets) |
 | `pqvolt run [command]` | run a command with the secrets as environment variables: `-e`, `-p` (repeatable), `-c "cmd"` |
 | `pqvolt sync` | re-wrap keys for all machines in an environment: `-e`, `--rotate`, `--auto-grant` (signed vaults: members only) |
 | `pqvolt rotate` | new master key for an environment, re-encrypts its secrets, wraps for every machine with access: `-e`, `-p`, `--all-envs` |
