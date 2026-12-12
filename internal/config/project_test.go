@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -244,5 +245,30 @@ func TestGetProjectName(t *testing.T) {
 
 	if source != "package.json" {
 		t.Errorf("Expected source 'package.json', got '%s'", source)
+	}
+}
+
+// Aikido A8: a project name read from the code repository never names the
+// vault root ("") or the org vault's machine directory ("machines").
+func TestGetProjectNameRefusesRootAndMachines(t *testing.T) {
+	for _, name := range []string{"machines", "Machines", "../machines", "..", "/", "@@@"} {
+		dir := t.TempDir()
+		pj := `{"name": ` + strconv.Quote(name) + `}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pj), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, _, err := GetProjectName(dir, ""); err == nil {
+			t.Errorf("package.json name %q: got project %q, want an error", name, got)
+		}
+		if got, _, err := GetProjectName(dir, name); err == nil {
+			t.Errorf("override %q: got project %q, want an error", name, got)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name": "@scope/../my-app"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, src, err := GetProjectName(dir, ""); err != nil || got != "scope-my-app" || src != "package.json" {
+		t.Fatalf("got %q, %q, %v", got, src, err)
 	}
 }

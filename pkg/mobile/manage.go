@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/iluxav/nvolt/internal/vault"
 	"github.com/iluxav/nvolt/pkg/core/hybrid"
@@ -51,28 +49,7 @@ func NormalizeProjectName(name string) (string, error) {
 // `-e` name as a directory name; the apps refuse what could not be one
 // everywhere: empty, longer than 64 bytes, '/', '\', a control character,
 // spaces at either end, a leading '.', or invalid UTF-8.
-func ValidateEnvironmentName(name string) error {
-	switch {
-	case name == "":
-		return errors.New("an environment name is required")
-	case len(name) > maxEnvName:
-		return fmt.Errorf("an environment name has at most %d characters", maxEnvName)
-	case !utf8.ValidString(name):
-		return errors.New("the environment name is not valid text")
-	case strings.TrimSpace(name) != name:
-		return errors.New("an environment name cannot start or end with a space")
-	case strings.HasPrefix(name, "."):
-		return errors.New("an environment name cannot start with '.'")
-	case strings.ContainsAny(name, `/\`):
-		return errors.New(`an environment name cannot contain '/' or '\'`)
-	}
-	for _, r := range name {
-		if unicode.IsControl(r) {
-			return errors.New("an environment name cannot contain control characters")
-		}
-	}
-	return nil
-}
+func ValidateEnvironmentName(name string) error { return projectname.ValidateEnvironment(name) }
 
 // envInUse reports whether environment already has content: any file under
 // wrapped_keys/<env>/ or secrets/<env>/ (stricter than the CLI's check,

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/iluxav/nvolt/pkg/core/machineid"
 	"os"
 	"time"
 
@@ -105,8 +106,8 @@ func runVaultShow() error {
 		ui.Warning("Could not load current machine info: %v\n", err)
 	} else {
 		ui.Section("Current Machine:")
-		ui.PrintKeyValue("  ID", ui.Cyan(currentMachineInfo.ID))
-		ui.PrintKeyValue("  Hostname", currentMachineInfo.Hostname)
+		ui.PrintKeyValue("  ID", ui.Cyan(machineid.SafeText(currentMachineInfo.ID)))
+		ui.PrintKeyValue("  Hostname", machineid.SafeText(currentMachineInfo.Hostname))
 		ui.PrintKeyValue("  Protection", keyprovider.FormatTags(keyprovider.MachineTags(currentMachineInfo, "")))
 		ui.PrintKeyValue("  Fingerprint", ui.Gray(currentMachineInfo.Fingerprint))
 		ui.PrintKeyValue("  Machine code", ownCodeLabel(currentMachineInfo, sc != nil))
@@ -137,8 +138,8 @@ func runVaultShow() error {
 	} else {
 		for _, m := range machines {
 			fmt.Println()
-			ui.Info(fmt.Sprintf("  Machine: %s", ui.Cyan(m.ID)))
-			ui.PrintKeyValue("    Hostname", m.Hostname)
+			ui.Info(fmt.Sprintf("  Machine: %s", ui.Cyan(machineid.SafeText(m.ID))))
+			ui.PrintKeyValue("    Hostname", machineid.SafeText(m.Hostname))
 			ui.PrintKeyValue("    Protection", keyprovider.FormatTags(keyprovider.MachineTags(m, "")))
 			ui.PrintKeyValue("    Fingerprint", ui.Gray(m.Fingerprint))
 			ui.PrintKeyValue("    Machine code", machineCodeLabelFor(m, sc != nil))
@@ -147,7 +148,7 @@ func runVaultShow() error {
 			}
 			ui.PrintKeyValue("    Created", ui.Gray(m.CreatedAt.Format(time.RFC3339)))
 			if m.Description != "" {
-				ui.PrintKeyValue("    Description", m.Description)
+				ui.PrintKeyValue("    Description", machineid.SafeText(m.Description))
 			}
 
 			// Check access for each environment

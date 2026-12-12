@@ -46,6 +46,9 @@ func FileRevisions(repoPath, relPath string) ([]string, error) {
 // ShowFile returns relPath's content at revision rev (`git show
 // <rev>:<relPath>`, relPath "/"-separated from the repository root).
 func ShowFile(repoPath, rev, relPath string) ([]byte, error) {
+	if err := notOption("revision", rev); err != nil {
+		return nil, err
+	}
 	cmd := gitCmd("-C", repoPath, "show", rev+":"+filepath.ToSlash(relPath))
 	out, err := cmd.Output()
 	if err != nil {
@@ -75,6 +78,9 @@ func TopLevel(dir string) (string, error) {
 // TreeFiles lists the files under relDir ("/"-separated, from the
 // repository root) at revision rev (names relative to the root).
 func TreeFiles(repoPath, rev, relDir string) ([]string, error) {
+	if err := notOption("revision", rev); err != nil {
+		return nil, err
+	}
 	out, err := gitOut(repoPath, "ls-tree", "-r", "--name-only", rev, "--", filepath.ToSlash(relDir))
 	if err != nil {
 		return nil, err

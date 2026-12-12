@@ -17,18 +17,70 @@ import (
 )
 
 // Validate rejects a machine name (or ID) that could escape the directories
-// its machine ID names files in: path separators, ".." and control
-// characters. The empty name (auto-generated) is fine.
+// its machine ID names files in or name a special file: path separators,
+// ':' (NTFS alternate data streams), "..", control characters, a Windows
+// reserved device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without
+// an extension) and a trailing '.' or space. The empty name (auto-generated)
+// is fine. The messages never repeat the name (it may be hostile text).
 func Validate(name string) error {
-	if strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") {
-		return fmt.Errorf("invalid machine name %q: must not contain '/', '\\' or '..'", name)
+	if strings.ContainsAny(name, `/\:`) || strings.Contains(name, "..") {
+		return fmt.Errorf("invalid machine name: must not contain '/', '\\', ':' or '..'")
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) {
-			return fmt.Errorf("invalid machine name %q: must not contain control characters", name)
+			return fmt.Errorf("invalid machine name: must not contain control characters")
 		}
 	}
+	if name != "" && (strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ")) {
+		return fmt.Errorf("invalid machine name: must not end with '.' or a space")
+	}
+	if IsWindowsReserved(name) {
+		return fmt.Errorf("invalid machine name: a Windows reserved device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9)")
+	}
 	return nil
+}
+
+// IsWindowsReserved reports whether name (up to its first '.') is a Windows
+// reserved device name, case-insensitive.
+func IsWindowsReserved(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '0' && base[3] <= '9' {
+		return true
+	}
+	return false
+}
+
+// SafeText makes a string from a vault file (hostname, description, machine
+// ID) safe to print on a terminal: control characters, line and paragraph
+// separators and bidirectional/format characters (escape sequences, "\r"
+// overwrites, right-to-left tricks) become '?'. A hostile machine file cannot
+// hide or rewrite a line such as "Machine code:".
+func SafeText(s string) string {
+	clean := true
+	for _, r := range s {
+		if unsafeRune(r) {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if unsafeRune(r) {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
+func unsafeRune(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029'
 }
 
 // Suffix is the 7-character fingerprint suffix of a machine ID, or "" when

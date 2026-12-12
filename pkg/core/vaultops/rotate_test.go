@@ -419,3 +419,38 @@ func TestCoreRotateRestoreFailureKeepsSecretsReadable(t *testing.T) {
 		}
 	}
 }
+
+// R-L15: a junk *.enc.json (unparseable, or a ciphertext that is not under the
+// current key) no longer blocks a rotation; it is reported by Skipped and left
+// as it is. When nothing decrypts, the old key is wrong and the rotation is
+// refused as before.
+func TestCoreRotateSkipsJunkSecrets(t *testing.T) {
+	f := newRotFixture(t)
+	dir := filepath.Join(f.v.SecretsDir, "prod")
+	junk := filepath.Join(dir, "JUNK.enc.json")
+	foreign := filepath.Join(dir, "FOREIGN.enc.json")
+	os.WriteFile(junk, []byte("not json"), 0o644)
+	foreignData := sealSecret(t, masterKey(t), "x") // valid format, another key
+	os.WriteFile(foreign, foreignData, 0o644)
+
+	newKey := masterKey(t)
+	p, err := f.v.PrepareRotate("prod", f.oldKey, newKey, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Skipped(), ","); got != "FOREIGN.enc.json,JUNK.enc.json" || p.Secrets() != 3 {
+		t.Fatalf("skipped %q secrets %d", got, p.Secrets())
+	}
+	if err := ApplyRotations(p); err != nil {
+		t.Fatal(err)
+	}
+	if string(mustRead(t, junk)) != "not json" || !bytes.Equal(mustRead(t, foreign), foreignData) {
+		t.Fatal("skipped files were changed")
+	}
+	for k, val := range f.values {
+		data := mustRead(t, filepath.Join(dir, k+".enc.json"))
+		if got, err := openSecret(newKey, data); err != nil || got != val {
+			t.Fatalf("%s: %q %v", k, got, err)
+		}
+	}
+}

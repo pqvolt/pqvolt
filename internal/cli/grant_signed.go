@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/iluxav/nvolt/pkg/core/machineid"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,8 +129,16 @@ func projectOfWrite(sc *signedCtx, abs string) string {
 	return parts[0]
 }
 
-// verifiedMachineFile reads and verifies a machine's self-signed file.
+// verifiedMachineFile reads and verifies a machine's self-signed file. The
+// ID (typed by the user) must be a valid machine ID before it names a file
+// (Aikido A8): "../x" never reads outside machines/.
 func verifiedMachineFile(sc *signedCtx, id string) (*types.MachineInfo, error) {
+	if id == "" {
+		return nil, errors.New("invalid machine ID: empty")
+	}
+	if err := machineid.Validate(id); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(vault.GetVaultPaths(sc.vaultPath, "").GetMachineInfoPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("machine '%s' not found in vault", id)
@@ -146,8 +155,8 @@ func verifiedMachineFile(sc *signedCtx, id string) (*types.MachineInfo, error) {
 // (`pqvolt machine show`, the apps' own machine QR).
 func printMachineKeys(m *types.MachineInfo) {
 	fmt.Println()
-	ui.PrintKeyValue("  Machine", ui.Cyan(m.ID))
-	ui.PrintKeyValue("  Hostname", m.Hostname)
+	ui.PrintKeyValue("  Machine", ui.Cyan(machineid.SafeText(m.ID)))
+	ui.PrintKeyValue("  Hostname", machineid.SafeText(m.Hostname))
 	if m.Signing != nil {
 		ui.PrintKeyValue("  Signing key", m.Signing.Fingerprint)
 	}
@@ -452,7 +461,7 @@ func syncSigned(sc *signedCtx, rotate bool, env string, autoGrant bool, project 
 			continue
 		}
 		if !autoGrant {
-			fmt.Printf("\nMachine '%s' (%s) does not have access to '%s' environment.\n", id, m.Info.Hostname, env)
+			fmt.Printf("\nMachine '%s' (%s) does not have access to '%s' environment.\n", machineid.SafeText(id), machineid.SafeText(m.Info.Hostname), env)
 			if !askYesNo("Grant access? (y/n): ") {
 				fmt.Printf("⊘ Skipping machine '%s'\n", id)
 				continue

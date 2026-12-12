@@ -137,9 +137,11 @@ func NewGitConflict() *NvoltError {
 		WithSuggestion("Resolve conflicts manually in the repository, then retry the operation")
 }
 
-func NewInvalidInput(field, value, reason string) *NvoltError {
-	return New(ErrInvalidInput, fmt.Sprintf("invalid %s: %s", field, value)).
-		WithContext(reason)
+// NewInvalidInput reports an invalid value of field. It takes the reason only,
+// never the value: the value is untrusted input and may be a secret, so it is
+// not echoed (review rc1 I1).
+func NewInvalidInput(field, reason string) *NvoltError {
+	return New(ErrInvalidInput, fmt.Sprintf("invalid %s: %s", field, reason))
 }
 
 func NewFileNotFound(path string) *NvoltError {

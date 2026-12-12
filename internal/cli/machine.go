@@ -4,6 +4,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"github.com/iluxav/nvolt/pkg/core/machineid"
 	"os"
 	"path/filepath"
 	"sort"
@@ -32,6 +33,7 @@ var machineAddPubkeyFile string
 var machineAddPKCS11 bool
 var machineAddPKCS11Module string
 var machineAddPKCS11URI string
+var machineAddOut string
 
 var machineAddCmd = &cobra.Command{
 	Use:   "add [name]",
@@ -44,7 +46,13 @@ Example:
   pqvolt machine add alice-laptop
   pqvolt machine add alice-laptop --pubkey alice-pub.pem
   pqvolt machine add ci-server --pkcs11 --pkcs11-module /usr/lib/softhsm/libsofthsm2.so \
-    --pkcs11-uri 'pkcs11:token=my-token;id=%01;type=private'`,
+    --pkcs11-uri 'pkcs11:token=my-token;id=%01;type=private'
+  pqvolt machine add ci-server --out ci-server.pem
+
+A generated private key is printed to the terminal (stdout) by default, which
+leaves it in the scrollback and in any CI log that captures the output. --out
+FILE writes it to FILE instead (mode 0600, the file must not exist yet) and
+prints nothing of the key; --out only applies to a generated keypair.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		machineName := args[0]
@@ -53,6 +61,7 @@ Example:
 			pkcs11:     machineAddPKCS11,
 			module:     machineAddPKCS11Module,
 			uri:        machineAddPKCS11URI,
+			out:        machineAddOut,
 		}
 		return runMachineAdd(machineName, addSource)
 	},
@@ -67,6 +76,7 @@ type machineAddSource struct {
 	pkcs11     bool   // --pkcs11
 	module     string // --pkcs11-module
 	uri        string // --pkcs11-uri
+	out        string // --out: write the generated private key here, not to stdout
 }
 
 // machineAddPublicKey returns the RSA public key to register for `machine
@@ -172,6 +182,15 @@ answer (also a stdin that is not a terminal and has nothing to read) refuses.
 (case, spaces and dashes do not matter); a mismatch refuses and grants
 nothing.
 
+grant exits non-zero when this machine has no access of its own to the
+environment (nothing is granted).
+
+Unsigned vaults: grant is the only place that asks. A wrap file in the vault
+counts as access for its machine, so push, rotate, machine rm and
+sync --auto-grant wrap the key again for a machine whose wrap file someone with
+git write access planted, without asking. A signed vault (the default for new
+vaults) has no such gap: only a member's signed wrap counts.
+
 Examples:
   pqvolt machine grant ci-server
   pqvolt machine grant ci-server -e production
@@ -184,13 +203,19 @@ Examples:
 		project, _ := cmd.Flags().GetString("project")
 		yes, _ := cmd.Flags().GetBool("yes")
 		readmit, _ := cmd.Flags().GetBool("readmit")
+		if err := checkEnvProject(environment, project); err != nil {
+			return err
+		}
 		return runMachineGrantWith(machineID, environment, project, yes, readmit)
 	},
 }
 
-func runMachineAdd(machineName string, addSource machineAddSource) error {
+func runMachineAdd(machineName string, addSource machineAddSource) (retErr error) {
 	if err := vault.ValidateMachineName(machineName); err != nil {
 		return err
+	}
+	if addSource.out != "" && (addSource.pubkeyFile != "" || addSource.pkcs11) {
+		return errors.New("--out only applies to a generated keypair (not with --pubkey or --pkcs11)")
 	}
 	ui.Step("%s", fmt.Sprintf("Adding machine: %s", ui.Cyan(machineName)))
 
@@ -246,6 +271,19 @@ func runMachineAdd(machineName string, addSource machineAddSource) error {
 		}
 	}
 
+	// --out: the private key goes to a new 0600 file before anything is
+	// registered, and the file is removed again if registering fails.
+	if addSource.out != "" && privateKeyPEM != nil {
+		if err := writeNewPrivateFile(addSource.out, privateKeyPEM); err != nil {
+			return err
+		}
+		defer func() {
+			if retErr != nil {
+				_ = os.Remove(addSource.out)
+			}
+		}()
+	}
+
 	publicKeyPEM, err := crypto.EncodePublicKeyPEM(publicKey)
 	if err != nil {
 		return fmt.Errorf("failed to encode public key: %w", err)
@@ -293,8 +331,14 @@ func runMachineAdd(machineName string, addSource machineAddSource) error {
 		ui.Success("Machine added successfully")
 		ui.PrintKeyValue("  Machine ID", machineID)
 		ui.PrintKeyValue("  Fingerprint", fingerprint)
-		ui.Section("Private key (save this securely for the new machine):")
-		fmt.Printf("%s%s%s\n", ui.Gray("---\n"), string(privateKeyPEM), ui.Gray("---"))
+		if addSource.out != "" {
+			ui.Section("Private key written to:")
+			ui.Info("  %s (mode 0600). Move it to the new machine over a secure channel, then delete this copy.", addSource.out)
+		} else {
+			ui.Section("Private key (save this securely for the new machine):")
+			ui.Warning("The key is printed below: it stays in your terminal scrollback and in any log that captures this output. Use --out FILE to write it to a file instead.")
+			fmt.Printf("%s%s%s\n", ui.Gray("---\n"), string(privateKeyPEM), ui.Gray("---"))
+		}
 		ui.Section("To use this machine:")
 		ui.Info("  1. Save the private key to ~/.nvolt/private_key.pem on the target machine")
 		ui.Info("  2. Set permissions: chmod 600 ~/.nvolt/private_key.pem")
@@ -671,7 +715,9 @@ func prepareRevocation(paths *vault.Paths, cv vaultops.Vault, env string, ck hyb
 		return nil, fmt.Errorf("failed to generate new master key: %w", err)
 	}
 	defer crypto.ZeroBytes(newKey)
-	return cv.PrepareRevoke(env, oldKey, newKey, self, revoke)
+	plan, err := cv.PrepareRevoke(env, oldKey, newKey, self, revoke)
+	warnSkippedSecrets(plan)
+	return plan, err
 }
 
 func runMachineList() error {
@@ -725,8 +771,8 @@ func runMachineList() error {
 
 	ui.Section(fmt.Sprintf("Machines (%d):", len(machines)))
 	for _, m := range machines {
-		ui.PrintKeyValue("  ID", ui.Cyan(m.ID))
-		ui.PrintKeyValue("  Hostname", m.Hostname)
+		ui.PrintKeyValue("  ID", ui.Cyan(machineid.SafeText(m.ID)))
+		ui.PrintKeyValue("  Hostname", machineid.SafeText(m.Hostname))
 		ui.PrintKeyValue("  Protection", keyprovider.FormatTags(keyprovider.MachineTags(m, "")))
 		ui.PrintKeyValue("  Fingerprint", ui.Gray(m.Fingerprint))
 		ui.PrintKeyValue("  Machine code", machineCodeLabelFor(m, sc != nil))
@@ -735,7 +781,7 @@ func runMachineList() error {
 		}
 		ui.PrintKeyValue("  Created", ui.Gray(m.CreatedAt.Format(time.RFC3339)))
 		if m.Description != "" {
-			ui.PrintKeyValue("  Description", m.Description)
+			ui.PrintKeyValue("  Description", machineid.SafeText(m.Description))
 		}
 		fmt.Println()
 	}
@@ -857,12 +903,13 @@ func runMachineGrantWith(machineID, environment, project string, yes, readmit bo
 	masterKey, err := vault.UnwrapMasterKey(paths, environment, ck, pq)
 	if err != nil {
 		// Check if it's an access denied error
-		if strings.Contains(err.Error(), "access denied") || strings.Contains(err.Error(), "no such file or directory") {
+		if errors.Is(err, vault.ErrAccessDenied) {
 			ui.Error("%s", fmt.Sprintf("You don't have access to the '%s' environment", ui.Cyan(environment)))
 			fmt.Println()
 			ui.Info("To grant access to another machine, you must first have access to the environment yourself.")
 			ui.Info(fmt.Sprintf("Ask someone with access to run: %s", ui.Gray(fmt.Sprintf("pqvolt machine grant %s -e %s", currentMachine.ID, environment))))
-			return nil
+			// Exit non-zero: a script must not read "no access" as a grant.
+			return fmt.Errorf("nothing was granted: this machine has no access to the '%s' environment", environment)
 		}
 		return fmt.Errorf("failed to unwrap master key: %w", err)
 	}
@@ -941,8 +988,8 @@ func findVaultPath() (string, error) {
 }
 
 func findVaultPathUnchecked() (string, error) {
-	// Try local mode first
-	if localPath, ok := vault.FindLocalVault(); ok {
+	// Try local mode first (an explicit --repo means the org vault)
+	if localPath, ok := vault.FindLocalVault(); ok && selectedRepo == "" {
 		return localPath, nil
 	}
 
@@ -960,6 +1007,10 @@ func findVaultPathUnchecked() (string, error) {
 	// Scan for vaults in ~/.nvolt/orgs/org/repo
 	vaultPath, err := findGlobalVault(homePaths.Orgs)
 	if err != nil {
+		var rc *repoChoiceError
+		if errors.As(err, &rc) {
+			return "", err // ambiguous or unknown --repo: say so
+		}
 		return "", fmt.Errorf("vault not found. Run 'pqvolt init' first")
 	}
 
@@ -1034,7 +1085,8 @@ func resolveProjects(projectNames []string) ([]ProjectResolvedInfo, error) {
 	// local one, whose layout has no projects; it stays the fallback when
 	// there is no org vault.
 	vaultPath, err := findOrgVaultPath()
-	if err != nil {
+	var rc *repoChoiceError
+	if err != nil && !errors.As(err, &rc) {
 		vaultPath, err = findVaultPath()
 	}
 	if err != nil {
@@ -1069,34 +1121,74 @@ func findOrgVaultPath() (string, error) {
 	return p, nil
 }
 
-// findGlobalVault searches for a vault in ~/.nvolt/orgs/
-// Returns the first valid repo root found in the structure: ~/.nvolt/orgs/org/repo
-// In global mode, the repo root contains machines/ directory at the top level
+// selectedRepo is the persistent --repo flag: which org vault clone to use
+// when several exist under ~/.nvolt/orgs (init, join and mobile link define
+// their own --repo, which shadows it).
+var selectedRepo string
+
+// findGlobalVault finds the org vault clone under ~/.nvolt/orgs/org/repo (a
+// repo root with a machines/ directory at its top). With --repo org/repo it
+// returns that clone. With several clones and no --repo it refuses and names
+// them, because the first match would silently send pushes to, or load
+// secrets from, the wrong org (review rc1 L12).
 func findGlobalVault(orgsDir string) (string, error) {
-	// List all org directories in ~/.nvolt/orgs
 	orgDirs, err := vault.ListDirs(orgsDir)
 	if err != nil {
 		return "", fmt.Errorf("no global vaults found")
 	}
 
-	// Scan each org directory for repos
+	var found []string // repo roots
 	for _, orgDir := range orgDirs {
 		repoDirs, err := vault.ListDirs(orgDir)
 		if err != nil {
 			continue
 		}
-
-		// Check each repo for a machines/ directory (global mode indicator)
 		for _, repoDir := range repoDirs {
-			machinesPath := filepath.Join(repoDir, vault.MachinesDir)
-			if vault.FileExists(machinesPath) {
-				// This is a valid global vault
-				return repoDir, nil
+			if vault.FileExists(filepath.Join(repoDir, vault.MachinesDir)) {
+				found = append(found, repoDir)
 			}
 		}
 	}
+	return pickGlobalVault(orgsDir, found, selectedRepo)
+}
 
-	return "", fmt.Errorf("no global vaults found")
+// repoChoiceError is a refusal about which org vault to use (several clones,
+// or an unknown --repo). It is shown as is and never falls back to another
+// vault.
+type repoChoiceError struct{ msg string }
+
+func (e *repoChoiceError) Error() string { return e.msg }
+
+// pickGlobalVault chooses among the clones found (see findGlobalVault).
+func pickGlobalVault(orgsDir string, found []string, repo string) (string, error) {
+	if repo != "" {
+		org, name, err := git.GetRepoPath(repo)
+		if err != nil {
+			return "", &repoChoiceError{fmt.Sprintf("--repo: %v", err)}
+		}
+		want := filepath.Join(orgsDir, org, name)
+		for _, f := range found {
+			if f == want {
+				return f, nil
+			}
+		}
+		return "", &repoChoiceError{fmt.Sprintf("no vault clone of %s/%s found under %s (run 'pqvolt init --repo %s/%s' first)", org, name, orgsDir, org, name)}
+	}
+	switch len(found) {
+	case 0:
+		return "", fmt.Errorf("no global vaults found")
+	case 1:
+		return found[0], nil
+	}
+	names := make([]string, len(found))
+	for i, f := range found {
+		rel, err := filepath.Rel(orgsDir, f)
+		if err != nil {
+			rel = f
+		}
+		names[i] = machineid.SafeText(filepath.ToSlash(rel))
+	}
+	return "", &repoChoiceError{fmt.Sprintf("several org vaults are cloned (%s): choose one with --repo org/repo", strings.Join(names, ", "))}
 }
 
 func init() {
@@ -1115,6 +1207,7 @@ func init() {
 	machineAddCmd.Flags().StringVar(&machineAddPubkeyFile, "pubkey", "", "Register this machine from an existing public key PEM file, instead of generating one")
 	machineAddCmd.Flags().BoolVar(&machineAddPKCS11, "pkcs11", false, "Register this machine from an existing PKCS#11 token key's public key")
 	machineAddCmd.Flags().StringVar(&machineAddPKCS11Module, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected if omitted")
+	machineAddCmd.Flags().StringVar(&machineAddOut, "out", "", "Write a generated private key to this new file (mode 0600) instead of printing it")
 	machineAddCmd.Flags().StringVar(&machineAddPKCS11URI, "pkcs11-uri", "", "PKCS#11 URI of the RSA key to register; omit on a terminal to pick interactively")
 
 	// Add flags to grant command
@@ -1135,4 +1228,23 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// writeNewPrivateFile creates path (it must not exist) with mode 0600 and
+// writes data to it.
+func writeNewPrivateFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("cannot create the key file: %w", err)
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("cannot write the key file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("cannot write the key file: %w", err)
+	}
+	return nil
 }

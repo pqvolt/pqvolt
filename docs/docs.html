@@ -226,7 +226,7 @@ pqvolt vault policy --min-scheme hybrid</code>
                 <h2>Core Concepts</h2>
 
                 <h3>Projects</h3>
-                <p>A project is your application. pqvolt detects its name from <code>package.json</code>, <code>go.mod</code>, <code>Cargo.toml</code> or <code>pyproject.toml</code>, else the directory name. Override with <code>-p my-project</code>.</p>
+                <p>A project is your application. pqvolt detects its name from <code>package.json</code>, <code>go.mod</code>, <code>Cargo.toml</code> or <code>pyproject.toml</code>, else the directory name. Override with <code>-p my-project</code> (needed when the detected name is empty or <code>machines</code> after cleanup).</p>
 
                 <h3>Environments</h3>
                 <p>Environments (<code>default</code>, <code>staging</code>, <code>production</code>, ...) separate secrets and access. They are created on the first push. <code>-e</code> defaults to <code>default</code>.</p>
@@ -272,15 +272,18 @@ pqvolt pull --write                             # write .env
 
 pqvolt run npm start
 pqvolt run -e production ./app
-pqvolt run -c "go test ./..."</code>
+pqvolt run -c "go test ./..."
+pqvolt run --allow-env PATH ./app    # the vault's PATH replaces the inherited one, no warning</code>
                 </div>
                 <h3>Flags</h3>
                 <ul>
                     <li><code>push</code>: <code>-f, --file</code>, <code>-k, --key KEY=value</code> (repeatable), <code>-e</code>, <code>-p</code>, <code>--dry-run</code></li>
                     <li><code>pull</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-w, --write</code></li>
-                    <li><code>run</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-c, --command</code></li>
+                    <li><code>run</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-c, --command</code>, <code>--allow-env NAME</code> (repeatable)</li>
                 </ul>
-                <p><code>run</code> removes <code>NVOLT_SSH_KEY_PASSPHRASE</code> and <code>NVOLT_PKCS11_PIN</code> (and their <code>PQVOLT_</code> aliases) from the command's environment.</p>
+                <p><code>run</code> removes <code>NVOLT_SSH_KEY_PASSPHRASE</code> and <code>NVOLT_PKCS11_PIN</code> (and their <code>PQVOLT_</code> aliases) from the command's environment, and so do <code>NVOLT_PKCS11_NEW_PIN</code> and <code>NVOLT_GITHUB_TOKEN</code>. A secret from the vault always wins over an inherited variable of the same name; when it replaces one, <code>run</code> prints a warning on stderr (the name only, never a value). <code>--allow-env NAME</code> silences it for that name.</p>
+                <p><code>-e</code> and <code>-p</code> names (and the org and repo of <code>init --repo</code>) are checked before they become paths: no <code>/</code>, <code>\</code>, <code>:</code>, leading <code>.</code>, control characters or Windows reserved names; a refused value is never repeated in the error. With several org vault clones under <code>~/.nvolt/orgs</code>, commands refuse and ask for <code>--repo org/repo</code>.</p>
+                <p><strong>Unsigned vaults:</strong> any parseable wrap file counts as access, so <code>push</code>, <code>rotate</code>, <code>machine rm</code> and <code>sync --auto-grant</code> wrap the key for a machine whose wrap file someone with git write access planted, without asking; and secret ciphertexts are not bound to their name. A signed vault has neither limit. <code>rotate</code> and <code>machine rm</code> skip a junk <code>*.enc.json</code> with a warning.</p>
             </section>
 
             <section id="machine">
@@ -298,11 +301,12 @@ pqvolt machine init --pkcs11                           # the key already on a to
                 </div>
 
                 <h3>machine add</h3>
-                <p>Generate a key pair for CI or another device (the private key is printed once: save it to <code>~/.nvolt/private_key.pem</code> on that machine, mode 600), or register an existing public key.</p>
+                <p>Generate a key pair for CI or another device (the private key is printed once, into your scrollback and any CI log: <code>--out FILE</code> writes it to a new mode-600 file instead; save it to <code>~/.nvolt/private_key.pem</code> on that machine, mode 600), or register an existing public key.</p>
                 <div class="code-block">
                     <button class="copy-btn" onclick="copyCode(this)">Copy</button>
                     <code>pqvolt machine add ci-server
-pqvolt machine add alice-laptop --pubkey alice-pub.pem</code>
+pqvolt machine add alice-laptop --pubkey alice-pub.pem
+pqvolt machine add ci-server --out ci-server.pem   # key to a new 0600 file, not the terminal</code>
                 </div>
 
                 <h3>machine grant / list / show</h3>
@@ -448,7 +452,7 @@ pqvolt pkcs11 set-pin</code>
 NVOLT_GITHUB_TOKEN=github_pat_... pqvolt mobile link --repo myorg/vault --with-token</code>
                 </div>
                 <div class="warning-box">
-                    <strong>--with-token:</strong> the QR code then contains a GitHub token (from <code>NVOLT_GITHUB_TOKEN</code> or a hidden prompt, never the command line). Anyone who photographs it gets access to the repo. Show it only to your own phone. The app keeps using the token for Sync and Push, so do not delete it on GitHub while the app needs it: use a token made for that phone (fine-grained, this repo only, Contents read/write), and revoke it and link again if someone else may have seen the code.
+                    <strong>--with-token:</strong> the QR code then contains a GitHub token (from <code>NVOLT_GITHUB_TOKEN</code> or a hidden prompt, never the command line). Anyone who photographs it gets access to the repo. Show it only to your own phone. The QR code is drawn on the terminal's alternate screen (Enter clears it, nothing stays in the scrollback) and only on a terminal: without a TTY it is refused. The app keeps using the token for Sync and Push, so do not delete it on GitHub while the app needs it: use a token made for that phone (fine-grained, this repo only, Contents read/write), and revoke it and link again if someone else may have seen the code.
                 </div>
                 <p>The apps show the same QR code for a GitHub repo they already have (repo screen &gt; Show QR), so another device can add it without a computer. Link format: <code>nvolt://add?repo=&lt;repo&gt;[&amp;vault=&lt;id&gt;][&amp;token=&lt;token&gt;]</code>; <code>vault</code> is the vault ID of a signed vault: the scanning app checks the repo is that vault and trusts it without asking (an app puts it in its own repo's QR only once it trusts the vault).</p>
             </section>

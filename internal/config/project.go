@@ -186,16 +186,26 @@ func sanitizeProjectName(name string) string {
 	return projectname.Sanitize(name)
 }
 
-// GetProjectName gets the project name, using override if provided
+// GetProjectName gets the project name, using override if provided. The
+// name comes from files in the code repository (package.json, go.mod, ...),
+// so a name that sanitizes to "" or to "machines" (the org vault's machine
+// directory) is refused instead of naming a vault directory (Aikido A8).
 func GetProjectName(basePath, override string) (string, string, error) {
+	name, source := "", "override"
 	if override != "" {
-		return sanitizeProjectName(override), "override", nil
+		name = sanitizeProjectName(override)
+	} else {
+		info, err := DetectProjectName(basePath)
+		if err != nil {
+			return "", "", err
+		}
+		name, source = info.Name, info.Source
 	}
-
-	info, err := DetectProjectName(basePath)
-	if err != nil {
-		return "", "", err
+	// Sanitize leaves only [a-z0-9_-]: no separator, dot or control
+	// character can remain. Length is not limited here (long go.mod module
+	// paths name existing vault directories).
+	if name == "" || name == "machines" {
+		return "", "", fmt.Errorf("the project name from %s cannot be used (empty, or \"machines\", the machine directory)", source)
 	}
-
-	return info.Name, info.Source, nil
+	return name, source, nil
 }

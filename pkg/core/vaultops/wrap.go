@@ -215,6 +215,9 @@ func (v Vault) wrapV2(m *types.MachineInfo, env string, masterKey []byte, grante
 // hybrid for a pq machine, classical-v1 for a pq-less EC/X25519 machine,
 // upstream v1 for a pq-less RSA machine. marker reports a version-2 file.
 func (v Vault) wrapData(m *types.MachineInfo, env string, masterKey []byte, grantedBy string) (data []byte, marker bool, err error) {
+	if err := checkWrapNames(env, m.ID); err != nil {
+		return nil, false, fmt.Errorf("wrap: %w", err)
+	}
 	switch {
 	case m.PQ != nil:
 		data, err = v.wrapV2(m, env, masterKey, grantedBy)
@@ -256,6 +259,9 @@ func (v Vault) wrapClassical(m *types.MachineInfo, env string, masterKey []byte,
 // Grant wraps masterKey for machineID unless it already has a wrap file in
 // env. It reports whether access was newly granted.
 func (v Vault) Grant(env, machineID string, masterKey []byte, grantedBy string) (bool, error) {
+	if err := checkWrapNames(env, machineID); err != nil {
+		return false, fmt.Errorf("grant: %w", err)
+	}
 	m, err := v.findMachine(machineID)
 	if err != nil {
 		return false, err

@@ -41,6 +41,9 @@ func readRef(repoPath, ref string) string {
 
 // MarkSeen records hash as the remote head this clone accepted.
 func MarkSeen(repoPath, hash string) error {
+	if err := notOption("revision", hash); err != nil {
+		return err
+	}
 	_, ref, err := seenBranch(repoPath)
 	if err != nil {
 		return err
@@ -77,6 +80,9 @@ func markAndFetch(repoPath string) (branch, upstream, mark, head string, err err
 }
 
 func isAncestor(repoPath, a, b string) bool {
+	if notOption("revision", a, b) != nil {
+		return false
+	}
 	return gitCmd("-C", repoPath, "merge-base", "--is-ancestor", a, b).Run() == nil
 }
 
@@ -156,6 +162,9 @@ func RewriteStatus(repoPath string) (RewriteInfo, error) {
 // is no longer expectRemote, else hard-resets to it (local unpushed changes
 // are discarded), removes untracked files and moves the mark.
 func AcceptRewrite(repoPath, expectRemote string) error {
+	if err := notOption("revision", expectRemote); err != nil {
+		return err
+	}
 	_, _, _, head, err := markAndFetch(repoPath)
 	if err != nil {
 		return err
