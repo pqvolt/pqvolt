@@ -175,13 +175,19 @@ interface VaultClient {
 
     // --- rc2 K2/IC3: signed release data, changed host keys, downloadable icon packs -----------------------------
 
-    /** Which signed data this Client trusts: "release" or "dev" (the same value as the update check's family). */
-    fun setAppFamily(family: String)
+    /**
+     * Which signed data this Client trusts: [family] "release" or "dev" (the same value as the update check's) and the
+     * app's [build] number as a decimal string ("" = unknown): kept data counts only when newer than the built-in copy.
+     */
+    fun setAppFamily(family: String, build: String)
     /** User request only: Go FetchReleaseData JSON {"updated","release","build","kept","hosts","icon_packs","message"}. */
     fun fetchReleaseData(channel: String): String
     /** Go TakeSSHNotices JSON [string]: host key changes confirmed by the signed list; cleared on read. */
     fun takeSshNotices(): String
-    /** Re-pins an added repo's changed host key to [key]; ONLY after the biometric confirmation. Never via add or sync. */
+    /**
+     * The one biometric accept, ONLY after the BIOMETRIC_STRONG confirmation: re-pins an added repo's changed (or no longer
+     * listed) host key to [key]; for a repo not added yet it accepts in memory and the next add pins it. Never via sync.
+     */
     fun acceptChangedSshHostKey(url: String, key: String)
     /** Go ListDownloadableIconPacks JSON; parse with [DownloadablePack.parseList]. No network. */
     fun listDownloadableIconPacks(): String
@@ -525,7 +531,7 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
     override fun sshHostKey(url: String): String = c.sshHostKey(url)
     override fun acceptSshHostKey(url: String, key: String) = c.acceptSSHHostKey(url, key)
     override fun sshAlternativeUrl(url: String): String = Mobile.sshAlternativeURL(url)
-    override fun setAppFamily(family: String) = c.setAppFamily(family)
+    override fun setAppFamily(family: String, build: String) = c.setAppFamily(family, build)
     override fun fetchReleaseData(channel: String): String = c.fetchReleaseData(channel)
     override fun takeSshNotices(): String = c.takeSSHNotices()
     override fun acceptChangedSshHostKey(url: String, key: String) = c.acceptChangedSSHHostKey(url, key)

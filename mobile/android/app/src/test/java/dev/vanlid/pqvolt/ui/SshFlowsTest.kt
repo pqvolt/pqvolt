@@ -164,6 +164,23 @@ class SshFlowsTest {
         tag(SSH_TRUST_TAG).performClick()
         rule.waitForIdle()
         assertEquals(1, (h.device as FakeDevice).confirms.size)
+        // The biometric accept comes BEFORE the add; AcceptSSHHostKey is never used for such a key.
+        assertEquals(listOf("acceptChangedSshHostKey:$SSH_CANON:ssh-ed25519 AAAAHOST"), calls(h, "acceptChangedSshHostKey"))
+        assertTrue(calls(h, "acceptSshHostKey").isEmpty())
+        assertEquals(listOf("addRepo:$SSH_CANON"), h.client.calls.filter { it.startsWith("addRepo") })
+        assertTrue(h.client.typedCalls.indexOf("acceptChangedSshHostKey:$SSH_CANON:ssh-ed25519 AAAAHOST") >= 0)
+    }
+
+    @Test
+    fun anAddThatComesBackNotInTheListGoesToTheBiometricStepNotAnError() {
+        val h = Harness()
+        h.client.sshListed = true
+        h.client.sshInList = false
+        h.client.acceptOnce = "" // the host key call says nothing to confirm, but the add finds the list changed
+        start(h)
+        toHostKey(h)
+        tag(SSH_NOT_LISTED_TAG).assertIsDisplayed()
+        assertTrue(h.sshKeys.keys.isNotEmpty())
     }
 
     @Test

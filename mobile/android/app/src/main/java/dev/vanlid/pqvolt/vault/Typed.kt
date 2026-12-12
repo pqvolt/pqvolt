@@ -252,11 +252,13 @@ data class SshHostKey(
     /** When [pinned] is "changed": the key this repo pinned. */
     val pinnedType: String = "",
     val pinnedFingerprint: String = "",
+    /** What the UI must do: "" nothing, "confirm" (fingerprint, then AcceptSSHHostKey), "biometric" (BiometricPrompt, then AcceptChangedSSHHostKey). */
+    val accept: String = "",
 ) {
     companion object {
         fun parse(json: String): SshHostKey = JSONObject(json).let {
             SshHostKey(it.optString("url"), it.optString("host"), it.optInt("port"), it.optString("type"), it.optString("fingerprint"), it.optString("key"), it.optString("pinned"),
-                it.optBoolean("listed"), it.optBoolean("in_list"), it.optString("pinned_type"), it.optString("pinned_fingerprint"))
+                it.optBoolean("listed"), it.optBoolean("in_list"), it.optString("pinned_type"), it.optString("pinned_fingerprint"), it.optString("accept"))
         }
     }
 }

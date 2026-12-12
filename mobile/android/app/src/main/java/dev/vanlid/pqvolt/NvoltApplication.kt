@@ -44,6 +44,7 @@ class NvoltApplication : Application() {
             ids = FileMachineIdStore(File(filesDir, "machine-ids")),
             hostTokens = StrongBoxHostTokenStore(File(filesDir, "host-tokens")),
             appFamily = AppIdentity.fromBuildConfig().family,
+            appBuild = AppIdentity.fromBuildConfig().build,
             sshKeys = dev.vanlid.pqvolt.hw.StrongBoxSshKeyStore(File(filesDir, "ssh-keys")),
             updates = UpdateState(
                 updater = GoAppUpdater(cacheDir.path),

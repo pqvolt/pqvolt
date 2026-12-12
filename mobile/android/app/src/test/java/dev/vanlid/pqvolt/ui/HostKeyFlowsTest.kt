@@ -54,7 +54,7 @@ class HostKeyFlowsTest {
     @Test
     fun theBuildsFamilyIsSetOnEveryNewClient() {
         val h = Harness()
-        assertEquals(listOf("release"), h.client.appFamilies)
+        assertEquals("family and build number are passed", listOf("release@"), h.client.appFamilies)
     }
 
     @Test
@@ -76,6 +76,30 @@ class HostKeyFlowsTest {
         h.client.sshListed = true
         syncIntoChange(h)
         rule.onNodeWithTag(HOST_KEY_NOT_LISTED_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun aPinTheSignedListNoLongerHasTakesTheSameBiometricScreen() {
+        val h = Harness()
+        h.client.sshKeysSet["https://github.com/acme/vault"] = byteArrayOf(1)
+        h.client.sshListed = true
+        h.client.sshInList = false
+        h.client.sshHostPinned = "same"
+        h.client.sshNoLongerListed = true
+        show(h)
+        rule.onNodeWithText("acme_vault").performClick()
+        rule.waitForIdle()
+        h.client.hostKeyChangedOnSync = "SSH host key changed: github.com still presents the pinned ssh-ed25519 SHA256:X, but the signed list of its host keys no longer has it; the sync stopped."
+        rule.onNodeWithText("Sync").performClick()
+        rule.waitForIdle()
+        assertNotNull(h.state.hostKeyReview)
+        rule.onNodeWithTag(HOST_KEY_OLD_TAG).assertTextContains("no longer has it", substring = true)
+        rule.onNodeWithTag(HOST_KEY_NOT_LISTED_TAG).assertIsDisplayed()
+        rule.onNodeWithTag(HOST_KEY_TRUST_TAG).performClick()
+        rule.waitForIdle()
+        assertEquals(1, (h.device as FakeDevice).confirms.size)
+        assertEquals(1, calls(h, "acceptChangedSshHostKey").size)
+        assertNull(h.state.hostKeyReview)
     }
 
     @Test

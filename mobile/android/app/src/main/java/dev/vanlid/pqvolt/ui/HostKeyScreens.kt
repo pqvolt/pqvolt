@@ -44,7 +44,7 @@ fun HostKeyChangedScreen(state: AppState, r: AppState.HostKeyReview) {
             Modifier.padding(vertical = 8.dp),
             color = MaterialTheme.colorScheme.error,
         )
-        if (k.listed && !k.inList) {
+        if (k.listed && (!k.inList || k.pinned != "changed")) {
             Text(
                 "The new key is NOT in the signed list of this host's keys. Updating the release data (Settings) may show it is a " +
                     "real rotation.",
@@ -52,9 +52,19 @@ fun HostKeyChangedScreen(state: AppState, r: AppState.HostKeyReview) {
                 style = MaterialTheme.typography.titleSmall,
             )
         }
-        Text("Pinned (old)", style = MaterialTheme.typography.titleSmall)
-        Text("${k.pinnedType}\n${k.pinnedFingerprint}", Modifier.testTag(HOST_KEY_OLD_TAG), fontFamily = FontFamily.Monospace)
-        Text("Presented now (new)", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+        if (k.pinned == "changed") {
+            Text("Pinned (old)", style = MaterialTheme.typography.titleSmall)
+            Text("${k.pinnedType}\n${k.pinnedFingerprint}", Modifier.testTag(HOST_KEY_OLD_TAG), fontFamily = FontFamily.Monospace)
+        } else {
+            // The server still presents the pinned key, but the signed list of this host's keys no longer has it.
+            Text(
+                "The server still presents the key this repo pinned, but the signed list of ${k.host}'s keys no longer has it " +
+                    "(it may have been revoked). Update the release data, or check with the host.",
+                Modifier.testTag(HOST_KEY_OLD_TAG),
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+        Text(if (k.pinned == "changed") "Presented now (new)" else "Presented now (same as pinned)", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
         Text("${k.type}\n${k.fingerprint}", Modifier.testTag(HOST_KEY_NEW_TAG), fontFamily = FontFamily.Monospace)
         state.message?.let { Text(it.text, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
         ActionRow {

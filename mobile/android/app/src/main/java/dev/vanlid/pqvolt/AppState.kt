@@ -252,6 +252,8 @@ class AppState(
     private val sshKeys: SshKeyStore = MemSshKeyStore(),
     /** K2: "release" or "dev", the build's family (the same value the update check uses): which signed data Go trusts. */
     private val appFamily: String = "release",
+    /** The app's build number (decimal, "" = unknown): kept release data is used only when newer. */
+    private val appBuild: String = "",
     /** Epoch milliseconds; the OTP countdown reads it (tests pass a fake). */
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -735,13 +737,13 @@ class AppState(
         fun refuse(why: String) {
             sshSetup = SshSetup(s.url, s.publicKey, SshPhase.DEPLOY_KEY, problem = why)
         }
+        // The core says what to do ("accept"): nothing, a fingerprint confirm, or the biometric path.
         when {
             hk.pinned == "changed" -> refuse("The host key of ${hk.host} is not the one pinned for this repo: refused.")
-            // K2 ruling: a listed host whose key is not in the app's signed list takes the changed-key path (warning, biometric).
-            hk.listed && !hk.inList -> sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk, notInList = true)
-            // The key is in the signed list: no fingerprint step, straight to the add (Go pins it itself).
-            hk.listed -> sshAddNow(s.url)
-            else -> sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk)
+            hk.accept == "biometric" -> sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk, notInList = true)
+            hk.accept == "confirm" -> sshSetup = SshSetup(s.url, s.publicKey, SshPhase.HOST_KEY, host = hk)
+            // Nothing to confirm (a listed key): straight to the add, Go pins it itself.
+            else -> sshAddNow(s.url)
         }
     }
 
@@ -789,12 +791,11 @@ class AppState(
     }
 
     /**
-     * The explicit accept of a first-contact key that is not in the signed list of a listed host. PENDING: the core's
-     * exact call for this (a flag on the accept) is being added; until it lands this uses AcceptSSHHostKey, which the core
-     * refuses for such a key, so the user sees the core's message and nothing is added. Wire the new call here only.
+     * The biometric accept of a first-contact key that is not in the signed list of a listed host (the biometric prompt
+     * came before): the repo is not added yet, so Go accepts it in memory and the next add pins it with the override flag.
      */
     private suspend fun sshAcceptNotListed(c: VaultClient, url: String, key: String) {
-        withContext(io) { c.acceptSshHostKey(url, key) }
+        withContext(io) { c.acceptChangedSshHostKey(url, key) }
     }
 
     /** The add itself (the host key is accepted or listed); a failed add forgets the stored key. */
@@ -802,6 +803,15 @@ class AppState(
         val added = try {
             addOrAskBranch(url)
         } catch (e: Exception) {
+            // The list changed under us: the add came back "not in the signed list": the biometric step, not a failure.
+            if (e.message?.contains(HOST_KEY_NOT_IN_LIST) == true && sshSetup != null) {
+                val s = sshSetup!!
+                val hk = runCatching { SshHostKey.parse(withContext(io) { requireClient().sshHostKey(url) }) }.getOrNull()
+                if (hk != null) {
+                    sshSetup = SshSetup(url, s.publicKey, SshPhase.HOST_KEY, host = hk, notInList = true)
+                    return
+                }
+            }
             dropSshKey(url)
             endSsh()
             throw e
@@ -828,7 +838,8 @@ class AppState(
     private suspend fun openHostKeyReview(repoId: String) {
         val url = repos.firstOrNull { it.id == repoId }?.url ?: return
         val hk = SshHostKey.parse(withContext(io) { requireClient().sshHostKey(url) })
-        if (hk.pinned == "changed") {
+        // "changed", or the signed list no longer has the pinned key: both are the biometric path.
+        if (hk.pinned == "changed" || hk.accept == "biometric") {
             hostKeyReview = HostKeyReview(repoId, hk)
         } else {
             message = UiMessage("The host key is not changed any more. Sync again.", UiMessage.Kind.INFO)
@@ -1037,7 +1048,7 @@ class AppState(
         }
         hosts = applied.map { it.host to it.username }
         applySshKeys(c)
-        runCatching { withContext(io) { c.setAppFamily(appFamily) } }
+        runCatching { withContext(io) { c.setAppFamily(appFamily, appBuild) } }
         return c
     }
 
@@ -2347,7 +2358,7 @@ class AppState(
             unlocked = emptySet()
             dropSecrets()
             runCatching { applySshKeys(fresh) }
-            runCatching { withContext(io) { fresh.setAppFamily(appFamily) } }
+            runCatching { withContext(io) { fresh.setAppFamily(appFamily, appBuild) } }
             client = fresh
             withContext(io) { old.lock() }
             hasToken = true
@@ -2464,6 +2475,8 @@ class AppState(
 
         /** Go's errHostKeyChanged text: a sync or push stopped because the server presented another host key. */
         const val HOST_KEY_CHANGED = "SSH host key changed"
+        /** Go's errHostKeyNotInList prefix: a first connect to a listed host with a key the signed list does not have. */
+        const val HOST_KEY_NOT_IN_LIST = "SSH host key not in the signed list"
 
         const val REPO_STARTED = "This repository had no commits, so pqvolt started it: one empty first commit, pushed to the branch."
         const val UNSUPPORTED_TYPE = "This is a value of a newer pqvolt type that this app cannot show: update pqvolt."
@@ -2482,6 +2495,8 @@ class AppState(
                 VaultClient.isNotTrusted(text) ->
                     UiMessage(text, if (repoId != null) UiMessage.Kind.NOT_TRUSTED else UiMessage.Kind.UNVERIFIED, repoId)
                 text.contains(HOST_KEY_CHANGED) -> UiMessage(text.substring(text.indexOf(HOST_KEY_CHANGED)), UiMessage.Kind.HOST_KEY_CHANGED, repoId)
+                text.contains(HOST_KEY_NOT_IN_LIST) && repoId != null ->
+                    UiMessage(text.substring(text.indexOf(HOST_KEY_NOT_IN_LIST)), UiMessage.Kind.HOST_KEY_CHANGED, repoId)
                 VaultClient.isSignedVault(text) -> UiMessage(text, UiMessage.Kind.UNVERIFIED, repoId)
                 // Before the conflict check: a rewrite must never offer Discard local changes.
                 text.contains(VaultClient.REWRITTEN) ->

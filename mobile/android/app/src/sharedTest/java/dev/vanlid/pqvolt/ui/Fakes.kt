@@ -90,7 +90,8 @@ class FakeVaultClient : VaultClient {
         addRepoError?.let { throw Exception(it) }
         if (url.startsWith("ssh://")) {
             sshAddError?.let { throw Exception(it) }
-            if (acceptedHostKey == null) throw Exception("SSH host key not accepted yet")
+            if (sshListed && !sshInList && changedAccepted == null) throw Exception("SSH host key not in the signed list: git.example.org presented ssh-ed25519 SHA256:FAKEFINGERPRINT, which is NOT in the signed list of its host keys; refused.")
+            if (acceptedHostKey == null && !sshListed) throw Exception("SSH host key not accepted yet")
             if (sshKeysSet[url] == null) throw Exception("no SSH key set")
             val id = url.removePrefix("ssh://git@").replace(Regex("[/:]"), "_").removeSuffix(".git")
             repos = org.json.JSONArray(repos).put(org.json.JSONObject(mapOf("id" to id, "url" to url, "kind" to "org"))).toString()
@@ -568,14 +569,21 @@ class FakeVaultClient : VaultClient {
         return org.json.JSONObject().put("url", url).put("host", "git.example.org").put("port", 22).put("type", "ssh-ed25519")
             .put("fingerprint", "SHA256:FAKEFINGERPRINT").put("key", "ssh-ed25519 AAAAHOST").put("pinned", sshHostPinned)
             .put("listed", sshListed).put("in_list", sshInList)
+            .put("accept", acceptOnce?.also { acceptOnce = null } ?: when { sshHostPinned == "changed" || sshNoLongerListed || (sshListed && !sshInList && changedAccepted == null) -> "biometric"; sshListed -> ""; sshHostPinned == "same" -> ""; else -> "confirm" })
             .apply { if (sshHostPinned == "changed") put("pinned_type", "ssh-rsa").put("pinned_fingerprint", "SHA256:OLDPIN") }.toString()
     }
     /** Sync fails with this host-key-changed text while set (cleared by acceptChangedSshHostKey). */
     var hostKeyChangedOnSync: String? = null
     var sshListed = false
+    /** The pinned key is "same" but the signed list lost it (accept "biometric" until the biometric accept). */
+    var sshNoLongerListed = false
+    /** The next sshHostKey answers this "accept" (once). */
+    var acceptOnce: String? = null
+    /** The key the biometric accept took for a repo that is not added yet. */
+    var changedAccepted: String? = null
     var sshInList = false
     val appFamilies = mutableListOf<String>()
-    override fun setAppFamily(family: String) { appFamilies += family }
+    override fun setAppFamily(family: String, build: String) { appFamilies += "$family@$build" }
     var releaseDataJson = """{"updated":true,"release":"v1.0.25.3-rc2","build":7,"kept":7,"hosts":3,"icon_packs":1,"message":"Release data updated: release v1.0.25.3-rc2, 3 hosts, 1 icon pack"}"""
     val fetchChannels = mutableListOf<String>()
     var fetchError: String? = null
@@ -591,6 +599,8 @@ class FakeVaultClient : VaultClient {
         typedCalls += "acceptChangedSshHostKey:$url:$key"
         changedAcceptError?.let { throw Exception(it) }
         sshHostPinned = ""
+        sshNoLongerListed = false
+        changedAccepted = key
         hostKeyChangedOnSync = null
     }
     var downloadable = """[{"uuid":"u-1","name":"Brand icons","version":2,"homepage":"https://example.org/brands","licence":"CC0-1.0","url":"https://example.org/b.zip","size":1536,"installed":0}]"""
