@@ -134,8 +134,9 @@ pqvolt release-key verify-data --family release release-data.json
 `release-data.json` (from 1.0.25.3-rc2; SSH host keys of github.com/gitlab.com and the icon packs the
 apps offer) is signed with the same keys under its own label (`pqvolt/release-data/v1`, release.json
 uses `pqvolt/release-json/v1`), so neither signature verifies for the other file. The apps check it
-before using any field, never take an older build than the one they kept, and only add host keys
-from it to the reviewed copy built into them (`release/release-data.base.json`).
+before using any field and never take an older build than the one they kept; a verified file newer
+than the app replaces the lists of the reviewed copy built into them (`release/release-data.base.json`),
+so a host key removed there is no longer trusted.
 
 `pqvolt-se-darwin-*` is ad-hoc signed (no Apple developer signature or notarization; none is needed:
 its Secure Enclave keys live in a blob file pqvolt keeps, and the keychain item is written by pqvolt
