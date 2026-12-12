@@ -64,6 +64,19 @@ extension AppModel {
         }
     }
 
+    /// Reveal action, full link: the whole stored otpauth URI (with icon= / image=), same unlock and hide rules
+    /// as the seed (it holds the seed).
+    func revealOTPURI(_ ref: EnvRef, key: String) async {
+        await perform(ref.repo) {
+            let epoch = self.backgroundEpoch
+            let uri = try await self.withUnlock(ref) {
+                try await $0.revealOTPURI(ref.repo, project: ref.project, environment: ref.env, key: key)
+            }
+            guard self.backgroundEpoch == epoch else { return }
+            self.revealed = RevealedValue(ref: ref, key: key, value: uri)
+        }
+    }
+
     /// Show as QR: the share URI for the QR screen (behind the unlock).
     func loadOTPShare(_ ref: EnvRef, key: String) async {
         await perform(ref.repo) {

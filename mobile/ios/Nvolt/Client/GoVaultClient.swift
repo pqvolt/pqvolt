@@ -422,6 +422,12 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
         }
     }
 
+    func revealOTPURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String {
+        try await run { c in
+            try Self.string { c.revealOTPURI(repoID, project: project, environment: environment, key: key, error: $0) }
+        }
+    }
+
     func previewOTPURI(_ uri: String) async throws -> OTPPreview {
         try await run { _ in try Self.decode(OTPPreview.self, Self.string { MobilePreviewOTPURI(uri, $0) }) }
     }

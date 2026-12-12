@@ -64,6 +64,7 @@ struct OTPRow: View {
                         if let entry { model.copyOTPCode(entry.code, title: entry.title) }
                     }
                     Button("Reveal seed", systemImage: "eye") { Task { await model.revealOTPSeed(ref, key: type.key) } }
+                    Button("Reveal full link", systemImage: "link") { Task { await model.revealOTPURI(ref, key: type.key) } }
                     NavigationLink(value: Route.otpQR(ref, key: type.key)) {
                         Label("Show as QR", systemImage: "qrcode")
                     }
@@ -79,10 +80,10 @@ struct OTPRow: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(seed).font(.body.monospaced()).privacySensitive().accessibilityIdentifier("otpSeed-\(type.key)")
                     HStack {
-                        Button("Copy seed") {
+                        Button(seed.hasPrefix("otpauth://") ? "Copy link" : "Copy seed") {
                             SecretPasteboard.copy(seed)
                             model.message = UIMessage(
-                                text: "Copied the seed of \(title). The clipboard clears in \(Int(SecretPasteboard.seconds)) s.",
+                                text: "Copied the secret of \(title). The clipboard clears in \(Int(SecretPasteboard.seconds)) s.",
                                 kind: .info)
                         }
                         Spacer()

@@ -721,6 +721,8 @@ protocol VaultClient: Sendable {
     func otpCode(_ repoID: String, project: String, environment: String, key: String, unixTime: Int64) async throws -> OTPCodeInfo
     func revealOTPSeed(_ repoID: String, project: String, environment: String, key: String) async throws -> String
     func otpShareURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String
+    /// The full stored otpauth URI (with icon= / image=): behind the same unlock as the seed.
+    func revealOTPURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String
     func previewOTPURI(_ uri: String) async throws -> OTPPreview
     func addOTP(_ repoID: String, project: String, environment: String, key: String, uri: String,
                 replace: Bool) async throws -> OTPPreview
@@ -772,6 +774,7 @@ extension VaultClient {
     func otpCode(_ repoID: String, project: String, environment: String, key: String, unixTime: Int64) async throws -> OTPCodeInfo { throw missing() }
     func revealOTPSeed(_ repoID: String, project: String, environment: String, key: String) async throws -> String { throw missing() }
     func otpShareURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String { throw missing() }
+    func revealOTPURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String { throw missing() }
     func previewOTPURI(_ uri: String) async throws -> OTPPreview { throw missing() }
     func addOTP(_ repoID: String, project: String, environment: String, key: String, uri: String,
                 replace: Bool) async throws -> OTPPreview { throw missing() }

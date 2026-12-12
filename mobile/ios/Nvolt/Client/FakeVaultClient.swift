@@ -1118,6 +1118,14 @@ extension FakeVaultClient {
         }
     }
 
+    func revealOTPURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String {
+        try await locked {
+            typedState.log.append("revealOTPURI \(key)")
+            let o = try otpAt(repoID, project, environment, key)
+            return "otpauth://totp/\(o.issuer):\(o.account)?secret=\(o.seed)&issuer=\(o.issuer)" + (o.icon.isEmpty ? "" : "&icon=\(o.icon)")
+        }
+    }
+
     /// Fake parser: otpauth://totp/<issuer>:<account>?secret=..&issuer=..&digits=..&period=..
     private static func parseOTP(_ uri: String) throws -> (OTPPreview, seed: String) {
         guard let c = URLComponents(string: uri.trimmingCharacters(in: .whitespacesAndNewlines)), c.scheme == "otpauth",

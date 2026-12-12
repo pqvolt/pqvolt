@@ -193,6 +193,11 @@ final class TypedSecretsTests: XCTestCase {
         XCTAssertEqual(model.revealed, RevealedValue(ref: ref, key: "OTP_X", value: "SEEDSEEDSEED"))
         model.scenePhaseChanged(.background)
         XCTAssertNil(model.revealed, "dropped in the background like a revealed value")
+        await model.unlock(ref)
+        await model.revealOTPURI(ref, key: "OTP_X")
+        XCTAssertTrue(model.revealed?.value.hasPrefix("otpauth://totp/") ?? false, "the full link, same revealed state")
+        model.hide()
+        XCTAssertNil(model.revealed)
     }
 
     func testShowAsQRHoldsTheURIOnlyWhileTheScreenIsOpen() async {
