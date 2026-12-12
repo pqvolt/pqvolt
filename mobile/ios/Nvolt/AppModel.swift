@@ -286,6 +286,11 @@ final class AppModel {
 
     /// The QR scanner sheet is up.
     var scanning = false
+    /// The SSH add flow (deploy key, then host key), while it is open (rc2 K).
+    var pendingSSH: PendingSSH?
+    /// The new key's private half while the flow runs (stored in the Keychain at "continue").
+    var pendingSSHKey: Data?
+
     /// A scanned onboarding link waiting for the user's confirmation
     /// (nothing is stored or cloned before `confirmLink`).
     private(set) var pendingLink: OnboardingLink?
@@ -299,10 +304,13 @@ final class AppModel {
     private let tokens: TokenStore
     private let hostTokenStore: HostTokenStore
     private let identityStore: IdentityStore
+    let sshKeys: SSHKeyStore
     private let makeClient: (String) throws -> VaultClient
 
     init(tokens: TokenStore, hostTokens: HostTokenStore, identityStore: IdentityStore, device: DeviceInfo,
-         biometry: BiometryCheck, makeClient: @escaping (String) throws -> VaultClient) {
+         biometry: BiometryCheck, sshKeys: SSHKeyStore = MemorySSHKeyStore(),
+         makeClient: @escaping (String) throws -> VaultClient) {
+        self.sshKeys = sshKeys
         self.device = device
         self.biometry = biometry
         self.tokens = tokens
@@ -334,6 +342,8 @@ final class AppModel {
     /// `hostTokens`. A token Go refuses (or a Keychain failure) is skipped
     /// and reported; the GitHub token never depends on them.
     private func applyHostTokens(to client: VaultClient) -> UIMessage? {
+        let sshProblem = applySSHKeys(to: client)
+        defer { if let sshProblem, message == nil { message = sshProblem } }
         let stored: [HostToken]
         do {
             stored = try hostTokenStore.all()
@@ -361,7 +371,7 @@ final class AppModel {
         let dir = dataDirectory()
         return AppModel(tokens: KeychainTokenStore(), hostTokens: KeychainHostTokenStore(),
                         identityStore: FileIdentityStore(directory: dir),
-                        device: .current, biometry: LiveBiometryCheck()) { token in
+                        device: .current, biometry: LiveBiometryCheck(), sshKeys: KeychainSSHKeyStore()) { token in
             try GoVaultClient(dataDir: dir, token: token)
         }
     }
@@ -625,6 +635,10 @@ final class AppModel {
         pendingBranch = nil
         await perform {
             let info = try RepoURLInfo.check(url.trimmingCharacters(in: .whitespacesAndNewlines))
+            if info.ssh {
+                try self.startSSH(info)
+                return
+            }
             if !info.github, !self.hostTokens.contains(where: { $0.host == info.host }) {
                 self.pendingHost = info
                 return
@@ -880,6 +894,7 @@ final class AppModel {
             if let identity, !self.identities.values.contains(where: { $0.machineID == identity.machineID }) {
                 try await self.client.forgetIdentity(machineID: identity.machineID)
             }
+            self.dropSSHKey(ofRepo: repo)
             self.unlocked = self.unlocked.filter { $0.repo != repo }
             self.keys = self.keys.filter { $0.key.repo != repo }
             self.envs = self.envs.filter { !$0.key.hasPrefix(repo + "\u{0}") }
@@ -1610,6 +1625,8 @@ final class AppModel {
             backgroundEpoch += 1
             // A scanned link (it may hold a token) does not wait in the background (review 25.4 D-N6).
             pendingLink = nil
+            // The SSH add flow does not wait in the background; a key already stored for it is dropped.
+            cancelSSH()
         }
         lock()
         // A token QR never survives leaving the foreground.

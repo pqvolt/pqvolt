@@ -13,6 +13,9 @@ struct ReposView: View {
             if let pending = model.pendingHost {
                 hostTokenSection(pending)
             }
+            if let ssh = model.pendingSSH {
+                SSHAddSection(pending: ssh)
+            }
             if let choice = model.pendingBranch {
                 BranchChoiceSection(choice: choice)
             }
@@ -34,7 +37,7 @@ struct ReposView: View {
                 }
             }
             Section {
-                TextField("https://github.com/owner/repo", text: $url)
+                TextField("https://github.com/owner/repo or git@host:owner/repo.git", text: $url)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

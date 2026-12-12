@@ -346,7 +346,7 @@ extension AppModel {
         }
     }
 
-    func cancelBranchChoice() { pendingBranch = nil }
+    func cancelBranchChoice() { cancelBranchChoiceCleaningSSH() }
 
     func loadBranches(_ repo: String) async -> RepoBranches? {
         var out: RepoBranches?

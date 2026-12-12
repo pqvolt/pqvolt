@@ -196,7 +196,11 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
         try await locked {
             if let e = addRepoErr { throw VaultError(e) }
             let parts = url.split(separator: "/").suffix(2).map(String.init)
-            guard parts.count == 2, url.hasPrefix("https://") else { throw VaultError("not a GitHub repo URL: \(url)") }
+            guard parts.count == 2, url.hasPrefix("https://") || url.hasPrefix("ssh://") else { throw VaultError("not a GitHub repo URL: \(url)") }
+            if url.hasPrefix("ssh://") {
+                guard typedState.sshKeys[url] != nil else { throw VaultError("no SSH key set for \(url)") }
+                guard typedState.acceptedHostKeys[url] != nil else { throw VaultError("SSH host key not accepted yet for \(url)") }
+            }
             let id = parts.joined(separator: "_")
             // Go AddRepoWithVault: the clone must be the QR's signed vault.
             let template = signedTemplates[url]
@@ -959,6 +963,10 @@ fileprivate struct FakeTypedState {
     var switchError: [String: String] = [:]
     var log: [String] = []
     var seedReveals = 0
+    var sshKeys: [String: Data] = [:]
+    var hostKeys: [String: SSHHostKeyInfo] = [:]
+    var acceptedHostKeys: [String: String] = [:]
+    var sshUnreachable: Set<String> = []
 }
 
 extension FakeVaultClient {
@@ -1368,6 +1376,45 @@ extension FakeVaultClient {
             repos[i] = RepoInfo(id: repoID, url: repos[i].url, kind: repos[i].kind, branch: branch)
             unlocked = unlocked.filter { $0.repo != repoID }
             if let e = typedState.switchError[repoID] { throw VaultError(e) }
+        }
+    }
+}
+
+// MARK: - rc2 K: SSH (in memory)
+
+extension FakeVaultClient {
+    /// Tests: the host key the fake server presents for `url`.
+    func setHostKey(_ url: String, _ info: SSHHostKeyInfo) { mu.withLock { typedState.hostKeys[url] = info } }
+    /// Tests: port 22 does not connect for `url`.
+    func setSSHUnreachable(_ url: String) { mu.withLock { typedState.sshUnreachable.insert(url) } }
+    /// Tests: the keys Go holds now (URL -> key bytes).
+    var heldSSHKeys: [String: Data] { mu.withLock { typedState.sshKeys } }
+    /// Tests: the host keys accepted so far.
+    var acceptedKeys: [String: String] { mu.withLock { typedState.acceptedHostKeys } }
+
+    func setSSHKey(url: String, pem: Data?) throws {
+        mu.withLock {
+            if let pem, !pem.isEmpty { typedState.sshKeys[url] = pem } else { typedState.sshKeys[url] = nil }
+        }
+    }
+
+    func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo {
+        try await locked {
+            typedState.log.append("sshHostKey \(url)")
+            guard typedState.sshKeys[url] != nil else { throw VaultError("no SSH key set for \(url)") }
+            if typedState.sshUnreachable.contains(url) { throw VaultError("could not connect to the host on port 22") }
+            guard let info = typedState.hostKeys[url] else {
+                return SSHHostKeyInfo(url: url, host: "example.com", type: "ssh-ed25519",
+                                      fingerprint: "SHA256:FakeFingerprint0123456789", key: "ssh-ed25519 AAAAfake")
+            }
+            return info
+        }
+    }
+
+    func acceptSSHHostKey(_ url: String, key: String) async throws {
+        try await locked {
+            typedState.log.append("acceptSSHHostKey \(url)")
+            typedState.acceptedHostKeys[url] = key
         }
     }
 }

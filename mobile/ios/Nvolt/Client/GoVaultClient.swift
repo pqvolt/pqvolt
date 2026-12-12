@@ -548,6 +548,18 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
         try await run { c in try Self.decode(RepoBranches.self, Self.string { c.listBranches(repoID, error: $0) }) }
     }
 
+    func setSSHKey(url: String, pem: Data?) throws {
+        try client.setSSHKey(url, privPEM: pem)
+    }
+
+    func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo {
+        try await run { c in try Self.decode(SSHHostKeyInfo.self, Self.string { c.sshHostKey(url, error: $0) }) }
+    }
+
+    func acceptSSHHostKey(_ url: String, key: String) async throws {
+        try await run { c in try c.acceptSSHHostKey(url, key: key) }
+    }
+
     func switchBranch(_ repoID: String, branch: String) async throws {
         try await run { c in try c.switchBranch(repoID, branch: branch) }
     }

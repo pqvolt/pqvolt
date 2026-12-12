@@ -756,7 +756,35 @@ protocol VaultClient: Sendable {
     /// Project vaults only; refused with local changes not pushed; may return "history rewritten" (S0)
     /// with the clone already on the branch.
     func switchBranch(_ repoID: String, branch: String) async throws
+
+    // MARK: rc2 K: SSH deploy keys
+
+    /// Sets (nil/empty removes) the deploy key of exactly that SSH repo URL; memory only in Go.
+    func setSSHKey(url: String, pem: Data?) throws
+    /// The server's host key (nothing is sent but the key exchange); pinned says whether it matches.
+    func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo
+    /// The explicit accept: the next add of `url` connects only to a server presenting exactly `key`.
+    func acceptSSHHostKey(_ url: String, key: String) async throws
 }
+
+/// New SSH deploy keys and the port-443 form of an SSH URL (Go).
+enum SSHKeys {
+    /// A new Ed25519 key for one repo (`name` goes into the key comment).
+    static func generate(name: String) throws -> SSHKeyPair {
+        var err: NSError?
+        let k = MobileGenerateSSHKey(name, &err)
+        if let err { throw VaultError(err.localizedDescription) }
+        guard let k else { throw VaultError("could not create an SSH key") }
+        return SSHKeyPair(publicKey: k.publicKey, privatePEM: k.privatePEM ?? Data())
+    }
+
+    /// "" when the host has no port-443 form or it is on 443 already.
+    static func alternativeURL(_ url: String) -> String {
+        var err: NSError?
+        return MobileSSHAlternativeURL(url, &err)
+    }
+}
+
 
 extension VaultClient {
     func addRepo(_ url: String) async throws -> String { try await addRepo(url, vaultID: nil) }
@@ -800,6 +828,9 @@ extension VaultClient {
     func addRepoOnBranch(_ url: String, branch: String) async throws -> String { try await addRepo(url, vaultID: nil) }
     func listBranches(_ repoID: String) async throws -> RepoBranches { RepoBranches(default: "", branches: [], current: "") }
     func switchBranch(_ repoID: String, branch: String) async throws { throw missing() }
+    func setSSHKey(url: String, pem: Data?) throws { throw missing() }
+    func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo { throw missing() }
+    func acceptSSHHostKey(_ url: String, key: String) async throws { throw missing() }
 }
 
 /// Error strings of pkg/mobile the UI reacts to.
