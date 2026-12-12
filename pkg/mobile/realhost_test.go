@@ -17,10 +17,6 @@ import (
 	"testing"
 	"time"
 
-	git "github.com/go-git/go-git/v5"
-	gitconfig "github.com/go-git/go-git/v5/config"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 )
@@ -210,11 +206,11 @@ type hostCase struct {
 }
 
 type hostRun struct {
-	a, b       *Client
-	aID, bID   string
-	pi         *identity
-	project    string
-	seededRepo bool
+	a, b         *Client
+	aID, bID     string
+	pi           *identity
+	project      string
+	startedEmpty bool // the repo had no commit: AddRepo started it (AP1)
 }
 
 // retryPush runs a push-like f again after a Sync when another writer pushed
@@ -234,47 +230,8 @@ func retryPush(t *testing.T, hc hostCase, c *Client, id, what string, f func() e
 	return err
 }
 
-// seedRepo gives a repo without any commit its first commit (a README, as
-// "Add a README" does when the repo is created in the web UI): the apps
-// cannot start a vault in a repo without commits (AddRepo: "remote
-// repository is empty"). Test setup only, through the installed https
-// transport, credentials in BasicAuth (never in the URL).
-func seedRepo(t *testing.T, hc hostCase) {
-	t.Helper()
-	dir := t.TempDir()
-	main := plumbing.NewBranchReferenceName("main")
-	r, err := git.PlainInitWithOptions(dir, &git.PlainInitOptions{InitOptions: git.InitOptions{DefaultBranch: main}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("pqvolt test vault\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	wt, _ := r.Worktree()
-	if _, err := wt.Add("README.md"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := wt.Commit("Initial commit", &git.CommitOptions{Author: &object.Signature{Name: "pqvolt test", Email: "test@example.com", When: time.Now()}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.CreateRemote(&gitconfig.RemoteConfig{Name: "origin", URLs: []string{hc.url}}); err != nil {
-		t.Fatal(err)
-	}
-	user := hc.user
-	if user == "" {
-		user = DefaultTokenUsername(hc.host)
-	}
-	err = do(t, hc.limit, "seed push", func() error {
-		return r.Push(&git.PushOptions{RemoteName: "origin", Auth: &githttp.BasicAuth{Username: user, Password: hc.token},
-			RefSpecs: []gitconfig.RefSpec{"refs/heads/main:refs/heads/main"}})
-	})
-	if err != nil {
-		t.Fatalf("seed push: %s", redact(err.Error(), hc.secrets))
-	}
-}
-
 // hostFlow is the phone's path on hc: add by URL with the host token (an
-// empty repo is refused cleanly and seeded first), join, create
+// empty repo is started by AddRepo, rc2 AP1), join, create
 // hc.project/default, put a secret, push; a second client (a fresh install
 // of the same device) adds, unlocks and reads it, then syncs a later change.
 // The project and the machine file are removed again (pushed) when the test
@@ -290,14 +247,10 @@ func hostFlow(t *testing.T, hc hostCase) *hostRun {
 	if err := a.SetHostToken(hc.host, hc.user, hc.token); err != nil {
 		fail("SetHostToken: %v", err)
 	}
-	id, err := within(t, hc.limit, "add", func() (string, error) { return a.AddRepo(hc.url) })
-	if err != nil && strings.Contains(err.Error(), "remote repository is empty") {
-		wantErr(t, "AddRepo of the repo without commits", err, hc.secrets, "remote repository is empty")
-		noRepos(t, a)
-		seedRepo(t, hc)
-		run.seededRepo = true
-		id, err = within(t, hc.limit, "add after seeding", func() (string, error) { return a.AddRepo(hc.url) })
+	if js, lerr := a.ListRemoteBranches(hc.url); lerr == nil && strings.Contains(js, `"empty":true`) {
+		run.startedEmpty = true
 	}
+	id, err := within(t, hc.limit, "add", func() (string, error) { return a.AddRepo(hc.url) })
 	if err != nil {
 		fail("AddRepo: %v", err)
 	}
@@ -417,8 +370,9 @@ func randHex(t *testing.T, n int) string {
 // --- Forgejo -----------------------------------------------------------------
 
 // Refusals, each with its message, within seconds and storing nothing:
-// http://, no token, a wrong token, a repo the token is not limited to, a
-// repo without any commit. The read-only token's push is in
+// http://, no token, a wrong token, a repo the token is not limited to. A
+// repo without any commit is no longer refused: AddRepo starts it (rc2 AP1).
+// The read-only token's push is in
 // TestForgejoAddCreatePushSync.
 func TestForgejoRefusals(t *testing.T) {
 	e := forgejoSetup(t)
@@ -453,9 +407,14 @@ func TestForgejoRefusals(t *testing.T) {
 	wantErr(t, "AddRepo of a repo the token is not limited to", err, secrets, "the token for "+e.host+" has no access to this repo")
 	noRepos(t, c)
 
-	_, err = within(t, limit, "add an empty repo", func() (string, error) { return c.AddRepo(e.emptyURL) })
-	wantErr(t, "AddRepo of a repo without commits", err, secrets, "remote repository is empty")
-	noRepos(t, c)
+	// an empty repo is started by AddRepo (rc2 AP1), no longer refused
+	id, err := within(t, limit, "add an empty repo", func() (string, error) { return c.AddRepo(e.emptyURL) })
+	if err != nil {
+		t.Fatalf("AddRepo of a repo without commits: %s", redact(err.Error(), secrets))
+	}
+	if js, err := c.ListBranches(id); err != nil || strings.Contains(js, `"empty":true`) {
+		t.Fatalf("the empty repo was not started: %v %s", err, js)
+	}
 }
 
 // The phone's whole path (hostFlow) on an empty repo with the token's default
@@ -465,8 +424,8 @@ func TestForgejoAddCreatePushSync(t *testing.T) {
 	hc := hostCase{url: e.url, host: e.host, token: e.token, project: "demo", machineID: "forgejo-phone-0a1b2c3d",
 		secrets: []string{e.token, e.roToken}, limit: 2 * time.Minute}
 	run := hostFlow(t, hc)
-	if !run.seededRepo {
-		t.Fatal("the test repo had commits already: the empty-repo refusal was not exercised")
+	if !run.startedEmpty {
+		t.Fatal("the test repo had commits already: starting an empty repo (AP1) was not exercised")
 	}
 	pi := run.pi
 
