@@ -37,7 +37,10 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     static let laptopQR = "nvolt://machine?id=acme-laptop-Lp0p%2Bx1&fp=PX2W-YMBW-CDFX-KMH8-YBF0"
     static let laptopOtherCodeQR = "nvolt://machine?id=acme-laptop-Lp0p%2Bx1&fp=7151-T4PN-RHHE-HTWG-N2VY"
 
-    private struct EnvKey: Hashable { let repo, project, env: String }
+    private struct EnvKey: Hashable {
+        let repo, project, env: String
+        var path: String { "\(repo)/\(project)/\(env)" }
+    }
 
     // @unchecked Sendable: every field below is guarded by `mu`.
     private let mu = NSLock()
@@ -96,6 +99,10 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     private var rewrites: [String: RewriteInfo] = [:]
     private var accepted: [(repo: String, expectRemote: String)] = []
     private var pushes = 0
+    /// rc2 typed secrets, icon packs and branches (the extension at the end of this file).
+    private var typedState = FakeTypedState()
+    /// Tests: Reveal calls that reached the fake (typed or not).
+    private(set) var revealCalls = 0
     private var nextPushError: String?
 
     /// The commits `-uiTestRewrittenRepo` reports as dropped (2 local changes discarded).
@@ -203,7 +210,9 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
                 }
             }
             if !repos.contains(where: { $0.id == id }) {
-                repos.append(RepoInfo(id: id, url: url, kind: "org"))
+                let remote = typedState.remote[url]
+                repos.append(RepoInfo(id: id, url: url, kind: typedState.projectURLs.contains(url) ? "project" : "org",
+                                      branch: typedState.projectURLs.contains(url) ? (remote?.default ?? "main") : ""))
                 if let template {
                     projects[id] = ["app"]
                     envs["\(id)/app"] = ["default"]
@@ -237,7 +246,8 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     func listKeys(_ repoID: String, project: String, environment: String) async throws -> [String] {
         try await locked {
             try requireTrusted(repoID)
-            return (secrets[EnvKey(repo: repoID, project: project, env: environment)] ?? [:]).keys.sorted()
+            let k = EnvKey(repo: repoID, project: project, env: environment)
+            return Set((secrets[k] ?? [:]).keys).union(typedState.values[k.path]?.keys.map { $0 } ?? []).sorted()
         }
     }
 
@@ -257,7 +267,9 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
             let k = EnvKey(repo: repoID, project: project, env: environment)
             try requireUnlocked(k)
             if let problem = unverified["\(repoID)/\(project)/\(environment)/\(key)"] { throw VaultError(problem) }
+            if let t = typedState.values[k.path]?[key] { revealCalls += 1; throw VaultError(t.revealRefusal(key)) }
             guard let v = secrets[k]?[key] else { throw VaultError("no secret \(key)") }
+            revealCalls += 1
             return v
         }
     }
@@ -275,6 +287,7 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     func delete(_ repoID: String, project: String, environment: String, key: String) async throws {
         try await locked {
             secrets[EnvKey(repo: repoID, project: project, env: environment)]?[key] = nil
+            typedState.values[EnvKey(repo: repoID, project: project, env: environment).path]?[key] = nil
             local[repoID, default: 0] += 1
         }
     }
@@ -914,6 +927,439 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
             setMemberStatus(repoID, machineID, "member")
             vouchLog.append(machineID)
             local[repoID, default: 0] += 1
+        }
+    }
+}
+
+// MARK: - rc2 typed secrets, icon packs, branches (in memory)
+
+/// What the fake keeps for typed values (keyed by "repo/project/env").
+fileprivate struct FakeTypedState {
+    enum Value {
+        case otp(issuer: String, account: String, seed: String, icon: String, image: Data?, steam: Bool, period: Int)
+        case file(name: String, bytes: Data)
+        case pack(name: String, icons: [String])
+        case unknown
+
+        func revealRefusal(_ key: String) -> String {
+            switch self {
+            case .otp: "\(key) is an OTP entry: it is shown as a code (RevealOTPSeed shows the seed)"
+            case .file: "\(key) is a file: save or share it, it is not shown as text"
+            case .pack: "\(key) is an icon pack: it is not shown as text"
+            case .unknown: "\(key): unsupported pqvolt value: update pqvolt"
+            }
+        }
+    }
+
+    var values: [String: [String: Value]] = [:]
+    var devicePacks: [IconPackInfo] = []
+    var remote: [String: RemoteBranches] = [:]
+    var projectURLs: Set<String> = []
+    var current: [String: String] = [:]
+    var switchError: [String: String] = [:]
+    var log: [String] = []
+    var seedReveals = 0
+}
+
+extension FakeVaultClient {
+    fileprivate typealias TypedValue = FakeTypedState.Value
+
+    /// Tests: an OTP entry in the environment (seed `JBSWY3DPEHPK3PXP` by default).
+    func seedOTP(_ ref: EnvRef, key: String, issuer: String, account: String, seed: String = "JBSWY3DPEHPK3PXP",
+                 icon: String = "", steam: Bool = false, period: Int = 30) {
+        mu.withLock {
+            typedState.values["\(ref.repo)/\(ref.project)/\(ref.env)", default: [:]][key] =
+                .otp(issuer: issuer, account: account, seed: seed, icon: icon, image: nil, steam: steam, period: period)
+        }
+    }
+
+    /// Tests: a file secret.
+    func seedFile(_ ref: EnvRef, key: String, name: String, bytes: Data) {
+        mu.withLock { typedState.values["\(ref.repo)/\(ref.project)/\(ref.env)", default: [:]][key] = .file(name: name, bytes: bytes) }
+    }
+
+    /// Tests: a value of a pqvolt type this build does not know.
+    func seedUnknown(_ ref: EnvRef, key: String) {
+        mu.withLock { typedState.values["\(ref.repo)/\(ref.project)/\(ref.env)", default: [:]][key] = .unknown }
+    }
+
+    /// Tests: an icon pack secret.
+    func seedPack(_ ref: EnvRef, key: String, name: String, icons: [String]) {
+        mu.withLock { typedState.values["\(ref.repo)/\(ref.project)/\(ref.env)", default: [:]][key] = .pack(name: name, icons: icons) }
+    }
+
+    /// Tests: what `listRemoteBranches` answers for `url`; `project` makes the repo a project vault.
+    func setRemoteBranches(_ url: String, _ branches: RemoteBranches, project: Bool = true) {
+        mu.withLock {
+            typedState.remote[url] = branches
+            if project { typedState.projectURLs.insert(url) } else { typedState.projectURLs.remove(url) }
+        }
+    }
+
+    /// Tests: the repo has a local change not pushed.
+    func addLocalChange(_ repoID: String) { mu.withLock { local[repoID, default: 0] += 1 } }
+
+    /// Tests: SwitchBranch of `repoID` fails with `text` (the clone is on the branch already when it says history rewritten).
+    func setSwitchError(_ repoID: String, _ text: String?) { mu.withLock { typedState.switchError[repoID] = text } }
+
+    /// Tests: the typed calls so far ("otpCode KEY", "revealOTPSeed KEY", ...).
+    var typedCalls: [String] { mu.withLock { typedState.log } }
+
+    private func typedAt(_ repo: String, _ project: String, _ env: String) throws -> [String: TypedValue] {
+        try requireTrusted(repo)
+        try requireUnlocked(EnvKey(repo: repo, project: project, env: env))
+        return typedState.values["\(repo)/\(project)/\(env)"] ?? [:]
+    }
+
+    func listSecretTypes(_ repoID: String, project: String, environment: String) async throws -> [SecretTypeInfo] {
+        try await locked {
+            let typed = try typedAt(repoID, project, environment)
+            let plain = secrets[EnvKey(repo: repoID, project: project, env: environment)] ?? [:]
+            var out = plain.keys.map { SecretTypeInfo(key: $0, type: "plain") }
+            for (k, v) in typed {
+                switch v {
+                case .otp(let issuer, let account, _, _, _, _, _):
+                    out.append(SecretTypeInfo(key: k, type: "otp", label: "\(issuer) (\(account))"))
+                case .file(let name, let bytes): out.append(SecretTypeInfo(key: k, type: "file", name: name, size: bytes.count))
+                case .pack(let name, let icons): out.append(SecretTypeInfo(key: k, type: "iconpack", label: name, size: icons.count))
+                case .unknown: out.append(SecretTypeInfo(key: k, type: "unknown"))
+                }
+            }
+            return out.sorted { $0.key < $1.key }
+        }
+    }
+
+    func fileSecretInfo(_ repoID: String, project: String, environment: String, key: String) async throws -> FileSecretInfo {
+        try await locked {
+            guard case .file(let name, let bytes)? = try typedAt(repoID, project, environment)[key] else {
+                throw VaultError("\(key) is not a file")
+            }
+            return FileSecretInfo(name: name, size: bytes.count)
+        }
+    }
+
+    func secretBytes(_ repoID: String, project: String, environment: String, key: String) async throws -> Data {
+        try await locked {
+            typedState.log.append("secretBytes \(key)")
+            switch try typedAt(repoID, project, environment)[key] {
+            case .file(_, let bytes)?: return bytes
+            case .pack(let name, _)?: return Data("PK-fake-\(name)".utf8)
+            default: throw VaultError("\(key) is not a file or an icon pack")
+            }
+        }
+    }
+
+    func saveSecretFile(_ repoID: String, project: String, environment: String, key: String, path: String,
+                        overwrite: Bool) async throws -> String {
+        try await locked {
+            typedState.log.append("saveSecretFile \(key)")
+            guard case .file(let name, let bytes)? = try typedAt(repoID, project, environment)[key] else {
+                throw VaultError("\(key) is not a file")
+            }
+            var isDir: ObjCBool = false
+            let target = FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+                ? (path as NSString).appendingPathComponent(name) : path
+            if FileManager.default.fileExists(atPath: target), !overwrite { throw VaultError("\(target) exists") }
+            try bytes.write(to: URL(fileURLWithPath: target))
+            return target
+        }
+    }
+
+    func exportDotEnvWithNote(_ repoID: String, project: String, environment: String) async throws -> DotEnvExport {
+        let k = EnvKey(repo: repoID, project: project, env: environment)
+        let text = try await exportDotEnv(repoID, project: project, environment: environment)
+        return mu.withLock {
+            let t = typedState.values[k.path] ?? [:]
+            let otps = t.values.filter { if case .otp = $0 { true } else { false } }.count
+            let others = t.count - otps
+            var parts: [String] = []
+            if otps > 0 { parts.append("\(otps) OTP \(otps == 1 ? "entry" : "entries") (seeds are never put in a .env)") }
+            if others > 0 { parts.append("\(others) icon pack(s) and file(s)") }
+            return DotEnvExport(text: text, note: parts.isEmpty ? "" : "skipped " + parts.joined(separator: ", "),
+                                skipped: t.count)
+        }
+    }
+
+    private func otpAt(_ repo: String, _ project: String, _ env: String, _ key: String) throws
+        -> (issuer: String, account: String, seed: String, icon: String, image: Data?, steam: Bool, period: Int) {
+        guard case .otp(let i, let a, let s, let ic, let im, let st, let p)? = try typedAt(repo, project, env)[key] else {
+            throw VaultError("\(key) is not an OTP entry")
+        }
+        return (i, a, s, ic, im, st, p)
+    }
+
+    func otpCode(_ repoID: String, project: String, environment: String, key: String, unixTime: Int64) async throws -> OTPCodeInfo {
+        try await locked {
+            typedState.log.append("otpCode \(key)")
+            let o = try otpAt(repoID, project, environment, key)
+            let now = unixTime == 0 ? Int64(Date().timeIntervalSince1970) : unixTime
+            let period = Int64(o.period)
+            let counter = now / period
+            // Any deterministic 6 digits per period (the fake never computes a real TOTP).
+            let code = String(format: "%06d", Int((counter &* 7919) % 1_000_000))
+            return OTPCodeInfo(issuer: o.issuer, account: o.account, name: "\(o.issuer) (\(o.account))", digits: 6,
+                               period: o.period, steam: o.steam, icon: o.icon, hasImage: o.image != nil, code: code,
+                               secondsLeft: Int(period - now % period))
+        }
+    }
+
+    func revealOTPSeed(_ repoID: String, project: String, environment: String, key: String) async throws -> String {
+        try await locked {
+            typedState.log.append("revealOTPSeed \(key)")
+            return try otpAt(repoID, project, environment, key).seed
+        }
+    }
+
+    func otpShareURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String {
+        try await locked {
+            typedState.log.append("otpShareURI \(key)")
+            let o = try otpAt(repoID, project, environment, key)
+            return "otpauth://totp/\(o.issuer):\(o.account)?secret=\(o.seed)&issuer=\(o.issuer)"
+        }
+    }
+
+    /// Fake parser: otpauth://totp/<issuer>:<account>?secret=..&issuer=..&digits=..&period=..
+    private static func parseOTP(_ uri: String) throws -> (OTPPreview, seed: String) {
+        guard let c = URLComponents(string: uri.trimmingCharacters(in: .whitespacesAndNewlines)), c.scheme == "otpauth",
+              c.host == "totp" else { throw VaultError("not an otpauth://totp URI") }
+        let q = Dictionary(uniqueKeysWithValues: (c.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        guard let seed = q["secret"], !seed.isEmpty else { throw VaultError("the URI has no secret") }
+        let label = String(c.path.dropFirst())
+        let parts = label.split(separator: ":", maxSplits: 1).map(String.init)
+        let issuer = q["issuer"] ?? (parts.count == 2 ? parts[0] : "")
+        let account = parts.count == 2 ? parts[1] : label
+        let known: Set = ["secret", "issuer", "digits", "period", "algorithm", "icon", "image"]
+        let ignored = q.keys.filter { !known.contains($0) }.sorted()
+        return (OTPPreview(name: "\(issuer) (\(account))", issuer: issuer, account: account,
+                           algorithm: q["algorithm"] ?? "SHA1", digits: Int(q["digits"] ?? "") ?? 6,
+                           period: Int(q["period"] ?? "") ?? 30, icon: q["icon"] ?? "", ignored: ignored), seed)
+    }
+
+    func previewOTPURI(_ uri: String) async throws -> OTPPreview { try Self.parseOTP(uri).0 }
+
+    func addOTP(_ repoID: String, project: String, environment: String, key: String, uri: String,
+                replace: Bool) async throws -> OTPPreview {
+        try await locked {
+            typedState.log.append("addOTP \(key)")
+            let (p, seed) = try Self.parseOTP(uri)
+            let k = EnvKey(repo: repoID, project: project, env: environment)
+            try requireUnlocked(k)
+            if !replace, typedState.values[k.path]?[key] != nil || secrets[k]?[key] != nil {
+                throw VaultError("\(key) already exists")
+            }
+            typedState.values[k.path, default: [:]][key] = .otp(issuer: p.issuer, account: p.account, seed: seed,
+                                                                icon: p.icon, image: nil, steam: false, period: p.period)
+            local[repoID, default: 0] += 1
+            return OTPPreview(key: key, name: p.name, issuer: p.issuer, account: p.account, algorithm: p.algorithm,
+                              digits: p.digits, period: p.period, icon: p.icon, ignored: p.ignored)
+        }
+    }
+
+    func setOTPIcon(_ repoID: String, project: String, environment: String, key: String, icon: String,
+                    png: Data?) async throws {
+        try await locked {
+            typedState.log.append("setOTPIcon \(key) \(icon) \(png?.count ?? 0)")
+            let o = try otpAt(repoID, project, environment, key)
+            if !icon.isEmpty, png != nil { throw VaultError("give an icon reference or an image, not both") }
+            if let png, png.count > 16 * 1024 { throw VaultError("the image is larger than 16 KB") }
+            let k = EnvKey(repo: repoID, project: project, env: environment)
+            typedState.values[k.path]?[key] = .otp(issuer: o.issuer, account: o.account, seed: o.seed, icon: icon,
+                                                   image: png, steam: o.steam, period: o.period)
+            local[repoID, default: 0] += 1
+        }
+    }
+
+    func previewOTPImport(_ text: String, prefix: String) async throws -> OTPImportPreview {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let pre = prefix.isEmpty ? "OTP_" : prefix
+        var entries: [OTPImportPreview.Entry] = []
+        for line in lines {
+            if line.hasPrefix("otpauth-migration://") {
+                entries.append(contentsOf: ["Migrated A", "Migrated B"].map {
+                    OTPImportPreview.Entry(key: OTPKeyName.suggest(issuer: $0, account: "", prefix: pre), name: $0)
+                })
+            } else if let (p, _) = try? Self.parseOTP(line) {
+                entries.append(OTPImportPreview.Entry(key: OTPKeyName.suggest(issuer: p.issuer, account: p.account, prefix: pre),
+                                                      name: p.name))
+            } else {
+                entries.append(OTPImportPreview.Entry(name: "line", error: "not an OTP URI"))
+            }
+        }
+        if entries.isEmpty { throw VaultError("nothing to import") }
+        return OTPImportPreview(entries: entries)
+    }
+
+    func importOTP(_ repoID: String, project: String, environment: String, text: String,
+                   prefix: String) async throws -> OTPImportResult {
+        let preview = try await previewOTPImport(text, prefix: prefix)
+        return try await locked {
+            typedState.log.append("importOTP")
+            let k = EnvKey(repo: repoID, project: project, env: environment)
+            try requireUnlocked(k)
+            var added: [OTPImportPreview.Entry] = [], existing: [String] = [], refused: [OTPImportPreview.Entry] = []
+            for e in preview.entries {
+                if !e.error.isEmpty { refused.append(e); continue }
+                if typedState.values[k.path]?[e.key] != nil || secrets[k]?[e.key] != nil { existing.append(e.key); continue }
+                typedState.values[k.path, default: [:]][e.key] =
+                    .otp(issuer: e.name, account: "", seed: "JBSWY3DPEHPK3PXP", icon: "", image: nil, steam: false, period: 30)
+                added.append(e)
+            }
+            if added.isEmpty { throw VaultError("nothing was imported") }
+            local[repoID, default: 0] += 1
+            return OTPImportResult(added: added, existing: existing, refused: refused)
+        }
+    }
+
+    private func exportInfo(_ repoID: String, _ project: String, _ environments: [String], uris: Bool) throws -> OTPExportInfo {
+        try requireTrusted(repoID)
+        var count = 0, skipped: [String] = [], used: [String] = [], left: [OTPExportInfo.LeftOut] = [], notOTP: [String] = []
+        for env in environments {
+            let k = EnvKey(repo: repoID, project: project, env: env)
+            guard unlocked.contains(k) else { skipped.append(env); continue }
+            used.append(env)
+            for (key, v) in (typedState.values[k.path] ?? [:]).sorted(by: { $0.key < $1.key }) {
+                guard case .otp(let issuer, let account, _, _, _, let steam, let period) = v else { notOTP.append(key); continue }
+                if steam || period != 30 {
+                    left.append(.init(label: "\(issuer) (\(account))", reason: steam ? "Steam Guard" : "period \(period) s"))
+                } else {
+                    count += 1
+                }
+            }
+        }
+        if count == 0 { throw VaultError("no OTP entry to export") }
+        let codes = (count + 9) / 10
+        return OTPExportInfo(count: count, environments: used, qrCodes: codes, leftOut: left, skippedEnvironments: skipped,
+                             notOTP: notOTP,
+                             uris: uris ? (1...codes).map { "otpauth-migration://offline?data=fake\($0)" } : [])
+    }
+
+    func previewOTPExport(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo {
+        try await locked {
+            typedState.log.append("previewOTPExport")
+            return try exportInfo(repoID, project, environments, uris: false)
+        }
+    }
+
+    func exportOTP(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo {
+        try await locked {
+            typedState.log.append("exportOTP")
+            return try exportInfo(repoID, project, environments, uris: true)
+        }
+    }
+
+    func otpIconFor(_ repoID: String, project: String, environment: String, key: String, size: Int) async throws -> OTPIconData {
+        try await locked {
+            let o = try otpAt(repoID, project, environment, key)
+            if let image = o.image { return OTPIconData(source: "image", png: image, letter: "") }
+            if !o.icon.isEmpty { return OTPIconData(source: "icon", png: Data([0x89, 0x50, 0x4E, 0x47]), letter: "") }
+            return OTPIconData(source: "letter", png: nil, letter: String(o.issuer.first ?? o.account.first ?? "?").uppercased())
+        }
+    }
+
+    func listIconPacks(_ repoID: String, project: String, environment: String) async throws -> [IconPackInfo] {
+        try await locked {
+            let vault = try typedAt(repoID, project, environment).compactMap { key, v -> IconPackInfo? in
+                guard case .pack(let name, let icons) = v else { return nil }
+                return IconPackInfo(source: "vault", key: key, uuid: "uuid-\(key)", name: name, icons: icons.count)
+            }.sorted { $0.key < $1.key }
+            return vault + typedState.devicePacks
+        }
+    }
+
+    func iconPackIcons(_ repoID: String, project: String, environment: String, uuid: String) async throws -> [IconPackIcon] {
+        try await locked {
+            for (key, v) in try typedAt(repoID, project, environment) {
+                if case .pack(_, let icons) = v, "uuid-\(key)" == uuid { return icons.map { IconPackIcon(filename: $0) } }
+            }
+            throw VaultError("no icon pack \(uuid)")
+        }
+    }
+
+    func iconPNG(_ repoID: String, project: String, environment: String, ref: String, size: Int) async throws -> Data {
+        Data([0x89, 0x50, 0x4E, 0x47])
+    }
+
+    func addIconPack(_ repoID: String, project: String, environment: String, key: String, zip: Data,
+                     replace: Bool) async throws -> IconPackInfo {
+        try await locked {
+            typedState.log.append("addIconPack \(key) replace=\(replace)")
+            let k = EnvKey(repo: repoID, project: project, env: environment)
+            try requireUnlocked(k)
+            if !replace, typedState.values[k.path]?[key] != nil { throw VaultError("\(key) already exists") }
+            typedState.values[k.path, default: [:]][key] = .pack(name: key.lowercased(), icons: ["a.png", "b.png"])
+            local[repoID, default: 0] += 1
+            return IconPackInfo(source: "vault", key: key, uuid: "uuid-\(key)", name: key.lowercased(), icons: 2)
+        }
+    }
+
+    func removeIconPack(_ repoID: String, project: String, environment: String, key: String) async throws {
+        try await locked {
+            typedState.log.append("removeIconPack \(key)")
+            guard case .pack? = try typedAt(repoID, project, environment)[key] else { throw VaultError("\(key) is not an icon pack") }
+            typedState.values[EnvKey(repo: repoID, project: project, env: environment).path]?[key] = nil
+            local[repoID, default: 0] += 1
+        }
+    }
+
+    func importDeviceIconPack(_ zip: Data) async throws -> IconPackInfo {
+        try await locked {
+            let pack = IconPackInfo(source: "device", uuid: "device-\(typedState.devicePacks.count + 1)",
+                                    name: "Device pack \(typedState.devicePacks.count + 1)", icons: 3)
+            typedState.devicePacks.append(pack)
+            return pack
+        }
+    }
+
+    func listDeviceIconPacks() async throws -> [IconPackInfo] { try await locked { typedState.devicePacks } }
+
+    func removeDeviceIconPack(uuid: String) async throws {
+        try await locked { typedState.devicePacks.removeAll { $0.uuid == uuid } }
+    }
+
+    func listRemoteBranches(_ url: String) async throws -> RemoteBranches {
+        try await locked { typedState.remote[url] ?? RemoteBranches(default: "main", branches: ["main"]) }
+    }
+
+    func addRepoOnBranch(_ url: String, branch: String) async throws -> String {
+        let remote = try await listRemoteBranches(url)
+        let id = try await addRepo(url, vaultID: nil)
+        return try await locked {
+            let project = typedState.projectURLs.contains(url)
+            if !project, !branch.isEmpty, branch != remote.default {
+                repos.removeAll { $0.id == id }
+                throw VaultError("\(url) is an org vault: org vaults use the default branch (\(remote.default)), not \"\(branch)\"")
+            }
+            let used = branch.isEmpty ? remote.default : branch
+            typedState.current[id] = used
+            if let i = repos.firstIndex(where: { $0.id == id }) {
+                repos[i] = RepoInfo(id: id, url: url, kind: project ? "project" : "org", branch: used)
+            }
+            typedState.log.append("addRepoOnBranch \(url) \(branch)")
+            return id
+        }
+    }
+
+    func listBranches(_ repoID: String) async throws -> RepoBranches {
+        try await locked {
+            guard let r = repos.first(where: { $0.id == repoID }) else { throw VaultError("unknown repo \"\(repoID)\"") }
+            let remote = typedState.remote[r.url] ?? RemoteBranches(default: "main", branches: ["main"])
+            return RepoBranches(default: remote.default, branches: remote.branches, empty: remote.empty,
+                                current: typedState.current[repoID] ?? remote.default, kind: r.kind)
+        }
+    }
+
+    func switchBranch(_ repoID: String, branch: String) async throws {
+        try await locked {
+            typedState.log.append("switchBranch \(branch)")
+            guard let i = repos.firstIndex(where: { $0.id == repoID }) else { throw VaultError("unknown repo \"\(repoID)\"") }
+            if repos[i].kind != "project" { throw VaultError("org vaults use the default branch: no branch switch") }
+            if local[repoID, default: 0] > 0 {
+                throw VaultError("this vault has local changes not pushed: push or discard them before switching the branch")
+            }
+            typedState.current[repoID] = branch
+            repos[i] = RepoInfo(id: repoID, url: repos[i].url, kind: repos[i].kind, branch: branch)
+            unlocked = unlocked.filter { $0.repo != repoID }
+            if let e = typedState.switchError[repoID] { throw VaultError(e) }
         }
     }
 }

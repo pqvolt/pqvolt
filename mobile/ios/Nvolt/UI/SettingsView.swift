@@ -77,6 +77,7 @@ struct SettingsView: View {
                 Text("Reads the code from `pqvolt mobile link --repo <owner/repo> [--with-token]`. "
                     + "You confirm the repo, and whether a token is stored, before anything is saved.")
             }
+            DeviceIconPacksSection()
             AppLockSection()
             Section("About") {
                 Text(verbatim: About.attribution)
@@ -88,6 +89,11 @@ struct SettingsView: View {
                 NavigationLink("License", value: Route.license)
                     .accessibilityIdentifier("licenseLink")
                 LabeledContent("Version", value: Self.version)
+                    .accessibilityIdentifier("aboutVersion")
+                if DevFamily.isDev() {
+                    Text(DevFamily.aboutText).font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("devAboutText")
+                }
             }
             UpdateSection()
         }
@@ -95,12 +101,7 @@ struct SettingsView: View {
         .onChange(of: model.privacyEpoch) { token = "" }
     }
 
-    static var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let short = info["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info["CFBundleVersion"] as? String ?? "?"
-        return "\(short) (\(build))"
-    }
+    static var version: String { DevFamily.versionText() }
 }
 
 /// Settings > Lock app with Face ID (rc1 A11): off by default; turning it on

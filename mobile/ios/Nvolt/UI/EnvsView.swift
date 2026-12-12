@@ -26,6 +26,16 @@ struct EnvsView: View {
                 }
                 .accessibilityIdentifier("env-\(env)")
             }
+            if !envs.isEmpty {
+                Section {
+                    NavigationLink(value: Route.exportOTP(repo: repo, project: project)) {
+                        Label("Export OTP codes", systemImage: "qrcode")
+                    }
+                    .accessibilityIdentifier("exportOTPLink")
+                } footer: {
+                    Text("Shows the OTP entries of the environments as QR codes (otpauth-migration, \"1 of N\") for an authenticator app.")
+                }
+            }
             Section {
                 Button {
                     newEnv = true

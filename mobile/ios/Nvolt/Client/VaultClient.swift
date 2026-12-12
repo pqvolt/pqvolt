@@ -7,6 +7,25 @@ struct RepoInfo: Codable, Hashable, Sendable, Identifiable {
     let url: String
     /// "org" or "project".
     let kind: String
+    /// The branch last used (the clone's branch, rc2 AP2); "" from an older core.
+    let branch: String
+
+    init(id: String, url: String, kind: String, branch: String = "") {
+        self.id = id
+        self.url = url
+        self.kind = kind
+        self.branch = branch
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        url = try c.decode(String.self, forKey: .url)
+        kind = try c.decode(String.self, forKey: .kind)
+        branch = try c.decodeIfPresent(String.self, forKey: .branch) ?? ""
+    }
+
+    enum CodingKeys: String, CodingKey { case id, url, kind, branch }
 }
 
 /// A machine of a vault repo (pkg/mobile ListMachines).
@@ -679,10 +698,105 @@ protocol VaultClient: Sendable {
     /// Vouches for a pending machine's signing key (needs an unlocked
     /// environment). `code` as for grantSigned. Local until Push.
     func vouch(_ repoID: String, machineID: String, code: String) async throws
+
+    // MARK: rc2 typed secrets (OTP, files, icon packs) and branches
+    //
+    // Every call that decrypts needs the environment unlocked ("environment is locked" otherwise;
+    // the model unlocks and retries). The defaults below make a client without them fail with a
+    // message (UnavailableClient); the branch calls default to "no branches to pick from".
+
+    /// What each secret is (plain / otp / iconpack / file / unknown). Needs the environment unlocked.
+    /// Reveal and Edit call it first: Reveal refuses typed values.
+    func listSecretTypes(_ repoID: String, project: String, environment: String) async throws -> [SecretTypeInfo]
+    func fileSecretInfo(_ repoID: String, project: String, environment: String, key: String) async throws -> FileSecretInfo
+    /// A file secret's bytes or an icon pack's ZIP; only behind an explicit Save / Share / Export.
+    func secretBytes(_ repoID: String, project: String, environment: String, key: String) async throws -> Data
+    /// Writes a file secret / icon pack to `path` (0600; a directory = the stored name inside it).
+    func saveSecretFile(_ repoID: String, project: String, environment: String, key: String, path: String,
+                        overwrite: Bool) async throws -> String
+    /// The .env text (typed values skipped) and the note saying what was skipped.
+    func exportDotEnvWithNote(_ repoID: String, project: String, environment: String) async throws -> DotEnvExport
+
+    /// `unixTime` 0 = now.
+    func otpCode(_ repoID: String, project: String, environment: String, key: String, unixTime: Int64) async throws -> OTPCodeInfo
+    func revealOTPSeed(_ repoID: String, project: String, environment: String, key: String) async throws -> String
+    func otpShareURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String
+    func previewOTPURI(_ uri: String) async throws -> OTPPreview
+    func addOTP(_ repoID: String, project: String, environment: String, key: String, uri: String,
+                replace: Bool) async throws -> OTPPreview
+    /// `icon` an icon= reference, or `png` the entry's own image (<= 128 px), or neither = reset.
+    func setOTPIcon(_ repoID: String, project: String, environment: String, key: String, icon: String,
+                    png: Data?) async throws
+    func previewOTPImport(_ text: String, prefix: String) async throws -> OTPImportPreview
+    func importOTP(_ repoID: String, project: String, environment: String, text: String,
+                   prefix: String) async throws -> OTPImportResult
+    /// Environments not unlocked are reported as skipped.
+    func previewOTPExport(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo
+    /// Call only after the user confirmed the preview; the result holds the seeds (`uris`).
+    func exportOTP(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo
+
+    func otpIconFor(_ repoID: String, project: String, environment: String, key: String, size: Int) async throws -> OTPIconData
+    func listIconPacks(_ repoID: String, project: String, environment: String) async throws -> [IconPackInfo]
+    func iconPackIcons(_ repoID: String, project: String, environment: String, uuid: String) async throws -> [IconPackIcon]
+    func iconPNG(_ repoID: String, project: String, environment: String, ref: String, size: Int) async throws -> Data
+    func addIconPack(_ repoID: String, project: String, environment: String, key: String, zip: Data,
+                     replace: Bool) async throws -> IconPackInfo
+    func removeIconPack(_ repoID: String, project: String, environment: String, key: String) async throws
+    func importDeviceIconPack(_ zip: Data) async throws -> IconPackInfo
+    func listDeviceIconPacks() async throws -> [IconPackInfo]
+    func removeDeviceIconPack(uuid: String) async throws
+
+    /// Nothing is cloned.
+    func listRemoteBranches(_ url: String) async throws -> RemoteBranches
+    /// "" = the default branch. An org vault on another branch is refused.
+    func addRepoOnBranch(_ url: String, branch: String) async throws -> String
+    func listBranches(_ repoID: String) async throws -> RepoBranches
+    /// Project vaults only; refused with local changes not pushed; may return "history rewritten" (S0)
+    /// with the clone already on the branch.
+    func switchBranch(_ repoID: String, branch: String) async throws
 }
 
 extension VaultClient {
     func addRepo(_ url: String) async throws -> String { try await addRepo(url, vaultID: nil) }
+
+    private func missing() -> VaultError { VaultError("This vault client does not support that yet.") }
+
+    func listSecretTypes(_ repoID: String, project: String, environment: String) async throws -> [SecretTypeInfo] { throw missing() }
+    func fileSecretInfo(_ repoID: String, project: String, environment: String, key: String) async throws -> FileSecretInfo { throw missing() }
+    func secretBytes(_ repoID: String, project: String, environment: String, key: String) async throws -> Data { throw missing() }
+    func saveSecretFile(_ repoID: String, project: String, environment: String, key: String, path: String,
+                        overwrite: Bool) async throws -> String { throw missing() }
+    func exportDotEnvWithNote(_ repoID: String, project: String, environment: String) async throws -> DotEnvExport {
+        DotEnvExport(text: try await exportDotEnv(repoID, project: project, environment: environment), note: "", skipped: 0)
+    }
+    func otpCode(_ repoID: String, project: String, environment: String, key: String, unixTime: Int64) async throws -> OTPCodeInfo { throw missing() }
+    func revealOTPSeed(_ repoID: String, project: String, environment: String, key: String) async throws -> String { throw missing() }
+    func otpShareURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String { throw missing() }
+    func previewOTPURI(_ uri: String) async throws -> OTPPreview { throw missing() }
+    func addOTP(_ repoID: String, project: String, environment: String, key: String, uri: String,
+                replace: Bool) async throws -> OTPPreview { throw missing() }
+    func setOTPIcon(_ repoID: String, project: String, environment: String, key: String, icon: String,
+                    png: Data?) async throws { throw missing() }
+    func previewOTPImport(_ text: String, prefix: String) async throws -> OTPImportPreview { throw missing() }
+    func importOTP(_ repoID: String, project: String, environment: String, text: String,
+                   prefix: String) async throws -> OTPImportResult { throw missing() }
+    func previewOTPExport(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo { throw missing() }
+    func exportOTP(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo { throw missing() }
+    func otpIconFor(_ repoID: String, project: String, environment: String, key: String, size: Int) async throws -> OTPIconData { throw missing() }
+    func listIconPacks(_ repoID: String, project: String, environment: String) async throws -> [IconPackInfo] { throw missing() }
+    func iconPackIcons(_ repoID: String, project: String, environment: String, uuid: String) async throws -> [IconPackIcon] { throw missing() }
+    func iconPNG(_ repoID: String, project: String, environment: String, ref: String, size: Int) async throws -> Data { throw missing() }
+    func addIconPack(_ repoID: String, project: String, environment: String, key: String, zip: Data,
+                     replace: Bool) async throws -> IconPackInfo { throw missing() }
+    func removeIconPack(_ repoID: String, project: String, environment: String, key: String) async throws { throw missing() }
+    func importDeviceIconPack(_ zip: Data) async throws -> IconPackInfo { throw missing() }
+    func listDeviceIconPacks() async throws -> [IconPackInfo] { [] }
+    func removeDeviceIconPack(uuid: String) async throws { throw missing() }
+
+    func listRemoteBranches(_ url: String) async throws -> RemoteBranches { RemoteBranches(default: "", branches: []) }
+    func addRepoOnBranch(_ url: String, branch: String) async throws -> String { try await addRepo(url, vaultID: nil) }
+    func listBranches(_ repoID: String) async throws -> RepoBranches { RepoBranches(default: "", branches: [], current: "") }
+    func switchBranch(_ repoID: String, branch: String) async throws { throw missing() }
 }
 
 /// Error strings of pkg/mobile the UI reacts to.

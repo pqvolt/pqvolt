@@ -120,6 +120,12 @@ struct RootView: View {
                         case .importDotEnv(let ref): ImportDotEnvView(ref: ref).repoActionsToolbar(ref.repo)
                         case .settings: SettingsView()
                         case .license: LicenseView()
+                        case .otpQR(let ref, let key): OTPQRView(ref: ref, key: key)
+                        case .addOTP(let ref): AddOTPView(ref: ref).repoActionsToolbar(ref.repo)
+                        case .importOTP(let ref): ImportOTPView(ref: ref).repoActionsToolbar(ref.repo)
+                        case .exportOTP(let repo, let project): ExportOTPView(repo: repo, project: project).repoActionsToolbar(repo)
+                        case .iconPacks(let ref): IconPacksView(ref: ref).repoActionsToolbar(ref.repo)
+                        case .branches(let repo): BranchesView(repo: repo).repoActionsToolbar(repo)
                         }
                     }
                     .readableWidth()
@@ -127,6 +133,8 @@ struct RootView: View {
         }
         // At most the readable width on a wide iPad (no effect on an iPhone).
         .safeAreaInset(edge: .bottom) { MessageBanner().frame(maxWidth: 760) }
+        // AP7: the dev family's DEV marker on every screen.
+        .devFamilyMarker()
         // One sheet for the whole QR flow: scanner, then confirmation.
         .sheet(isPresented: Binding(get: { model.scanning || model.pendingLink != nil },
                                     set: { if !$0 { model.cancelOnboarding() } })) {

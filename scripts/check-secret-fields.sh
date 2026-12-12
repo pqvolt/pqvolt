@@ -134,8 +134,8 @@ else:
     problems.append("android: MainActivity.kt is missing")
 
 # --- iOS ---------------------------------------------------------------------
-IOS_SECRET_IDS = {"valueField", "tokenField", "hostTokenField", "dotenvField"}
-IOS_NOT_SECRET_IDS = {"newKeyField", "repoURLField", "machineNameField", "hostUserField", "newProjectField", "newEnvField"}
+IOS_SECRET_IDS = {"valueField", "tokenField", "hostTokenField", "dotenvField", "otpURIField", "otpImportField"}
+IOS_NOT_SECRET_IDS = {"newKeyField", "repoURLField", "machineNameField", "hostUserField", "newProjectField", "newEnvField", "otpKeyField", "otpPrefixField", "iconPackKeyField"}
 IOS_COMMON = [
     ".autocorrectionDisabled(true)",
     ".textInputAutocapitalization(.never)",

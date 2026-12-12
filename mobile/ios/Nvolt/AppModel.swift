@@ -31,6 +31,18 @@ enum Route: Hashable {
     case importDotEnv(EnvRef)
     case settings
     case license
+    /// rc2: Show as QR of an OTP entry.
+    case otpQR(EnvRef, key: String)
+    /// rc2: add an OTP entry (scan or paste an otpauth:// URI).
+    case addOTP(EnvRef)
+    /// rc2: import OTP entries (otpauth-migration / Aegis JSON text).
+    case importOTP(EnvRef)
+    /// rc2: Export OTP codes of a project's environments (QR codes "1 of N").
+    case exportOTP(repo: String, project: String)
+    /// rc2: the environment's icon packs.
+    case iconPacks(EnvRef)
+    /// rc2: the repo's branch (project vaults).
+    case branches(String)
 }
 
 /// This iPhone vs one repo.
@@ -176,6 +188,8 @@ final class AppModel {
             machineScanning = false
             removalPlan = nil
             pendingVouch = nil
+            otpShare = nil
+            otpExportShown = nil
         }
     }
     private(set) var busy = 0
@@ -199,10 +213,10 @@ final class AppModel {
     /// vault was re-created): the repo screen offers Forget trust then.
     private(set) var vaultStatusErrors: [String: String] = [:]
 
-    private(set) var repos: [RepoInfo] = []
+    var repos: [RepoInfo] = []
     private(set) var projects: [String: [String]] = [:]
-    private(set) var envs: [String: [String]] = [:]
-    private(set) var keys: [EnvRef: [String]] = [:]
+    var envs: [String: [String]] = [:]
+    var keys: [EnvRef: [String]] = [:]
     /// Signed vaults (25.4): every key's verification status (ListKeysStatus);
     /// nil for unsigned vaults (ListKeys, no badges).
     private(set) var keyStatuses: [EnvRef: [KeyStatus]] = [:]
@@ -215,8 +229,8 @@ final class AppModel {
     /// Machine ID shown on the Join screen right after a join.
     private(set) var justJoined: [String: String] = [:]
     /// Environments unlocked in this session (the Go client holds the keys).
-    private(set) var unlocked: Set<EnvRef> = []
-    private(set) var revealed: RevealedValue? {
+    var unlocked: Set<EnvRef> = []
+    var revealed: RevealedValue? {
         // An Edit-filled draft lives exactly as long as the value it came from.
         didSet {
             if let f = editFill, revealed?.ref != f.ref || revealed?.key != f.key { editFill = nil }
@@ -231,7 +245,7 @@ final class AppModel {
     /// Local changes per repo waiting for Push: the count from the last sync
     /// summary (local_unpushed), `unpushedUnknown` after a local edit since
     /// (Go has no cheap count); absent = nothing to push.
-    private(set) var unpushed: [String: Int] = [:]
+    var unpushed: [String: Int] = [:]
     static let unpushedUnknown = -1
     /// Bumped whenever the app leaves the foreground: screens drop typed drafts.
     /// Not bumped for the `.inactive` of our own Face ID prompt (N8).
@@ -240,7 +254,21 @@ final class AppModel {
     /// spans a bump is dropped. Not bumped for `.inactive`: the Face ID
     /// prompt itself makes the app inactive, and its result may arrive
     /// before the app is active again.
-    private var backgroundEpoch = 0
+    var backgroundEpoch = 0
+
+    /// rc2 typed secrets: what every secret of an unlocked environment is (ListSecretTypes; dropped
+    /// with the lock). Locked environments list names only.
+    var secretTypes: [EnvRef: [String: SecretTypeInfo]] = [:]
+    /// Show as QR of one OTP entry (holds the seed): dropped when the screen is left, on Lock, on background.
+    var otpShare: OTPShare?
+    /// The export QR codes (hold the seeds): same lifetime as `otpShare`.
+    var otpExportShown: OTPExportShown?
+    /// Bumped when an entry's icon changed: rows load it again.
+    var iconRevision = 0
+    /// The picker shown before adding a repo that has several branches (AP2).
+    var pendingBranch: PendingBranchChoice?
+    /// Device icon packs (Settings > Icon packs).
+    var deviceIconPacks: [IconPackInfo] = []
 
     /// The approval sheet of the Grant screen (nil = closed, unless scanning).
     private(set) var approval: Approval?
@@ -267,7 +295,7 @@ final class AppModel {
     /// This device (model -> name prefill and the hostname sent to Join).
     let device: DeviceInfo
     private let biometry: BiometryCheck
-    private var client: VaultClient
+    var client: VaultClient
     private let tokens: TokenStore
     private let hostTokenStore: HostTokenStore
     private let identityStore: IdentityStore
@@ -491,7 +519,7 @@ final class AppModel {
         unpushed[repo] = n > 0 ? n : nil
     }
 
-    private func markUnpushed(_ repo: String) { unpushed[repo] = Self.unpushedUnknown }
+    func markUnpushed(_ repo: String) { unpushed[repo] = Self.unpushedUnknown }
 
     /// After Sync/Push from a lower screen: re-read the list that screen shows.
     private func refreshShown(_ repo: String) async {
@@ -507,7 +535,7 @@ final class AppModel {
         }
     }
 
-    private func loadRepo(_ repo: String) async throws {
+    func loadRepo(_ repo: String) async throws {
         projects[repo] = try await client.listProjects(repo)
         machines[repo] = try await client.listMachines(repo)
     }
@@ -519,7 +547,7 @@ final class AppModel {
     /// The key list of `ref`: in a signed vault with each key's verification
     /// status (spec 6: unverified files are listed and marked, not failed);
     /// in an unsigned vault the names as before.
-    private func fetchKeys(_ ref: EnvRef) async throws {
+    func fetchKeys(_ ref: EnvRef) async throws {
         if try await isSigned(ref.repo) {
             let ks = try await client.listKeysStatus(ref.repo, project: ref.project, environment: ref.env)
             keyStatuses[ref] = ks
@@ -528,10 +556,11 @@ final class AppModel {
             keyStatuses[ref] = nil
             keys[ref] = try await client.listKeys(ref.repo, project: ref.project, environment: ref.env)
         }
+        await refreshTypes(ref)
     }
 
     /// Whether `repo` is a signed vault (cached VaultStatus, else loaded).
-    private func isSigned(_ repo: String) async throws -> Bool {
+    func isSigned(_ repo: String) async throws -> Bool {
         if let st = vaultStatuses[repo] { return st.signed }
         let st = try await client.vaultStatus(repo)
         vaultStatuses[repo] = st
@@ -593,15 +622,14 @@ final class AppModel {
     /// or used.
     func addRepo(_ url: String) async {
         pendingHost = nil
+        pendingBranch = nil
         await perform {
             let info = try RepoURLInfo.check(url.trimmingCharacters(in: .whitespacesAndNewlines))
             if !info.github, !self.hostTokens.contains(where: { $0.host == info.host }) {
                 self.pendingHost = info
                 return
             }
-            let id = try await self.client.addRepo(info.url)
-            self.repos = try await self.client.listRepos()
-            try await self.askTrustIfSigned(id)
+            try await self.addWithBranchChoice(info.url)
         }
     }
 
@@ -619,6 +647,7 @@ final class AppModel {
             try self.hostTokenStore.save(t)
             self.hostTokens = try self.hostTokenStore.all().map { HostTokenEntry(host: $0.host, username: $0.username) }
             let id: String
+            let empty = (try? await self.client.listRemoteBranches(info.url).empty) ?? false
             do {
                 id = try await self.client.addRepo(info.url)
             } catch {
@@ -631,7 +660,8 @@ final class AppModel {
                 return
             }
             self.repos = try await self.client.listRepos()
-            self.message = UIMessage(text: "Added \(id) and saved the token for \(info.host)", kind: .info)
+            self.message = UIMessage(text: "Added \(id) and saved the token for \(info.host)"
+                + (empty ? ". " + TypedText.emptyRepoStarted : ""), kind: .info)
             try await self.askTrustIfSigned(id)
         }
     }
@@ -641,9 +671,7 @@ final class AppModel {
         guard let info = pendingHost else { return }
         pendingHost = nil
         await perform {
-            let id = try await self.client.addRepo(info.url)
-            self.repos = try await self.client.listRepos()
-            try await self.askTrustIfSigned(id)
+            try await self.addWithBranchChoice(info.url)
         }
     }
 
@@ -740,7 +768,7 @@ final class AppModel {
 
     /// After an add without a QR vault ID: a signed vault this device has not
     /// pinned opens the trust sheet (first contact). Nothing is pinned here.
-    private func askTrustIfSigned(_ repo: String) async throws {
+    func askTrustIfSigned(_ repo: String) async throws {
         let status = try await client.vaultStatus(repo)
         vaultStatuses[repo] = status
         if status.signed && !status.pinned {
@@ -892,7 +920,7 @@ final class AppModel {
         await perform(ref.repo) { try await self.unlockNow(ref) }
     }
 
-    private func unlockNow(_ ref: EnvRef) async throws {
+    func unlockNow(_ ref: EnvRef) async throws {
         guard let identity = identities[ref.repo] else {
             throw VaultError("This \(device.noun) has not joined this repo yet: open the repo and Join it first.")
         }
@@ -906,11 +934,12 @@ final class AppModel {
             throw VaultError("Locked because the app left the foreground: unlock again.")
         }
         unlocked.insert(ref)
+        await refreshTypes(ref)
     }
 
     /// Runs `op`; if the environment is locked, unlocks it (Face ID) and
     /// runs it once more.
-    private func withUnlock<T: Sendable>(_ ref: EnvRef, _ op: (VaultClient) async throws -> T) async throws -> T {
+    func withUnlock<T: Sendable>(_ ref: EnvRef, _ op: (VaultClient) async throws -> T) async throws -> T {
         do {
             return try await op(client)
         } catch where VaultErrorText.isLocked(error.localizedDescription) {
@@ -924,6 +953,9 @@ final class AppModel {
         client.lock()
         unlocked.removeAll()
         revealed = nil
+        secretTypes = [:]
+        otpShare = nil
+        otpExportShown = nil
     }
 
     func reveal(_ ref: EnvRef, key: String) async {
@@ -934,6 +966,16 @@ final class AppModel {
         }
         await perform(ref.repo) {
             let epoch = self.backgroundEpoch
+            // rc2: Reveal refuses typed (pqvolt:) values, so ask what the secret is first (one unlock);
+            // an OTP entry, file, icon pack or unknown value is never fetched as text.
+            let types = try await self.withUnlock(ref) {
+                try await $0.listSecretTypes(ref.repo, project: ref.project, environment: ref.env)
+            }
+            self.secretTypes[ref] = Self.typeMap(types)
+            if let t = self.secretTypes[ref]?[key], t.isTyped {
+                self.message = UIMessage(text: Self.typedRefusal(t), kind: .info)
+                return
+            }
             let value = try await self.withUnlock(ref) {
                 try await $0.reveal(ref.repo, project: ref.project, environment: ref.env, key: key)
             }
@@ -1369,15 +1411,21 @@ final class AppModel {
     func copyDotEnv(_ ref: EnvRef) async {
         await perform(ref.repo) {
             let epoch = self.backgroundEpoch
-            let text = try await self.withUnlock(ref) {
-                try await $0.exportDotEnv(ref.repo, project: ref.project, environment: ref.env)
+            let export = try await self.withUnlock(ref) {
+                try await $0.exportDotEnvWithNote(ref.repo, project: ref.project, environment: ref.env)
             }
             guard self.backgroundEpoch == epoch else { return }
-            SecretPasteboard.copy(text)
+            SecretPasteboard.copy(export.text)
             let n = (try? await self.client.listKeys(ref.repo, project: ref.project, environment: ref.env).count) ?? 0
-            self.message = UIMessage(text: "Copied \(n) secret(s) of \(ref.title) as .env. The clipboard clears in "
-                + "\(Int(SecretPasteboard.seconds)) s.", kind: .info)
+            self.message = UIMessage(text: Self.dotEnvCopied(count: n - export.skipped, title: ref.title, note: export.note),
+                                     kind: .info)
         }
+    }
+
+    /// "Copied N secret(s) of X as .env. The clipboard clears in 60 s." plus Go's note ("skipped ...").
+    nonisolated static func dotEnvCopied(count: Int, title: String, note: String) -> String {
+        "Copied \(max(count, 0)) secret(s) of \(title) as .env. The clipboard clears in \(Int(SecretPasteboard.seconds)) s."
+            + (note.isEmpty ? "" : " Note: \(note).")
     }
 
     // MARK: - Settings and lifecycle
@@ -1403,6 +1451,7 @@ final class AppModel {
         client.lock()
         unlocked.removeAll()
         revealed = nil
+        secretTypes = [:]
         client = try makeClient(token)
         if let problem = applyHostTokens(to: client) { message = problem }
     }

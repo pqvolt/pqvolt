@@ -145,13 +145,13 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(lock.settingMessage, AppLockText.notEnabled("cancelled"))
     }
 
-    func testEnableWithoutPasscodeStaysOff() async {
+    func testEnableWithoutBiometricsStaysOff() async {
         let auth = CountingAuth()
-        auth.error = LAError(.passcodeNotSet)
+        auth.error = LAError(.biometryNotEnrolled)
         let (lock, store, _) = make(enabled: false, auth: auth)
         await lock.setEnabled(true)
         XCTAssertFalse(store.enabled)
-        XCTAssertEqual(lock.settingMessage, AppLockText.notEnabled("no device passcode set"))
+        XCTAssertEqual(lock.settingMessage, AppLockText.notEnabled("no face or fingerprint enrolled"))
     }
 
     func testDisableNeedsNoPromptAndUnlocks() async {
@@ -175,5 +175,10 @@ extension AppLockTests {
         await lock.unlock()
         XCTAssertTrue(lock.locked)
         XCTAssertEqual(lock.failure, AppLockText.failed("not recognised"))
+    }
+
+    /// rc2 AP3: biometrics only, no device-passcode fallback.
+    func testLivePolicyIsBiometricsOnly() {
+        XCTAssertEqual(LiveAppLockAuth.policy, .deviceOwnerAuthenticationWithBiometrics)
     }
 }

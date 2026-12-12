@@ -40,6 +40,17 @@ struct RepoView: View {
                     Text("Add this repo on another device by scanning (the same code as `pqvolt mobile link`).")
                 }
             }
+            if let info = model.repos.first(where: { $0.id == repo }), info.kind == "project" {
+                Section {
+                    NavigationLink(value: Route.branches(repo)) {
+                        LabeledContent("Branch", value: info.branch.isEmpty ? "default" : info.branch)
+                    }
+                    .accessibilityIdentifier("branchLink")
+                } footer: {
+                    Text("This project vault is read from one branch. Switching is refused while this \(model.device.noun) "
+                         + "has local changes not pushed.")
+                }
+            }
             Section("Projects") {
                 let projects = model.projects[repo] ?? []
                 if projects.isEmpty {

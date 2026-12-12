@@ -2,7 +2,7 @@ import XCTest
 
 /// Settings > Lock app with Face ID (rc1 A11) on the fake client: the prompt
 /// is FakeAppLockAuth (succeeds, or cancels with `-uiTestConfirmCancels YES`).
-/// The real Face ID / passcode prompt is a device step (checklist-e.md).
+/// The real Face ID prompt (biometrics only) is a device step (checklist-e.md).
 @MainActor
 final class AppLockUITests: XCTestCase {
     private let timeout: TimeInterval = 10
