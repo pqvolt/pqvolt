@@ -87,16 +87,19 @@ struct HostKeyChangedSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Label(SSHText.changedWarning(listed: hk.listed && !hk.inList, host: hk.host), systemImage: "exclamationmark.triangle.fill")
+                    Label(hk.changed ? SSHText.changedWarning(listed: hk.listed, host: hk.host) : SSHText.noLongerListed(hk.host),
+                          systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red).accessibilityIdentifier("hostKeyWarning")
                 }
                 Section("Host") { Text(hk.host + (hk.port == 22 ? "" : ":\(hk.port)")).accessibilityIdentifier("hostKeyHost") }
-                Section("Pinned key (what this repo trusted)") {
-                    Text(hk.pinnedType).font(.caption)
-                    Text(hk.pinnedFingerprint).font(.body.monospaced()).textSelection(.enabled)
-                        .accessibilityIdentifier("hostKeyOld")
+                if hk.changed {
+                    Section("Pinned key (what this repo trusted)") {
+                        Text(hk.pinnedType).font(.caption)
+                        Text(hk.pinnedFingerprint).font(.body.monospaced()).textSelection(.enabled)
+                            .accessibilityIdentifier("hostKeyOld")
+                    }
                 }
-                Section("New key (what the host presents now)") {
+                Section(hk.changed ? "New key (what the host presents now)" : "The key the host presents (the one pinned)") {
                     Text(hk.type).font(.caption)
                     Text(hk.fingerprint).font(.body.monospaced()).textSelection(.enabled)
                         .accessibilityIdentifier("hostKeyNew")
@@ -104,7 +107,7 @@ struct HostKeyChangedSheet: View {
                 Section {
                     Button("Cancel", role: .cancel) { model.cancelHostKeyChange() }
                         .accessibilityIdentifier("hostKeyCancel")
-                    Button("Trust the new key", role: .destructive) { Task { await model.trustChangedHostKey() } }
+                    Button("Trust this key", role: .destructive) { Task { await model.trustChangedHostKey() } }
                         .disabled(model.isBusy)
                         .accessibilityIdentifier("hostKeyTrust")
                 } footer: {

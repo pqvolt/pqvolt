@@ -199,7 +199,7 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
             guard parts.count == 2, url.hasPrefix("https://") || url.hasPrefix("ssh://") else { throw VaultError("not a GitHub repo URL: \(url)") }
             if url.hasPrefix("ssh://") {
                 guard typedState.sshKeys[url] != nil else { throw VaultError("no SSH key set for \(url)") }
-                guard typedState.acceptedHostKeys[url] != nil || typedState.hostKeys[url]?.inList == true else { throw VaultError("SSH host key not accepted yet for \(url)") }
+                guard typedState.acceptedHostKeys[url] != nil || typedState.hostKeys[url]?.accept == "" || typedState.changedAccepted[url] != nil else { throw VaultError("SSH host key not accepted yet for \(url)") }
             }
             let id = parts.joined(separator: "_")
             // Go AddRepoWithVault: the clone must be the QR's signed vault.
@@ -971,6 +971,7 @@ fileprivate struct FakeTypedState {
     var acceptedHostKeys: [String: String] = [:]
     var sshUnreachable: Set<String> = []
     var family = ""
+    var build = ""
     var notices: [String] = []
     var releaseData = ReleaseDataResult(updated: true, release: "v1.0.25.3-rc2", build: 7, kept: 7, hosts: 3, iconPacks: 2)
     var fetchError: String?
@@ -1416,7 +1417,7 @@ extension FakeVaultClient {
             if typedState.sshUnreachable.contains(url) { throw VaultError("could not connect to the host on port 22") }
             guard let info = typedState.hostKeys[url] else {
                 return SSHHostKeyInfo(url: url, host: "example.com", type: "ssh-ed25519",
-                                      fingerprint: "SHA256:FakeFingerprint0123456789", key: "ssh-ed25519 AAAAfake")
+                                      fingerprint: "SHA256:FakeFingerprint0123456789", key: "ssh-ed25519 AAAAfake", accept: "confirm")
             }
             return info
         }
@@ -1432,7 +1433,9 @@ extension FakeVaultClient {
     func setSyncHostKeyChanged(_ repoID: String, url: String) { mu.withLock { typedState.syncChangedKey[repoID] = url } }
     var changedKeysAccepted: [String: String] { mu.withLock { typedState.changedAccepted } }
 
-    func setAppFamily(_ family: String) throws { mu.withLock { typedState.family = family } }
+    func setAppFamily(_ family: String, build: String) throws { mu.withLock { typedState.family = family; typedState.build = build } }
+    /// Tests: the build number Go was given.
+    var appBuild: String { mu.withLock { typedState.build } }
     func takeSSHNotices() throws -> [String] { mu.withLock { defer { typedState.notices = [] }; return typedState.notices } }
     func fetchReleaseData(channel: String) async throws -> ReleaseDataResult {
         try await locked {

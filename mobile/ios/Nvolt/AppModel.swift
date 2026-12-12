@@ -355,7 +355,8 @@ final class AppModel {
     /// and reported; the GitHub token never depends on them.
     private func applyHostTokens(to client: VaultClient) -> UIMessage? {
         // K2: which signed data this build trusts (the family CheckUpdate gets).
-        try? client.setAppFamily(AppUpdateIdentity.fromBundle().family)
+        let identity = AppUpdateIdentity.fromBundle()
+        try? client.setAppFamily(identity.family, build: identity.build)
         let sshProblem = applySSHKeys(to: client)
         defer { if let sshProblem, message == nil { message = sshProblem } }
         let stored: [HostToken]

@@ -35,9 +35,9 @@ extension AppModel {
                 let hk = try await self.client.sshHostKey(p.info.url)
                 p.problem = nil
                 p.alternative = nil
-                if hk.listed && hk.inList {
-                    // K2: a host with a signed key list (github.com, gitlab.com): the list decides, no fingerprint
-                    // to compare and no AcceptSSHHostKey; AddRepo pins the listed key.
+                if hk.accept.isEmpty {
+                    // Nothing to confirm (a key of the signed list for github.com / gitlab.com, or already trusted):
+                    // no fingerprint to compare and no accept call; AddRepo pins it.
                     self.pendingSSH = nil
                     do {
                         try await self.addWithBranchChoice(p.info.url)
@@ -47,8 +47,8 @@ extension AppModel {
                     }
                     return
                 }
-                if hk.listed {
-                    // A listed host presented a key that is not in the list: fingerprint + warning, biometric accept.
+                if hk.needsBiometric {
+                    // A listed host presented a key that is not in the active list: fingerprint + warning, biometric accept.
                     p.stage = .hostKeyNotInList(hk)
                     self.pendingSSH = p
                     return
@@ -103,8 +103,8 @@ extension AppModel {
         }
     }
 
-    /// First connect to a listed host with a key that is NOT in the signed list: Face ID / Touch ID, then the explicit
-    /// accept call, then the add. Wired to `client.acceptNotListedSSHHostKey` (the Go call lands with the PC's next change).
+    /// First connect to a listed host with a key that is NOT in the active signed list: Face ID / Touch ID, then
+    /// AcceptChangedSSHHostKey (repo not added yet: Go accepts in memory), and only then the add, which pins it.
     func confirmNotInListHostKey() async {
         guard let p = pendingSSH, case .hostKeyNotInList(let hk) = p.stage else { return }
         await perform {
@@ -112,7 +112,7 @@ extension AppModel {
             guard self.pendingSSH == p else { return }
             self.pendingSSH = nil
             do {
-                try await self.client.acceptNotListedSSHHostKey(p.info.url, key: hk.key)
+                try await self.client.acceptChangedSSHHostKey(p.info.url, key: hk.key)
                 try await self.addWithBranchChoice(p.info.url)
             } catch {
                 self.cleanupUnaddedSSHKey(p.info.url)
@@ -194,7 +194,7 @@ extension AppModel {
         guard let url = repos.first(where: { $0.id == repo })?.url else { return }
         do {
             let hk = try await client.sshHostKey(url)
-            if hk.changed {
+            if hk.needsBiometric || hk.changed {
                 pendingHostKey = HostKeyChange(repo: repo, url: url, info: hk)
             }
         } catch {
@@ -210,7 +210,7 @@ extension AppModel {
     /// "Trust the new key": Face ID / Touch ID first (the same class as Reveal), then, and only then, Go re-pins it
     /// (AcceptChangedSSHHostKey; never AddRepo or Sync).
     func trustChangedHostKey() async {
-        guard let c = pendingHostKey, c.info.changed else { return }
+        guard let c = pendingHostKey, c.info.needsBiometric || c.info.changed else { return }
         await perform(c.repo) {
             do {
                 try await self.biometry.confirm(reason: SSHText.trustReason)

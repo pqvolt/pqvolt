@@ -19,9 +19,13 @@ struct SSHHostKeyInfo: Decodable, Equatable, Sendable {
     /// When `pinned` is "changed": the key type and fingerprint this repo pinned.
     let pinnedType: String
     let pinnedFingerprint: String
+    /// What the app does: "" nothing to confirm, "confirm" a new repo on an unlisted host (fingerprint, then
+    /// AcceptSSHHostKey), "biometric" Face ID / Touch ID, then AcceptChangedSSHHostKey.
+    let accept: String
 
     init(url: String, host: String, port: Int = 22, type: String, fingerprint: String, key: String, pinned: String = "",
-         listed: Bool = false, inList: Bool = false, pinnedType: String = "", pinnedFingerprint: String = "") {
+         listed: Bool = false, inList: Bool = false, pinnedType: String = "", pinnedFingerprint: String = "", accept: String = "") {
+        self.accept = accept
         self.listed = listed
         self.inList = inList
         self.pinnedType = pinnedType
@@ -48,16 +52,20 @@ struct SSHHostKeyInfo: Decodable, Equatable, Sendable {
         inList = try c.decodeIfPresent(Bool.self, forKey: .inList) ?? false
         pinnedType = try c.decodeIfPresent(String.self, forKey: .pinnedType) ?? ""
         pinnedFingerprint = try c.decodeIfPresent(String.self, forKey: .pinnedFingerprint) ?? ""
+        accept = try c.decodeIfPresent(String.self, forKey: .accept) ?? ""
     }
 
     enum CodingKeys: String, CodingKey {
-        case url, host, port, type, fingerprint, key, pinned, listed
+        case url, host, port, type, fingerprint, key, pinned, listed, accept
         case inList = "in_list"
         case pinnedType = "pinned_type"
         case pinnedFingerprint = "pinned_fingerprint"
     }
 
     var changed: Bool { pinned == "changed" }
+    var needsConfirm: Bool { accept == "confirm" }
+    /// A changed key, a key the signed list does not have (new repo or an old pin): Face ID, then AcceptChangedSSHHostKey.
+    var needsBiometric: Bool { accept == "biometric" }
 }
 
 /// A new deploy key: the public line to add at the host, the private key to keep.
@@ -191,13 +199,18 @@ enum SSHText {
         + "later is refused, never silently accepted."
     /// The marker of Go's errHostKeyChanged: a sync or push stopped on a changed host key.
     static let changedMarker = "SSH host key changed"
-    static func isChanged(_ text: String) -> Bool { text.contains(changedMarker) }
+    static let notInListMarker = "SSH host key not in the signed list"
+    static func isChanged(_ text: String) -> Bool { text.contains(changedMarker) || text.contains(notInListMarker) }
     /// A listed host (github.com, gitlab.com) presented a key that is not in the signed list (first connect).
     static func notInList(_ host: String) -> String {
         "The key \(host) presented is NOT in the signed list of its host keys. Tap Update release data in Settings first: "
             + "your list may be older than the host's keys. Trust it only if its fingerprint equals the one the host publishes."
     }
     static let trustNotListedReason = "Trust an SSH host key that is not in the signed list"
+    static func noLongerListed(_ host: String) -> String {
+        "The signed list of host keys no longer has the key this repo pinned for \(host), and the sync was stopped. "
+            + "Update the release data first; trust the key only after you checked its fingerprint with the host."
+    }
     static func changedWarning(listed: Bool, host: String) -> String {
         "The host key of \(host) is not the one pinned for this repo, and the sync was stopped. "
             + (listed ? "The new key is NOT in the signed list of this host's keys. " : "")

@@ -556,7 +556,7 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
         try await run { c in try Self.decode(SSHHostKeyInfo.self, Self.string { c.sshHostKey(url, error: $0) }) }
     }
 
-    func setAppFamily(_ family: String) throws { try client.setAppFamily(family) }
+    func setAppFamily(_ family: String, build: String) throws { try client.setAppFamily(family, build: build) }
 
     func fetchReleaseData(channel: String) async throws -> ReleaseDataResult {
         try await run { c in try Self.decode(ReleaseDataResult.self, Self.string { c.fetchReleaseData(channel, error: $0) }) }
