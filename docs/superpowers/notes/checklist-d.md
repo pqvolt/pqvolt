@@ -94,6 +94,12 @@ as updates.
 - To rebuild: `OUT=~/dev/work/out/rc2 scripts/android-release.sh` (decodes the key from nvolt to a temp file,
   builds, verifies the certificate, copies to `$OUT/pqvolt-android.apk`; `APK_NAME=nvolt-android.apk` gives the old
   file name).
+- **Dev app (25.3, D1):** `./gradlew assembleDev` builds the dev family: application ID `dev.vanlid.pqvolt.dev`,
+  label **pqvolt dev**, purple icon with a DEV badge, DEV marker in every title bar, version `1.0.25.3-dev`. It installs
+  NEXT TO pqvolt (own storage and keys; it can never update or be updated by the release app). It is signed only with
+  the dev key from `NVOLT_DEV_KEYSTORE_FILE` / `ANDROID_DEV_KEYSTORE_PASSWORD` / `ANDROID_DEV_KEY_ALIAS` (never the
+  release keystore: refused); `-Pnvolt.unsigned=true` gives `app-dev-unsigned.apk`. Where the dev key lives is still
+  open (D3).
 
 ## 4a. rc1 installs (no longer adopted)
 
@@ -258,3 +264,159 @@ mkdir -p ~/nvolt-phone-test && cd ~/nvolt-phone-test
    **Discard local changes** > **Yes, discard** keeps the remote value.
 
 Cleanup when done: `rm -rf ~/nvolt-phone-test ~/.nvolt-phone-test`. Revoke the test tokens on GitHub.
+
+
+## 1.0.25.3-rc1 (device round, in this order)
+
+Use the test vault only (`vanlid/nvolt-test-vault` or a NEW repo made for this round); never a work vault. Mac:
+pqvolt 1.0.25.3-rc1 (installed with `install.sh` from the rc1 release). Pixel: the 1.0.25.3-rc1 build. Each step names what to expect.
+
+### A. GitHub token reload
+- Pixel: restart the app with a valid GitHub token stored (StrongBox). Expected: sync works right away without re-entering the token.
+  Android/iOS cold start while locked (iPhone: reboot, open the app BEFORE the first unlock, then unlock and bring the app to the front):
+  the repo list syncs; no "token missing" message stays.
+
+### B. Rewritten history is refused (S0)
+- Mac: in the test vault clone used by the Pixel (not the work vaults) rewrite the remote branch (`git push --force` of a branch with one
+  earlier commit dropped, on a throwaway test repo). Pixel: Sync. Expected: an error banner with **Review rewrite** (never Discard local
+  changes); the sheet shows the branch, the commits that disappeared and the local changes that will be discarded; **Cancel** keeps everything;
+  **Accept** follows the new history. Mac: `pqvolt vault accept-rewrite` shows the same for the CLI clone.
+
+### C. Edit a revealed secret, Show QR
+- Pixel: fingerprint Reveal a value > **Edit** fills "New value"; Hide / 30 s auto-hide / Lock / background clears the draft.
+  Repo screen > **Show QR**: the QR carries the repo (no token by default); the token option asks for the biometric prompt and is off again after leaving the screen.
+  A second device scans it (step 5a).
+
+### D. Machine code, QR approval
+- Pixel: own machine: "This phone's code" screen (+ QR). Mac: `pqvolt machine show --qr` shows the Mac's own code.
+  Mac `pqvolt machine grant <Pixel id> -e default` asks "Does <id> show the machine code X?": compare, `y`. A wrong code answer `n`: nothing granted.
+  Pixel: Grant screen > pick a machine > **Scan device QR** or **Codes match, grant**; a QR whose code differs is refused.
+
+### E. New environment, Rotate, Remove machine, .env (unsigned test vault)
+- Pixel: New project / New environment (one prompt), put a secret and Push; Rotate key; Import .env and Copy as .env; Machines > Remove a machine
+  with rotation, then another without (red "Rotation pending" banner; the Mac's `pqvolt status` shows it). In an UNSIGNED vault a removal WITHOUT
+  rotation asks for exactly one prompt, even with every environment unlocked. Mac: `pqvolt pull` reads everything.
+
+### F. Remove machine needs full access (Q15)
+- Pixel: Machines > Remove a machine that holds an environment this device cannot open (granted only from a computer). Expected: red text "this device has no access to <env>, so it cannot remove this machine: remove it from a device or computer with access to every environment it is in", no Rotate switch and no Remove button; nothing is removed. Mac: the same removal works (`pqvolt machine rm <id>`), and `pqvolt machine rm <id>` from a machine without access to every environment refuses with the same reason (`--force` is the only way around).
+
+### G. Other git hosts
+- Pixel: Add repo by https URL on gitlab.com (or Codeberg): the host is shown and its token asked for once (Save token and add / Add without token / Cancel).
+  Clone, sync and push work. Settings > Other git hosts > Remove: the next sync fails with "token for <host> missing or invalid". Optional: a self-hosted Gitea/GitLab on a non-443 port.
+
+### H. Signed vaults (S4-S8, Q5 pending members)
+Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
+
+- **S4: QR with the vault ID.** On the Mac: `pqvolt init` of a NEW test vault repo (signed by default), push it,
+  then `pqvolt mobile link --repo <it>`: the link shows `&vault=`. Pixel: Scan QR > the confirmation shows
+  "Signed vault: pqv1-…" > Add. Expected: "Signed vault <SHORT> added." and no trust sheet. The repo screen shows
+  "Signed vault <SHORT>" (tap: Vault ID, members, Close). Join; on the Mac `pqvolt machine grant <pixel id> -e default`
+  answers the vouch question ("Does <pixel id> show the machine code X?") with `y` after comparing X with the
+  device's "This phone's code" screen (review 25.4: `--yes` or a piped `y` never vouch). Pixel: Unlock = exactly ONE fingerprint prompt; Reveal, then Put a new value and Push
+  (no further prompt). Mac: `pqvolt pull` reads it; `pqvolt vault verify` is clean.
+- **S5: manual add asks.** On a second device (or after removing the repo from the app): Add repo by URL. Expected:
+  the trust sheet "Signed vault" with the vault ID (short large, full small) and the members (`signing <12>` /
+  `pending`). Compare with `pqvolt vault show` on the Mac. **Cancel**: nothing is pinned; opening the repo shows
+  "signed vault: confirm the vault ID first" with **Review vault ID** (no Discard). Review > **Trust this vault**.
+- **S6: forged file.** On the Mac copy one secret's `.enc.json` over another key's name, commit, push. Pixel: Sync, open
+  the environment: that key shows **Unverified** with the core's reason and cannot be opened; the other keys reveal.
+  Copy as .env refuses with the forged key's name.
+- **S7: switch to signed.** Use an existing UNSIGNED test vault the pixel already joined. Mac:
+  `pqvolt vault policy --signed`, push. Pixel: Sync > "Review vault ID" > the sheet title is "This vault switched to
+  signed changes" > Trust. The pixel is pending: on its "This phone's code" screen note the **machine code** (review 25.4:
+  it covers the signing key; no red warning). Mac: `pqvolt machine vouch <pixel id>` asks "Does … show the machine code X?":
+  compare X with the pixel's screen, then `y`.
+  Pixel: Put works after Sync.
+- **Vouch from the pixel.** With a pending machine in a signed vault: Grant screen > "Waiting for a vouch" >
+  **Vouch** > the dialog shows the **Machine code** (review 25.4: it covers the signing key) and the Signing, Device and
+  PQ keys; compare the code with that device's "This phone's code" screen (or `pqvolt machine show`) > **Vouch**: "Vouched for
+  <id> locally. Push to publish it." Push. A machine that is not a member yet: tap it > Scan device QR (or compare the
+  code) > **Grant** / **Codes match, grant** > "Vouch for <id>?" shows the same code (after a scan: "The scanned machine
+  QR matched this code, which covers the signing key too.") > **Vouch and grant**. Record changed in between (Mac:
+  re-join that machine while the dialog is up): "… not the confirmed …", nothing granted. A removed machine shows "Removed. Re-admit it from a computer: pqvolt machine grant <id> --readmit".
+  No extra fingerprint prompt when the environment is already unlocked.
+- **S8: revoke with rotate** from the pixel (Grant screen > select > Revoke, rotate on). Mac: `pqvolt pull` accepts the
+  handover and reads.
+- **New environment, rotate, remove machine, .env (signed).** Pixel: New environment `s5` (one fingerprint prompt), add a
+  secret, Push; Rotate key on it; Import .env (2 keys) and Copy as .env; Machines > Remove a test machine with
+  rotation, then another without (rotation pending banner, the Mac's `pqvolt status` shows it). Review 25.4 D-M1: in an
+  UNSIGNED vault a removal WITHOUT rotation asks for exactly one fingerprint, even with every environment unlocked. Mac after each Push:
+  `pqvolt vault verify` clean, `pqvolt pull` reads.
+- **Show QR** of the signed repo: the code carries the vault ID (a second device scanning it adds without the sheet).
+  Review 25.4: when the vault check fails (e.g. the "vault ID mismatch" of the Forget trust step below) Show QR draws NO code and says "The vault could not be checked …". A QR with a token whose vault ID
+  does not match is not added and leaves the stored GitHub token as it was (the old token stays in use).
+- **Forget trust** (only in a throwaway repo): delete and re-create the signed test vault at the same URL on the Mac.
+  Pixel: Sync refuses with "vault ID mismatch"; the repo screen offers **Forget trust for this vault** > confirm >
+  Review vault ID shows the new ID > Trust.
+
+- **Q5: pending members.** After S7 (vault switched to signed) the Pixel is pending: create a NEW environment on the Mac (`pqvolt env new` / init flow):
+  the pending Pixel does NOT get a wrap for it until vouched; existing environments stay readable. After `pqvolt machine vouch` it can open the new one.
+
+- **Protection tags (A10).** Machines and Grant access rows show tags after the key type (`[hw, pq:strongbox]` for this
+  phone, `[hw, pq:fido2]` for a YubiKey machine, `[sw, pq:sw]` for a file key); "This phone's code" shows
+  "Protection: [hw, pq:strongbox]". Mac: `pqvolt machine list` shows the same tags for the phone.
+- **Remove repo (V15)** (a throwaway repo only): repo screen > **Remove repo** > the dialog names this phone's machine record and
+  `pqvolt machine rm <id>` > Remove: back on the repo list without the repo, "Removed <repo> from this phone. …". Add it again:
+  first contact (confirm the vault ID), Join again with a new identity. Mac: `pqvolt machine rm <old id>`.
+- **Host token on a failed add (A4).** Add a GitLab (or other host) repo with a WRONG token: the error ends with "The token for
+  <host> was not kept."; Settings does not list the host. Add again with the right token: it is kept. A host whose token
+  was stored earlier keeps it when an add fails.
+
+### I. Self-update on a computer (Mac and PC), and the app's update check
+Self-update (CLI, `pqvolt self-update`) and the app's Check for updates ask the same question with the same Go code
+(pkg/core/release + internal/selfupdate): the newest release of the binary's family and channel whose `release.json`
+carries a valid `release.json.sig` (hybrid, release key on the signer; the dev release: dev key in CI), only a
+strictly higher build, never a downgrade. 1.0.25.3-rc1 is the first release with a signed release.json, so on rc1
+itself every check says "up to date" until a newer release (or dev build) exists; the real update steps below need
+one (for the release family: the next rc; for the dev family: a newer develop build).
+
+Computer (Mac, then PC with `pqvolt.exe`):
+1. `pqvolt --version` shows `v1.0.25.3 (build <N>, g<commit>)`.
+2. `pqvolt self-update --check`: exit 0 and "up to date" (channel stable). Older releases without release.json are
+   listed as skipped, never used.
+3. `pqvolt self-update --check --channel rc`: still up to date on rc1 (it IS the newest rc); the setting is saved
+   (`--check` again without `--channel` keeps rc). Set it back with `pqvolt self-update --check --channel stable`.
+4. Dev family: install `PQVOLT_TAG=dev` with install.sh (installs `pqvolt-dev`), `pqvolt-dev self-update --check`
+   reports the dev release; `--channel rc` is refused for pqvolt-dev.
+5. When a newer build exists (next develop push for pqvolt-dev, or the next rc with `--channel rc`): `--check` exits
+   10 and names it; `pqvolt[-dev] self-update` downloads it, checks sha256 + size from the signed release.json and
+   replaces the binary (Windows: `pqvolt.exe.old` stays until the next update). `--version` shows the new build;
+   a second `self-update` says up to date.
+5a. The other installed files (U16). Mac: right after the rc1 `install.sh`, `pqvolt-se` sits next to `pqvolt`
+   (`ls -l "$(dirname "$(command -v pqvolt)")/pqvolt-se"`) and `pqvolt-se version` prints `{"version":"1"}`. In step 5
+   the output also says "Also updated <dir>/pqvolt-se"; `pqvolt-se version` still works and a Secure Enclave machine
+   (if you have one: `pqvolt machine init --key-type p256 --secure-enclave` in a throwaway home) still pulls. PC:
+   step 5 also says "Also updated <dir>\nvolt.exe", and `nvolt --version` shows the new build. An `nvolt.exe` that is
+   not a copy of `pqvolt.exe` is left alone, with a "Note: left ... as it is" line.
+6. Negative (optional, a copy only): a binary renamed to anything other than pqvolt / pqvolt-dev / nvolt is refused
+   ("needs the name ...").
+
+Pixel (Settings > About > Updates; only on tap, nothing in the background):
+7. Tap **Check for updates** (Include release candidates OFF): "Up to date: v1.0.25.3 (build <N>, g…) (stable)."
+   A local/dev-machine build (not stamped by CI) says "this app build has no release build number …" instead.
+8. Switch **Include release candidates** ON, Check again: still up to date on rc1 (or the newer rc, see 9). The
+   switch survives an app restart.
+9. When a newer release of the followed channel exists (or, in the dev app, a newer dev build): Check shows the
+   dialog "Update available: <tag>" with the build, size and the current build. **Not now** downloads nothing.
+10. **Download and install**: the first time Android asks to allow "Install unknown apps" for pqvolt (dialog **Open
+    settings** > allow > back > Download and install again). Then the download runs (status "Downloading …"), and
+    the system install dialog appears: confirm **Update**. The app restarts; About shows the new build; vaults,
+    joins and the token are still there (same signing key, same app ID: no re-join).
+11. Negative: cancel the system install dialog: nothing installed, the status says it was not installed. (A wrong
+    sha256/size or a bad signature is refused in Go with "not installing it"/"not updating"; covered by Go tests, not
+    reproducible on a real release.)
+
+### J. App lock (A11, optional, default off)
+Pixel (a phone with a fingerprint and a screen lock):
+1. Fresh install / update: Settings > App lock > **Lock app with fingerprint** is OFF; opening the app shows the repo list with no prompt.
+2. Switch it ON: one prompt "Turn on the app lock" (fingerprint, or **Use PIN**). Cancel it: the switch stays off and says
+   "The app lock stays off: cancelled". Again and confirm: ON. The setting survives an app restart.
+3. Kill the app (swipe away in recents) and open it: the lock screen ("pqvolt is locked", **Unlock**) with the prompt
+   "Unlock pqvolt" right away; no repo, project, environment or key name is visible behind it. Confirm: the repo list.
+4. Cancel the prompt (back): the lock screen stays, no new prompt by itself; **Unlock** asks again. **Use PIN** (the system's
+   screen-lock fallback) also unlocks.
+5. Home for ~30 s and back: no prompt. Home (or screen off) for more than 1 minute and back: locked again, one prompt.
+   The recents thumbnail stays blank (FLAG_SECURE) either way.
+6. Unlock an environment after the app unlock: its own fingerprint prompt still comes (two prompts in total after a
+   fresh open; the app prompt guards no key). Reveal/Put then work as before.
+7. Switch it OFF (no prompt): kill + reopen shows the repo list without a prompt.

@@ -319,3 +319,154 @@ Cleanup when done:
 - Revoke the test tokens on GitHub.
 - On the Mac, in the step 3 Terminal, run `pqvolt machine rm <id>` for each `wvanl-iphone-…` you no longer use.
   Type the full word `yes` at the prompt.
+
+
+## 1.0.25.3-rc1 (device round, in this order)
+
+Use the test vault only (`vanlid/nvolt-test-vault` or a NEW repo made for this round); never a work vault. Mac:
+pqvolt 1.0.25.3-rc1 (installed with `install.sh` from the rc1 release). iPhone/iPad: the 1.0.25.3-rc1 build. Each step names what to expect.
+
+### A. GitHub token reload
+- iPhone/iPad: restart the app with a valid GitHub token stored (Keychain). Expected: sync works right away without re-entering the token.
+  Android/iOS cold start while locked (iPhone: reboot, open the app BEFORE the first unlock, then unlock and bring the app to the front):
+  the repo list syncs; no "token missing" message stays.
+
+### B. Rewritten history is refused (S0)
+- Mac: in the test vault clone used by the iPhone/iPad (not the work vaults) rewrite the remote branch (`git push --force` of a branch with one
+  earlier commit dropped, on a throwaway test repo). iPhone/iPad: Sync. Expected: an error banner with **Review rewrite** (never Discard local
+  changes); the sheet shows the branch, the commits that disappeared and the local changes that will be discarded; **Cancel** keeps everything;
+  **Accept** follows the new history. Mac: `pqvolt vault accept-rewrite` shows the same for the CLI clone.
+
+### C. Edit a revealed secret, Show QR
+- iPhone/iPad: Face ID Reveal a value > **Edit** fills "New value"; Hide / 30 s auto-hide / Lock / background clears the draft.
+  Repo screen > **Show QR**: the QR carries the repo (no token by default); the token option asks for the biometric prompt and is off again after leaving the screen.
+  A second device scans it (step 5a).
+
+### D. Machine code, QR approval
+- iPhone/iPad: own machine: "This phone's code" screen (+ QR). Mac: `pqvolt machine show --qr` shows the Mac's own code.
+  Mac `pqvolt machine grant <iPhone/iPad id> -e default` asks "Does <id> show the machine code X?": compare, `y`. A wrong code answer `n`: nothing granted.
+  iPhone/iPad: Grant screen > pick a machine > **Scan device QR** or **Codes match, grant**; a QR whose code differs is refused.
+
+### E. New environment, Rotate, Remove machine, .env (unsigned test vault)
+- iPhone/iPad: New project / New environment (one prompt), put a secret and Push; Rotate key; Import .env and Copy as .env; Machines > Remove a machine
+  with rotation, then another without (red "Rotation pending" banner; the Mac's `pqvolt status` shows it). In an UNSIGNED vault a removal WITHOUT
+  rotation asks for exactly one prompt, even with every environment unlocked. Mac: `pqvolt pull` reads everything.
+
+### F. Remove machine needs full access (Q15)
+- iPhone/iPad: Machines > Remove a machine that holds an environment this device cannot open (granted only from a computer). Expected: red text "this device has no access to <env>, so it cannot remove this machine: remove it from a device or computer with access to every environment it is in", no Rotate switch and no Remove button; nothing is removed. Mac: the same removal works (`pqvolt machine rm <id>`), and `pqvolt machine rm <id>` from a machine without access to every environment refuses with the same reason (`--force` is the only way around).
+
+### G. Other git hosts
+- iPhone/iPad: Add repo by https URL on gitlab.com (or Codeberg): the host is shown and its token asked for once (Save token and add / Add without token / Cancel).
+  Clone, sync and push work. Settings > Other git hosts > Remove: the next sync fails with "token for <host> missing or invalid". Optional: a self-hosted Gitea/GitLab on a non-443 port.
+
+### H. Signed vaults (S4-S8, Q5 pending members)
+Same test vault rules as above. Mac: pqvolt 1.0.25.3-rc1 candidate.
+
+- **S4: QR with the vault ID.** On the Mac: `pqvolt init` of a NEW test vault repo (signed by default), push it,
+  then `pqvolt mobile link --repo <it>`: the link shows `&vault=`. iPhone/iPad: Scan QR > the confirmation shows
+  "Signed vault: pqv1-…" > Add. Expected: "Signed vault <SHORT> added." and no trust sheet. The repo screen shows
+  "Signed vault <SHORT>" (tap: Vault ID, members, Close). Join; on the Mac `pqvolt machine grant <iphone/ipad id> -e default`
+  answers the vouch question ("Does <iphone/ipad id> show the machine code X?") with `y` after comparing X with the
+  device's "This device's code" screen (review 25.4: `--yes` or a piped `y` never vouch). iPhone/iPad: Unlock = exactly ONE Face ID prompt; Reveal, then Put a new value and Push
+  (no further prompt). Mac: `pqvolt pull` reads it; `pqvolt vault verify` is clean.
+- **S5: manual add asks.** On a second device (or after removing the repo from the app): Add repo by URL. Expected:
+  the trust sheet "Signed vault" with the vault ID (short large, full small) and the members (`signing <12>` /
+  `pending`). Compare with `pqvolt vault show` on the Mac. **Cancel**: nothing is pinned; opening the repo shows
+  "signed vault: confirm the vault ID first" with **Review vault ID** (no Discard). Review > **Trust this vault**.
+- **S6: forged file.** On the Mac copy one secret's `.enc.json` over another key's name, commit, push. iPhone/iPad: Sync, open
+  the environment: that key shows **Unverified** with the core's reason and cannot be opened; the other keys reveal.
+  Copy as .env refuses with the forged key's name.
+- **S7: switch to signed.** Use an existing UNSIGNED test vault the iphone/ipad already joined. Mac:
+  `pqvolt vault policy --signed`, push. iPhone/iPad: Sync > "Review vault ID" > the sheet title is "This vault switched to
+  signed changes" > Trust. The iphone/ipad is pending: on its "This device's code" screen note the **machine code** (review 25.4:
+  it covers the signing key; no red warning). Mac: `pqvolt machine vouch <iphone/ipad id>` asks "Does … show the machine code X?":
+  compare X with the iphone/ipad's screen, then `y`.
+  iPhone/iPad: Put works after Sync.
+- **Vouch from the iphone/ipad.** With a pending machine in a signed vault: Grant screen > "Waiting for a vouch" >
+  **Vouch** > the dialog shows the **Machine code** (review 25.4: it covers the signing key) and the Signing, Device and
+  PQ keys; compare the code with that device's "This device's code" screen (or `pqvolt machine show`) > **Vouch**: "Vouched for
+  <id> locally. Push to publish it." Push. A machine that is not a member yet: tap it > Scan device QR (or compare the
+  code) > **Grant** / **Codes match, grant** > "Vouch for <id>?" shows the same code (after a scan: "The scanned machine
+  QR matched this code, which covers the signing key too.") > **Vouch and grant**. Record changed in between (Mac:
+  re-join that machine while the dialog is up): "… not the confirmed …", nothing granted. A removed machine shows "Removed. Re-admit it from a computer: pqvolt machine grant <id> --readmit".
+  No extra Face ID prompt when the environment is already unlocked.
+- **S8: revoke with rotate** from the iphone/ipad (Grant screen > select > Revoke, rotate on). Mac: `pqvolt pull` accepts the
+  handover and reads.
+- **New environment, rotate, remove machine, .env (signed).** iPhone/iPad: New environment `s5` (one Face ID prompt), add a
+  secret, Push; Rotate key on it; Import .env (2 keys) and Copy as .env; Machines > Remove a test machine with
+  rotation, then another without (rotation pending banner, the Mac's `pqvolt status` shows it). Review 25.4 D-M1: in an
+  UNSIGNED vault a removal WITHOUT rotation asks for exactly one Face ID, even with every environment unlocked. Mac after each Push:
+  `pqvolt vault verify` clean, `pqvolt pull` reads.
+- **Show QR** of the signed repo: the code carries the vault ID (a second device scanning it adds without the sheet).
+  Review 25.4: when the vault check fails (e.g. the "vault ID mismatch" of the Forget trust step below) Show QR draws NO code and says "The vault could not be checked …". A QR with a token whose vault ID
+  does not match is not added and leaves the stored GitHub token as it was (the old token stays in use).
+- **Forget trust** (only in a throwaway repo): delete and re-create the signed test vault at the same URL on the Mac.
+  iPhone/iPad: Sync refuses with "vault ID mismatch"; the repo screen offers **Forget trust for this vault** > confirm >
+  Review vault ID shows the new ID > Trust.
+
+- **Q5: pending members.** After S7 (vault switched to signed) the iPhone/iPad is pending: create a NEW environment on the Mac (`pqvolt env new` / init flow):
+  the pending iPhone/iPad does NOT get a wrap for it until vouched; existing environments stay readable. After `pqvolt machine vouch` it can open the new one.
+
+- **Protection tags (A10).** Machines and Grant access rows show tags after the key type (`[hw, pq:keychain]` for this
+  iPhone, `[hw, pq:fido2]` for a YubiKey machine, `[sw, pq:sw]` for a file key); "This iPhone's code" shows
+  "Protection: [hw, pq:keychain]". Mac: `pqvolt machine list` shows the same tags for the iPhone.
+- **Remove repo (V15)** (a throwaway repo only): repo screen > **Remove repo** > the dialog names this iPhone's machine record and
+  `pqvolt machine rm <id>` > Remove: back on the repo list without the repo, "Removed <repo> from this iPhone. …". Add it again:
+  first contact (confirm the vault ID), Join again with a new identity. Mac: `pqvolt machine rm <old id>`.
+- **Face ID keeps drafts (V16).** Lock the app's environments (app switcher once), open a secret, type a new value
+  without saving, then tap Reveal: Face ID appears; after it the typed value is still there. The app switcher or the home
+  screen still clears it.
+
+### I. Self-update on a computer (Mac and PC), and the app's update check
+Self-update (CLI, `pqvolt self-update`) and the app's Check for updates ask the same question with the same Go code
+(pkg/core/release + internal/selfupdate): the newest release of the binary's family and channel whose `release.json`
+carries a valid `release.json.sig` (hybrid, release key on the signer; the dev release: dev key in CI), only a
+strictly higher build, never a downgrade. 1.0.25.3-rc1 is the first release with a signed release.json, so on rc1
+itself every check says "up to date" until a newer release (or dev build) exists; the real update steps below need
+one (for the release family: the next rc; for the dev family: a newer develop build).
+
+Computer (Mac, then PC with `pqvolt.exe`):
+1. `pqvolt --version` shows `v1.0.25.3 (build <N>, g<commit>)`.
+2. `pqvolt self-update --check`: exit 0 and "up to date" (channel stable). Older releases without release.json are
+   listed as skipped, never used.
+3. `pqvolt self-update --check --channel rc`: still up to date on rc1 (it IS the newest rc); the setting is saved
+   (`--check` again without `--channel` keeps rc). Set it back with `pqvolt self-update --check --channel stable`.
+4. Dev family: install `PQVOLT_TAG=dev` with install.sh (installs `pqvolt-dev`), `pqvolt-dev self-update --check`
+   reports the dev release; `--channel rc` is refused for pqvolt-dev.
+5. When a newer build exists (next develop push for pqvolt-dev, or the next rc with `--channel rc`): `--check` exits
+   10 and names it; `pqvolt[-dev] self-update` downloads it, checks sha256 + size from the signed release.json and
+   replaces the binary (Windows: `pqvolt.exe.old` stays until the next update). `--version` shows the new build;
+   a second `self-update` says up to date.
+5a. The other installed files (U16). Mac: right after the rc1 `install.sh`, `pqvolt-se` sits next to `pqvolt`
+   (`ls -l "$(dirname "$(command -v pqvolt)")/pqvolt-se"`) and `pqvolt-se version` prints `{"version":"1"}`. In step 5
+   the output also says "Also updated <dir>/pqvolt-se"; `pqvolt-se version` still works and a Secure Enclave machine
+   (if you have one: `pqvolt machine init --key-type p256 --secure-enclave` in a throwaway home) still pulls. PC:
+   step 5 also says "Also updated <dir>\nvolt.exe", and `nvolt --version` shows the new build. An `nvolt.exe` that is
+   not a copy of `pqvolt.exe` is left alone, with a "Note: left ... as it is" line.
+6. Negative (optional, a copy only): a binary renamed to anything other than pqvolt / pqvolt-dev / nvolt is refused
+   ("needs the name ...").
+
+iPhone/iPad (Settings > Updates; check only, only on tap):
+7. Tap **Check for updates** (Include release candidates OFF): "Up to date: v1.0.25.3 (build <N>, g…) (stable)."
+   A build without a CI build number says "this app build has no release build number …" instead.
+8. Turn **Include release candidates** ON, Check again: still up to date on rc1 (or the newer rc, see 9). The
+   toggle survives an app restart.
+9. When a newer release exists: "Update available: <tag> (reinstall with Sideloadly). …" plus a **Release page**
+   link (github.com/pqvolt/pqvolt/releases/…). Nothing is downloaded by the app. Reinstall that release's
+   `pqvolt-ios.ipa` with Sideloadly (same bundle ID: data and Keychain items stay), then Check again: up to date.
+
+### J. App lock (A11, optional, default off)
+iPhone/iPad (Face ID or Touch ID and a passcode set):
+1. Fresh install / update: Settings > App lock > **Lock app with Face ID** is OFF; opening the app shows the repo list with no prompt.
+2. Turn it ON: one Face ID prompt "Turn on the app lock". Cancel it: the toggle stays off and says "The app lock stays off:
+   cancelled". Again and confirm: ON. The setting survives an app restart.
+3. Force-quit the app and open it: the cover ("pqvolt is locked", **Unlock**) with the Face ID prompt "Unlock pqvolt" right
+   away; no repo, project, environment or key name is visible behind it. Confirm: the repo list.
+4. Cancel the prompt: the cover stays, no new prompt by itself; **Unlock** asks again. After failed Face ID attempts the
+   system offers the passcode, which also unlocks.
+5. Home for ~30 s and back: no prompt. Home (or lock the phone) for more than 1 minute and back: locked again, one prompt.
+   With a sheet open (e.g. Machines > Remove machine?) the cover is over the sheet too, and the sheet is usable after Unlock.
+   The app switcher shows only the cover either way.
+6. Unlock an environment after the app unlock: its own Face ID prompt still comes (two prompts in total after a fresh
+   open; the app prompt guards no key). Reveal/Put then work as before.
+7. Turn it OFF (no prompt): force-quit + reopen shows the repo list without a prompt.
