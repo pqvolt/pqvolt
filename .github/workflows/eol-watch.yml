@@ -2,7 +2,9 @@ name: eol-watch
 
 # Weekly: flags end-of-life / missed-patch toolchain pins (Go, Gradle, Kotlin, CI Ubuntu
 # image via endoflife.date) and lagging latest-only components (AGP, AndroidX, Compose BOM,
-# direct Go modules). One issue per finding (label `security` for EOL/patch, `maintenance`
+# direct Go modules, other direct Gradle dependencies and pinned GitHub Actions: more than
+# 6 months (LAG_DAYS=180) behind the latest release). Reporting only: issues, no PRs (Dependabot
+# version updates are off; security updates come from Dependabot itself). One issue per finding (label `security` for EOL/patch, `maintenance`
 # for lag); an existing open issue is updated, a resolved one is closed, a clean run is quiet.
 # Rules and thresholds: .github/scripts/eol-watch.sh header + docs/superpowers/notes/
 # 2026-12-rulings-and-ledger.md. Pins are read from the repo files at run time.

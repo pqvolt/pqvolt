@@ -9,3 +9,10 @@ jobs:
     runs-on: ubuntu-20.04
 env:
   GO_VERSION: "1.27.4"
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.0.0
+      - uses: actions/cache/restore@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v4.3.0
+      - uses: ./.github/actions/local
+      - uses: example/fresh@cccccccccccccccccccccccccccccccccccccccc # v2.0.0
