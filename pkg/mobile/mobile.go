@@ -100,10 +100,12 @@ type Client struct {
 	// host key accepted for a repo not added yet (AcceptSSHHostKey).
 	sshKeys     map[string]ssh.Signer
 	sshAccepted map[string]string
-	sshNotices  []string // re-pinned listed host key rotations (TakeSSHNotices)
+	sshOverride map[string]string // biometric accepts for repos not added yet (AcceptChangedSSHHostKey)
+	sshNotices  []string          // re-pinned listed host key rotations (TakeSSHNotices)
 	// appFamily (SetAppFamily): whose signed release-data the Client
 	// trusts ("" = only the baseline built into the app).
 	appFamily string
+	appBuild  int // the app's build number (SetAppFamily; 0 = unknown)
 
 	keysMu sync.Mutex
 	epoch  uint64               // bumped by Lock; an Unlock that began before it stores nothing
@@ -120,7 +122,7 @@ type Client struct {
 // SetHostToken.
 func NewClient(dataDir, githubToken string) *Client {
 	return &Client{mu: dataDirLock(dataDir), dataDir: dataDir, token: githubToken, keys: map[string]*unlocked{}, hostCreds: map[string]hostCred{},
-		sshKeys: map[string]ssh.Signer{}, sshAccepted: map[string]string{}}
+		sshKeys: map[string]ssh.Signer{}, sshAccepted: map[string]string{}, sshOverride: map[string]string{}}
 }
 
 // dataDirLocks holds one repo lock per data directory (cleaned, absolute).

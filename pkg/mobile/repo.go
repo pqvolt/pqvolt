@@ -54,6 +54,10 @@ type repoEntry struct {
 	// this key; it is replaced only by a rotation to a key in the signed
 	// list or by AcceptChangedSSHHostKey.
 	SSHHostKey string `json:"ssh_host_key,omitempty"`
+	// SSHHostKeyOverride: the user accepted exactly this pin with the
+	// biometric step (AcceptChangedSSHHostKey) although the host's signed
+	// list does not have it; it stays trusted until the pin changes.
+	SSHHostKeyOverride bool `json:"ssh_host_key_override,omitempty"`
 }
 
 // repoJSON is one ListRepos entry.
@@ -295,6 +299,9 @@ func (c *Client) addRepo(url, vaultID, branch string) (string, error) {
 		}
 	}
 	e := repoEntry{ID: id, URL: url, Kind: detectKind(dir), VaultID: vaultID, SSHHostKey: sshPin}
+	if sshPin != "" && sshPin == c.overrideHostKey(url) {
+		e.SSHHostKeyOverride = true
+	}
 	if v, _, err := c.vaultForEntry(&e, ""); err == nil {
 		e.SignedAtAdd = vaultops.IsSigned(v)
 	}
