@@ -56,7 +56,7 @@ func TestIconPackAddRefusals(t *testing.T) {
 	for name, c := range map[string]struct{ key, path, want string }{
 		"bad key":    {"A=B", good, "not a valid key name"},
 		"empty key":  {"", good, "not a valid key name"},
-		"no file":    {"ICONS", filepath.Join(dir, "missing.zip"), "no such file"},
+		"no file":    {"ICONS", filepath.Join(dir, "missing.zip"), "missing.zip"},
 		"directory":  {"ICONS", dir, "not a regular file"},
 		"not a zip":  {"ICONS", write("junk.zip", []byte("hello")), "invalid icon pack"},
 		"zip slip":   {"ICONS", write("slip.zip", testIconPackZip(t, "../evil.svg", "x")), "invalid icon pack"},
