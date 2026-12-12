@@ -413,6 +413,101 @@ check "tag: signed with the release key, the dev project untouched" bash -c 'pqv
 reset; mk_release devx true; run_once || true
 check "a release named devx (neither v* nor dev) is ignored" bash -c '! grep -q "releases/tags/devx" "$0"' "$MOCK_GH_DIR/calls.log"
 
+echo "3h. release-data.json (rc2, K2 + IC3): signed right after release.json, same keys"
+# mk_data <tag> <base>: release.yml's release-data-unsigned.json (valid schema 1) for the release
+mk_data() {
+  jq --arg r "$1" --arg b "$2" '.release = $r | .build.base = $b' "$HERE/fixtures/release-data-unsigned.json" >"$(assets "$1")/release-data-unsigned.json"
+}
+data_rel() { # TAG BASE: an rc tag release with release.json + release-data inputs and both keys
+  reset; mkdir -p "$(dirname "$RKEY")" "$(dirname "$DKEY")"
+  pqvolt release-key generate --out "$RKEY" >/dev/null
+  pqvolt release-key generate --out "$DKEY" >/dev/null
+  mk_release "$1" true; no_apk "$1"; mk_json "$1" "$2"; mk_data "$1" "$2"
+}
+refused_data() { # TAG: no release-data.json(.sig), a refusal alert, sign-data never ran
+  local a; a=$(assets "$1")
+  test ! -e "$a/release-data.json" && test ! -e "$a/release-data.json.sig" && grep -q "REFUSED $1" "$MOCK_CURL_LOG" &&
+    ! grep -q "sign-data" "$MOCK_VAULT/calls.log"
+}
+data_rel v1.0.25.2-rc4 1.0.25.2
+RSEED=$(sed -n 2p "$RKEY")
+run_once || bad "signer exited non-zero"
+a=$(assets v1.0.25.2-rc4)
+check "data: release-data.json and its signature uploaded" test -s "$a/release-data.json" -a -s "$a/release-data.json.sig"
+check "data: verifies with the release key (verify-data --key)" pqvolt release-key verify-data --key "$RKEY" "$a/release-data.json"
+check "data: ... and NOT with the dev key" bash -c '! pqvolt release-key verify-data --key "$0" "$1/release-data.json" >/dev/null 2>&1' "$DKEY" "$a"
+check "data: release.json is not a release-data signature (label)" bash -c '! pqvolt release-key verify-data --key "$0" "$1/release.json" >/dev/null 2>&1' "$RKEY" "$a"
+check "data: signature uploaded before the file" test "$(grep -E 'UPLOAD v1.0.25.2-rc4 release-data\.json' "$MOCK_GH_DIR/uploads.log" | cut -d' ' -f3 | tr '\n' ' ')" = "release-data.json.sig release-data.json "
+check "data: release.json signed first" test "$(grep -n 'UPLOAD v1.0.25.2-rc4 release.json$' "$MOCK_GH_DIR/uploads.log" | cut -d: -f1)" -lt "$(grep -n 'UPLOAD v1.0.25.2-rc4 release-data.json.sig' "$MOCK_GH_DIR/uploads.log" | cut -d: -f1)"
+check "data: it is for the tag and the release.json commit" jq -e --arg c "$COMMIT" '.release == "v1.0.25.2-rc4" and .build.commit == $c' "$a/release-data.json"
+check "data: attested for the tag ref at its commit" grep -q -- "attestation verify .*release-data-unsigned.json .*--source-ref refs/tags/v1.0.25.2-rc4 --source-digest $COMMIT --deny-self-hosted-runners" "$MOCK_GH_DIR/calls.log"
+check "data: vault project is the release key's, via release-sign.sh --data" grep -q -- "run -q -p pqvolt-release-signing -e default -- /opt/signer/bin/release-sign.sh --data RELEASE_SIGNING_KEY v1.0.25.2-rc4 " "$MOCK_VAULT/calls.log"
+check "data: sign-data told the expected release" grep -q -- "release-key sign-data --key .* --release v1.0.25.2-rc4 --from " "$MOCK_VAULT/calls.log"
+check "data: the dev project untouched" bash -c '! grep -q pqvolt-dev-signing "$0"' "$MOCK_VAULT/calls.log"
+check "data: ntfy 'release-data signed'" grep -q "pqvolt v1.0.25.2-rc4 release-data signed" "$MOCK_CURL_LOG"
+check "data: the release key never in logs/ntfy/calls" bash -c '! grep -qF "$0" "$1" "$2" "$3" "$4"' "$RSEED" "$T/out.log" "$MOCK_CURL_LOG" "$MOCK_VAULT/calls.log" "$MOCK_GH_DIR/calls.log"
+check "data: token/topic never in logs" no_secrets_in_log
+check "data: tmp key and work dirs removed" no_leftovers
+u=$(uploads); n=$(wc -l <"$MOCK_CURL_LOG")
+run_once || bad "second run exited non-zero"
+check "data: idempotent: nothing uploaded, no notification" bash -c 'test "$(wc -l <"$0")" = "$1" && test "$(wc -l <"$2")" = "$3"' "$MOCK_GH_DIR/uploads.log" "$u" "$MOCK_CURL_LOG" "$n"
+cp "$a/release-data.json" "$T/rd.before"; rm "$a/release-data.json.sig"
+run_once || bad "repair run exited non-zero"
+check "data: lost signature re-made, same bytes, no 'replaced' alert" bash -c 'pqvolt release-key verify-data --key "$0" "$1/release-data.json" >/dev/null && cmp -s "$1/release-data.json" "$2" && test "$(grep -c "release-data replaced" "$3" || true)" = 0' "$RKEY" "$a" "$T/rd.before" "$MOCK_CURL_LOG"
+rm -f "$a/release-data.json.sig"; printf '{"evil":1}\n' >"$a/release-data.json"
+run_once || true
+check "data: a replaced release-data.json is restored and alerted" bash -c 'cmp -s "$0/release-data.json" "$1" && grep -q "release-data replaced" "$2"' "$a" "$T/rd.before" "$MOCK_CURL_LOG"
+
+# a release made before rc2 has no release-data-unsigned.json: skipped, release.json still signed
+reset; mkdir -p "$(dirname "$RKEY")"; pqvolt release-key generate --out "$RKEY" >/dev/null
+mk_release v1.0.25.2-rc5 true; no_apk v1.0.25.2-rc5; mk_json v1.0.25.2-rc5 1.0.25.2
+run_once || bad "signer exited non-zero"
+check "data: old release without the file: skipped with a log line, release.json signed" bash -c 'grep -q "v1.0.25.2-rc5: no release-data-unsigned.json" "$0" && test -s "$1/release.json" && test ! -e "$1/release-data.json"' "$T/out.log" "$(assets v1.0.25.2-rc5)"
+
+# refusals (release.json itself is signed before; only release-data is refused)
+data_rel v1.0.25.2-rc6 1.0.25.2; touch "$MOCK_GH_DIR/attest.fail.release-data-unsigned.json"; run_once || true
+check "data: unattested release-data-unsigned.json: refused" refused_data v1.0.25.2-rc6
+data_rel v1.0.25.2-rc6 1.0.25.2; echo refs/heads/develop >"$MOCK_GH_DIR/attest.ref.release-data-unsigned.json"; run_once || true
+check "data: attested at a branch ref, not the tag: refused" refused_data v1.0.25.2-rc6
+data_rel v1.0.25.2-rc6 1.0.25.2; sed -i 's/"release": "v1.0.25.2-rc6"/"release": "v1.0.25.2-rc7"/' "$(assets v1.0.25.2-rc6)/release-data-unsigned.json"; run_once || true
+check "data: release-data-unsigned.json of another tag: refused" refused_data v1.0.25.2-rc6
+data_rel v1.0.25.2-rc6 1.0.25.2; sed -i 's/"release": "v1.0.25.2-rc6"/"release": "dev"/' "$(assets v1.0.25.2-rc6)/release-data-unsigned.json"; run_once || true
+check "data: a dev-labelled file on a tag: refused" refused_data v1.0.25.2-rc6
+data_rel v1.0.25.2-rc6 1.0.25.2; sed -i 's/5b1e9b1c0ffee0000000000000000000000000aa/6b1e9b1c0ffee0000000000000000000000000bb/' "$(assets v1.0.25.2-rc6)/release-data-unsigned.json"; run_once || true
+check "data: build.commit differs from release.json's commit: refused" refused_data v1.0.25.2-rc6
+data_rel v1.0.25.2-rc6 1.0.25.2; printf 'not json' >"$(assets v1.0.25.2-rc6)/release-data-unsigned.json"; run_once || true
+check "data: not JSON: refused" refused_data v1.0.25.2-rc6
+data_rel v1.0.25.2-rc6 1.0.25.2; jq '.extra = 1' "$(assets v1.0.25.2-rc6)/release-data-unsigned.json" >"$T/x" && mv "$T/x" "$(assets v1.0.25.2-rc6)/release-data-unsigned.json"; run_once || true
+check "data: an unknown field (sign-data refuses): nothing signed" bash -c 'test ! -e "$0/release-data.json" && test ! -e "$0/release-data.json.sig"' "$(assets v1.0.25.2-rc6)"
+data_rel v1.0.25.2-rc6 1.0.25.2; rm "$(assets v1.0.25.2-rc6)/release-unsigned.json"; run_once || true
+check "data: release-data without release-unsigned.json: nothing signed" bash -c 'test ! -e "$0/release-data.json"' "$(assets v1.0.25.2-rc6)"
+data_rel v1.0.25.2-rc8 1.0.25.2; rm "$RKEY"; run_once || true
+check "data: missing release key: error alert, nothing signed (release.json and release-data)" bash -c 'test ! -e "$0/release-data.json" && test ! -e "$0/release.json" && grep -q "release key unavailable" "$1"' "$(assets v1.0.25.2-rc8)" "$MOCK_CURL_LOG"
+
+# the rolling dev release: dev key, develop ref
+dev_rel; mk_data dev 1.0.25.3; DEVSEED=$(sed -n 2p "$DKEY")
+run_once || bad "signer exited non-zero"
+a=$(assets dev)
+check "dev data: signed with the dev key" pqvolt release-key verify-data --key "$DKEY" "$a/release-data.json"
+check "dev data: ... and NOT with the release key" bash -c '! pqvolt release-key verify-data --key "$0" "$1/release-data.json" >/dev/null 2>&1' "$RKEY" "$a"
+check "dev data: signature uploaded before the file" test "$(grep -E 'UPLOAD dev release-data\.json' "$MOCK_GH_DIR/uploads.log" | cut -d' ' -f3 | tr '\n' ' ')" = "release-data.json.sig release-data.json "
+check "dev data: attested at refs/heads/develop at its commit" grep -q -- "attestation verify .*release-data-unsigned.json .*--source-ref refs/heads/develop --source-digest $COMMIT --deny-self-hosted-runners" "$MOCK_GH_DIR/calls.log"
+check "dev data: dev vault project, release project never" bash -c 'grep -q -- "run -q -p pqvolt-dev-signing -e default -- /opt/signer/bin/release-sign.sh --data DEV_SIGNING_KEY dev " "$0" && ! grep -q "pqvolt-release-signing" "$0"' "$MOCK_VAULT/calls.log"
+check "dev data: the dev key never in logs/ntfy/calls" bash -c '! grep -qF "$0" "$1" "$2" "$3" "$4"' "$DEVSEED" "$T/out.log" "$MOCK_CURL_LOG" "$MOCK_VAULT/calls.log" "$MOCK_GH_DIR/calls.log"
+check "dev data: content remembered per release id" test "$(cat "$STATE_DIR/dev-signed-data/7")" = "$(sha256sum "$a/release-data-unsigned.json" | cut -d' ' -f1)"
+u=$(uploads)
+run_once || bad "second run exited non-zero"
+check "dev data: idempotent" test "$(uploads)" = "$u"
+rm -f "$a/release-data.json" "$a/release-data.json.sig"; jq '.build.n = 78' "$a/release-data-unsigned.json" >"$T/x" && mv "$T/x" "$a/release-data-unsigned.json"
+run_once || true
+check "dev data: same release id, other content: refused, not signed again" bash -c 'test ! -e "$0/release-data.json" && grep -q "signed dev release changed" "$1"' "$a" "$MOCK_CURL_LOG"
+dev_rel; mk_data dev 1.0.25.3; echo refs/tags/dev >"$MOCK_GH_DIR/attest.ref.release-data-unsigned.json"; run_once || true
+check "dev data: attested for a tag ref, not develop: refused" refused_data dev
+dev_rel; mk_data dev 1.0.25.3; sed -i 's/"release": "dev"/"release": "v1.0.25.3-rc2"/' "$(assets dev)/release-data-unsigned.json"; run_once || true
+check "dev data: file of a tag on the dev release: refused" refused_data dev
+dev_rel; mk_data dev 1.0.25.3; rm "$DKEY"; run_once || true
+check "dev data: dev key project missing: error alert, nothing signed" bash -c 'test ! -e "$0/release-data.json" && grep -q "dev key unavailable" "$1" && ! grep -q "pqvolt-release-signing" "$2"' "$(assets dev)" "$MOCK_CURL_LOG" "$MOCK_VAULT/calls.log"
+
 echo "4. attestation verification failure"
 reset; mk_release v1.0.26; echo fail >"$MOCK_GH_DIR/attest.mode"
 run_once || bad "signer exited non-zero"

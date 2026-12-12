@@ -145,7 +145,7 @@ when an icon pack ZIP does not have the listed size and sha256. The live SSH hos
 difference only raises a warning on the develop build, which still builds the file from the baseline (a GitHub key
 rotation never blocks development), but it FAILS the tag run, so no release is cut over an unreviewed rotation; a
 human looks and changes the baseline in a reviewed PR. A client keeps only the highest build number it has seen
-per family, so an older file never removes a key. Signing it is the signer's job (see `deploy/signer/README.md`);
+per family, so an older file never removes a key. The signer (see `deploy/signer/README.md`) signs it right after `release.json`, with the same key and only after verifying its attestation and that it is of the same build;
 check a file with `pqvolt release-key verify-data`.
 
 `release-data.json` (from 1.0.25.3-rc2; SSH host keys of github.com/gitlab.com and the icon packs the

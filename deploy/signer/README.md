@@ -152,29 +152,31 @@ release key.
   trusted); (4) existing `pqvolt-dev` installs trust only the old dev key and need a one-time reinstall with
   `install.sh`.
 
-## release-data.json (rc2, K2 + IC3; the signing step is not implemented yet)
+## release-data.json (rc2, K2 + IC3)
 
-Status: `release.yml` already publishes the attested `release-data-unsigned.json` on every tag and on the
-rolling dev release (the develop build generates it, a tag promotes the same bytes with only the `release` field
-set to the tag; `.github/scripts/release-data.sh`, `.github/scripts/promote-fetch.sh`). It is not listed in
-`release.json` or `SHA256SUMS`. The signer does not sign it yet; this section describes what it will do, after
-the Go side (`pqvolt release-key sign-data` / `verify-data`) is in the pinned pqvolt.
+`release.yml` publishes the attested `release-data-unsigned.json` on every tag and on the rolling dev release
+(the develop build generates it with `.github/scripts/release-data.sh gen`, a tag promotes the same content with
+only the `release` field set to the tag; it is in no `release.json` and no `SHA256SUMS`). In the same pass as
+`release.json` (`release_data_main` in `bin/signer.sh`) the signer signs it:
 
 - **What:** `release-data.json` + `release-data.json.sig` (hybrid Ed25519 + ML-DSA-65, label
-  `pqvolt/release-data/v1`), over the exact bytes of `release-data.json`; tags with the release key, the dev
-  release with the dev key, the same vault projects and variables as `release.json`.
-- **Checks before signing (same as release.json):** `release-data-unsigned.json` is attested at `refs/tags/<tag>`
-  (tags) or `refs/heads/develop` (dev) at the commit it names, by `release.yml`, on a GitHub-hosted runner; its
-  `release` is the tag and its `build.commit` is the commit `release-unsigned.json` names (so the two files are
-  of one build); the dev file is also subject to the "never twice for different content" state. Signing itself
-  is `sign-data --key FILE --release TAG --from release-data-unsigned.json OUT`, which refuses anything that is
-  not a valid schema-1 file for that tag.
-- **Upload order:** `release-data.json.sig` first, then `release-data.json`, after (or with) `release.json`;
-  verified with `verify-data` before upload, idempotent (nothing is uploaded when the published pair matches).
-- **Missing file:** a release without `release-data-unsigned.json` (made before rc2) has nothing to sign; that is
-  not an error.
-- **Image:** the signer's pinned pqvolt is built from the integration source, so `sign-data` only exists after
-  the next image rebuild: do that BEFORE the rc2 tag.
+  `pqvolt/release-data/v1`), made by `pqvolt release-key sign-data --release TAG --from release-data-unsigned.json
+  OUT` through `bin/release-sign.sh --data` (the same helper as release.json, same vault project and variable:
+  `pqvolt-release-signing` / `RELEASE_KEY_ENV` / `RELEASE_SIGNING_KEY` for tags, `pqvolt-dev-signing` /
+  `DEV_SIGNING_KEY` for the dev release; the key file lives on the tmpfs only inside `pqvolt run`). The result is
+  checked with `verify-data --key`. `sign-data` re-renders the file canonically and refuses anything that is not a
+  valid schema-1 file for that tag.
+- **Checks before signing:** the file is attested by `release.yml` on a GitHub-hosted runner at `refs/tags/<tag>`
+  (dev: `refs/heads/develop`) at the commit it names; its `release` is the tag; its `build.commit` equals the
+  commit of the release's (attested) `release-unsigned.json`, so the two files are one build; the dev release
+  also gets the "never twice for different content" state (`state/dev-signed-data/<release id>`).
+- **Upload:** `release-data.json.sig` first, then `release-data.json`; nothing is uploaded when the published
+  pair is identical, and a replaced or missing file is repaired (an alert for a replaced one).
+- **Missing file:** a release without `release-data-unsigned.json` (made before rc2, rc1) is skipped with a log
+  line. A release that has it but no `release-unsigned.json` is refused.
+- **Image:** the signer's pinned pqvolt must contain `sign-data`/`verify-data` (it is built from the integration
+  source): rebuild the image BEFORE the rc2 tag. With an older pqvolt the pass alerts a refusal (sign-data unknown)
+  and release.json is unaffected only because it is signed first.
 
 ## Security model
 
