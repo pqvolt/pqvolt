@@ -247,7 +247,7 @@ jobs:
 
       # Fixture tests of the workflow helper scripts (rc2 item 25 F: eol-watch's
       # only ran inside its weekly workflow; no network needed).
-      - name: Workflow script tests (eol-watch, wolf-vulns, wolf-bump-pr, wolf-pins, clone-pinned, release-files, release-json, signed-apk, retry)
+      - name: Workflow script tests (eol-watch, wolf-vulns, wolf-bump-pr, wolf-bump-gate, check-go-bump-age, wolf-pins, clone-pinned, release-files, release-json, signed-apk, retry)
         run: |
           .github/scripts/test-eol-watch.sh
           .github/scripts/test-release-files.sh
@@ -260,7 +260,9 @@ jobs:
           .github/scripts/check-gradle-wrapper.sh
           .github/scripts/test-rerun-not-acquired.sh
           .github/scripts/test-wolf-bump-pr.sh
+          .github/scripts/test-wolf-bump-gate.sh
           .github/scripts/test-wolf-pins.sh
+          scripts/test-check-go-bump-age.sh
           build/pkcs11/test-wolf-vulns.sh
           build/pkcs11/test-clone-pinned.sh
 
@@ -710,10 +712,18 @@ jobs:
           case "$RUNNER_ARCH" in ARM64) arch=arm64 ;; *) arch=amd64 ;; esac
           mkdir -p "$RUNNER_TEMP/probe"
           CGO_ENABLED=0 go build -trimpath -tags "pkcs11 nethttpomithttp2" -o "$RUNNER_TEMP/probe/pqvolt.exe" ./cmd/pqvolt
-          if gh release download dev -R "$GITHUB_REPOSITORY" -p "wolfpkcs11-tpm-windows-$arch.dll" -D "$RUNNER_TEMP/probe"; then
-            echo "MODULE=$RUNNER_TEMP/probe/wolfpkcs11-tpm-windows-$arch.dll" >> "$GITHUB_ENV"
+          dll="$RUNNER_TEMP/probe/wolfpkcs11-tpm-windows-$arch.dll"
+          # A6 (Aikido): the downloaded module is only used when its build attestation
+          # verifies (built by release.yml on develop, hosted runner); otherwise it is
+          # dropped and the probe checks the OS only. Never loads an unverified binary.
+          if gh release download dev -R "$GITHUB_REPOSITORY" -p "wolfpkcs11-tpm-windows-$arch.dll" -D "$RUNNER_TEMP/probe" &&
+             gh attestation verify "$dll" -R "$GITHUB_REPOSITORY" \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+               --source-ref refs/heads/develop --deny-self-hosted-runners >/dev/null; then
+            echo "MODULE=$dll" >> "$GITHUB_ENV"
           else
-            echo "::notice::no wolfpkcs11-tpm-windows-$arch.dll in the dev release; probing the OS only"
+            rm -f "$dll"
+            echo "::notice::no attested wolfpkcs11-tpm-windows-$arch.dll in the dev release; probing the OS only"
             echo "MODULE=" >> "$GITHUB_ENV"
           fi
 
@@ -902,6 +912,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          # Keyed on the dependency lockfiles + verification metadata (+ the wrapper and
+          # build files): the cache turns over exactly when the resolved dependencies do;
+          # setup-java's built-in prefix fallback restores the previous cache on a miss, so
+          # a bump only downloads what changed (Maven Central answered HTTP 429 on cold runs).
+          cache-dependency-path: |
+            mobile/android/**/*.gradle*
+            mobile/android/**/*gradle.lockfile
+            mobile/android/gradle/verification-metadata.xml
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Android SDK location
         run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
@@ -936,13 +955,18 @@ jobs:
           path: ${{ steps.sdk-check.outputs.paths }}
           key: android-sdk-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk-check.outputs.key }}-${{ hashFiles('scripts/android-env.sh') }}
 
-      # Robolectric downloads its android-all runtime jars into ~/.m2 at test
-      # time (not covered by the gradle cache).
+      # Robolectric downloads its android-all runtime jars (and nativeruntime-dist-compat,
+      # which hit Maven Central HTTP 429 on two PRs) into ~/.m2 at test time; the gradle
+      # cache does not cover them. Keyed on the lockfile hash (the Robolectric version is in
+      # it); on a miss the previous cache is restored (restore-keys), so a dependency bump
+      # re-downloads only what is new.
       - name: Cache Robolectric runtime jars
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ hashFiles('mobile/android/app/build.gradle.kts') }}
+          key: robolectric-${{ hashFiles('mobile/android/**/*gradle.lockfile', 'mobile/android/app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-
 
       # The .aar is a pure function of what it is built from: the Go sources
       # pkg/mobile imports, go.mod/go.sum (gomobile itself), Go, the NDK, the
@@ -1137,6 +1161,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          # Keyed on the dependency lockfiles + verification metadata (+ the wrapper and
+          # build files): the cache turns over exactly when the resolved dependencies do;
+          # setup-java's built-in prefix fallback restores the previous cache on a miss, so
+          # a bump only downloads what changed (Maven Central answered HTTP 429 on cold runs).
+          cache-dependency-path: |
+            mobile/android/**/*.gradle*
+            mobile/android/**/*gradle.lockfile
+            mobile/android/gradle/verification-metadata.xml
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
 
       # As in the android job: restore only the packages the image lacks.
       - name: Android SDK packages missing from the image
