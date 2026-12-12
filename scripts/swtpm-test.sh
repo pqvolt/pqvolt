@@ -57,7 +57,7 @@
 #   NVOLT_SWTPM_PIN       token PIN exported as NVOLT_PKCS11_PIN (default 1234)
 #   NVOLT_SWTPM_CACHE     module cache dir (default ~/dev/work/out/swtpm-cache)
 #   NVOLT_SWTPM_REBUILD=1 ignore the cached module
-#   NVOLT_SWTPM_BASE      base golang image (default golang:1.27.4-bookworm, = CI's Go)
+#   NVOLT_SWTPM_BASE      base golang image (default golang:1.27.5-bookworm, = CI's Go)
 #   NVOLT_SWTPM_PLATFORM  docker --platform (default: native; linux/amd64 on an
 #                         arm64 Mac runs under emulation, slow but CI-identical arch)
 #   NVOLT_SWTPM_TTY=1     allocate a TTY (-it), for `bash`
@@ -92,7 +92,7 @@ fi
 
 DOCKER=${DOCKER:-docker}
 command -v "$DOCKER" >/dev/null 2>&1 || PATH=/usr/local/bin:$PATH
-BASE=${NVOLT_SWTPM_BASE:-golang:1.27.4-bookworm}
+BASE=${NVOLT_SWTPM_BASE:-golang:1.27.5-bookworm}
 REPO=$(cd "${NVOLT_SWTPM_REPO:-$(dirname "$0")/..}" && pwd -P)
 PINS=${PINS:-$REPO/build/pkcs11/versions.env}
 BUILD_SCRIPT=${WOLF_BUILD_SCRIPT:-$REPO/build/pkcs11/build-module.sh}

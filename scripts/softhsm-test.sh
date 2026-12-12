@@ -11,7 +11,7 @@
 #   scripts/softhsm-test.sh go test -tags pkcs11 ./internal/keyprovider/ ./internal/pkcs11/
 #
 # Environment overrides:
-#   NVOLT_SOFTHSM_IMAGE  golang image (default golang:1.27.4-bookworm, matching CI)
+#   NVOLT_SOFTHSM_IMAGE  golang image (default golang:1.27.5-bookworm, matching CI)
 #   DOCKER               docker binary (default: docker on PATH)
 #
 # The container is started with --rm and killed by its own container ID on
@@ -26,7 +26,7 @@ if [ "$#" -eq 0 ]; then
 fi
 
 DOCKER=${DOCKER:-docker}
-IMAGE=${NVOLT_SOFTHSM_IMAGE:-golang:1.27.4-bookworm}
+IMAGE=${NVOLT_SOFTHSM_IMAGE:-golang:1.27.5-bookworm}
 REPO=$(cd "$(dirname "$0")/.." && pwd -P)
 
 mounts=(-v "$REPO:/src:ro")

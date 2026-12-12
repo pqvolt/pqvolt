@@ -113,7 +113,7 @@ permissions:
 # The Go version of every job here: ./.github/actions/go-setup reads it (and
 # .github/scripts/eol-watch.sh finds it on this line).
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 jobs:
   # The single heavy/light decision (rc2 item 27 H). Seconds on ubuntu.

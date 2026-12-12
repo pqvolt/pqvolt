@@ -46,7 +46,7 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
   # The repo the attestations are issued for. It is github.repository, never
   # a literal, so a rename/transfer needs no workflow edit (the repo moved
   # from vanlid/nvolt-pkcs11 to pqvolt/pqvolt; rc2 and older stay attested to the old slug). The one literal lives in the signer
