@@ -107,7 +107,7 @@ func TestSharedIdentityRotationAdoptedOnPull(t *testing.T) {
 		t.Fatal("the old sealed seed was restored over the vault's newer key")
 	}
 
-	out, err := captureStdout(func() error { return runPull("prod", []string{"app"}, false) })
+	out, err := captureStdout(func() error { return runPull("prod", []string{"app"}, false, "", "", false) })
 	if err != nil {
 		t.Fatalf("pull on A: %v\n%s", err, out)
 	}
@@ -127,7 +127,7 @@ func TestSharedIdentityRotationAdoptedOnPull(t *testing.T) {
 		t.Fatal("previous seed kept although no vault lists the old key")
 	}
 	// A second pull is plain (nothing to adopt).
-	out, err = captureStdout(func() error { return runPull("prod", []string{"app"}, false) })
+	out, err = captureStdout(func() error { return runPull("prod", []string{"app"}, false, "", "", false) })
 	if err != nil || strings.Contains(out, "took it over") {
 		t.Fatalf("second pull: %v\n%s", err, out)
 	}

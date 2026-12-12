@@ -434,6 +434,34 @@ iPad) or `[hw, pq:strongbox]` (Android).
 **PIN modes** (`--pkcs11-pin-mode`): `prompt` (default, hidden input), `env` (`NVOLT_PKCS11_PIN`), `none`. With `none`, a
 TPM key is still bound to the machine, but anyone using the unlocked machine can use it; pqvolt prints one line saying so.
 
+### Typed values: the `pqvolt:` prefix and file secrets
+
+A secret whose value starts with `pqvolt:` is a typed value (OTP entries, icon packs, file secrets). It is an ordinary
+encrypted secret; the prefix exists only at rest, and everything that shows, copies or exports a value strips it first.
+
+| At rest | Type |
+|---|---|
+| `pqvolt:otp:<otpauth URI>` | an OTP entry |
+| `pqvolt:iconpack:v1;base64,<ZIP>` | an icon pack (at most 10 MB) |
+| `pqvolt:file:v1;name=<file name>;base64,<bytes>` | a file secret (at most 10 MB) |
+
+- **One skip rule:** `pqvolt run`, `pqvolt pull` (and `--write`) and the apps' Copy as .env leave out every value that
+  starts with `pqvolt:` and print a note such as `skipped 2 OTP entries (use pqvolt otp KEY), 1 icon pack and 1 file`.
+  Plain values are never touched, even a plain `otpauth://` one. A value of an unknown `pqvolt:` type (written by a
+  newer pqvolt) is skipped too and never handed out.
+- **File secrets:** `pqvolt push -k KEY=@file` reads the value from a file. A binary file, or one larger than 128 KB
+  (Linux refuses a single environment variable that big), is stored as a file secret; a small text file (PEM,
+  kubeconfig) stays a normal value and is passed to programs as before. `@@x` is the literal value `@x`. Phones never
+  show a file secret as text.
+- **`pqvolt pull -k KEY -o FILE`** writes one secret's plain content for every type: a file secret gives its original
+  bytes (if `-o` is an existing directory, the stored name), an icon pack the plain ZIP, an OTP entry the plain URI,
+  a normal value the value. The file is created with mode 0600 and an existing file is only replaced with `--force`.
+  An unknown `pqvolt:` type is refused ("update pqvolt").
+- **History:** the vault is a git repository, so every version of a big secret stays in the history on every device
+  that cloned it. Keep big things out of the vault where you can.
+- **Compatibility:** upstream nvolt and older pqvolt see prefixed values as ordinary text and pass them through
+  `run`; nothing breaks, they are just not hidden there.
+
 ### Compatibility with upstream nvolt
 
 pqvolt reads and writes the same vault layout. A vault with only RSA machines and `v1` wraps stays usable by upstream nvolt.
@@ -468,8 +496,8 @@ Every command accepts the global flags `-v/--verbose`, `--debug`, `-q/--quiet`, 
 |---|---|
 | `pqvolt init [--repo org/repo]` | create this machine's identity (if none) and a vault: `./.nvolt` or a cloned org repo in `~/.nvolt/orgs/`; [signed](#signed-vaults) unless `--unsigned` |
 | `pqvolt join [org/repo]` | register this machine in an existing vault; then someone with access runs `machine grant`; a signed vault's ID is shown and confirmed (`--vault-id` for scripts) |
-| `pqvolt push` | encrypt secrets into the vault: `-f .env` (`#` comments, a leading `export `, quotes removed), `-k KEY=value` (repeatable), `-e`, `-p`, `--dry-run` |
-| `pqvolt pull` | decrypt and print as `.env` (sorted by key): `-e`, `-p` (repeatable, composes projects), `-w/--write` writes `.env` |
+| `pqvolt push` | encrypt secrets into the vault: `-f .env` (`#` comments, a leading `export `, quotes removed), `-k KEY=value` (repeatable; `-k KEY=@file` reads the value from a file, see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets)), `-e`, `-p`, `--dry-run` |
+| `pqvolt pull` | decrypt and print as `.env` (sorted by key): `-e`, `-p` (repeatable, composes projects), `-w/--write` writes `.env`, `-k KEY -o FILE` writes one secret's plain content to a file (mode 0600; `--force` to replace) |
 | `pqvolt run [command]` | run a command with the secrets as environment variables: `-e`, `-p` (repeatable), `-c "cmd"` |
 | `pqvolt sync` | re-wrap keys for all machines in an environment: `-e`, `--rotate`, `--auto-grant` (signed vaults: members only) |
 | `pqvolt rotate` | new master key for an environment, re-encrypts its secrets, wraps for every machine with access: `-e`, `-p`, `--all-envs` |
@@ -493,6 +521,8 @@ lists for this machine's key (the same hardware key on a new computer; only for 
 ```bash
 pqvolt push -f .env.production -e production
 pqvolt push -k API_KEY=abc123 -k DB_PASSWORD=secret -p my-backend -e staging
+pqvolt push -k TLS_P12=@client.p12   # a binary or over 128 KB file becomes a file secret
+pqvolt pull -k TLS_P12 -o client.p12  # and back, byte for byte
 pqvolt pull -p db-connections -p file-storage
 pqvolt run -e production ./app
 pqvolt rotate -p myapp --all-envs

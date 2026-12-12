@@ -249,6 +249,8 @@ pqvolt init --repo org/repo       # clones into ~/.nvolt/orgs/org/repo
 pqvolt join                       # local vault
 pqvolt join org/repo              # or: pqvolt join --repo org/repo</code>
                 </div>
+                <h3>Typed values (<code>pqvolt:</code> prefix) and file secrets</h3>
+                <p>A secret whose value starts with <code>pqvolt:</code> (<code>pqvolt:otp:</code>, <code>pqvolt:iconpack:v1;base64,</code>, <code>pqvolt:file:v1;name=...;base64,</code>) is a typed value: an ordinary secret with the prefix only at rest, stripped on show, copy and export. <code>run</code>, <code>pull</code> / <code>pull --write</code> and the apps' Copy as .env skip every such value and print a note; plain values are never touched, and an unknown <code>pqvolt:</code> type is skipped and never handed out. <code>push -k KEY=@file</code> stores a binary file, or one over 128 KB, as a file secret (at most 10 MB); small text files stay normal values. <code>pull -k KEY -o FILE</code> writes the plain content of any type (mode 0600, <code>--force</code> to replace; an unknown type is refused: update pqvolt). Every version of a big secret stays in git history. Upstream nvolt and older pqvolt see prefixed values as ordinary text.</p>
                 <h3>Flags</h3>
                 <ul>
                     <li><code>-r, --repo</code> - GitHub repository (org/repo) for global mode</li>
@@ -264,11 +266,13 @@ pqvolt join org/repo              # or: pqvolt join --repo org/repo</code>
                     <button class="copy-btn" onclick="copyCode(this)">Copy</button>
                     <code>pqvolt push -f .env
 pqvolt push -f .env -k OVERRIDE=value
+pqvolt push -k TLS_P12=@client.p12             # value read from a file
 pqvolt push -f .env -p myproject -e staging --dry-run
 
 pqvolt pull -e production
 pqvolt pull -p db-connections -p file-storage   # compose projects
 pqvolt pull --write                             # write .env
+pqvolt pull -k TLS_P12 -o client.p12            # one secret to a file (0600)
 
 pqvolt run npm start
 pqvolt run -e production ./app
@@ -276,8 +280,8 @@ pqvolt run -c "go test ./..."</code>
                 </div>
                 <h3>Flags</h3>
                 <ul>
-                    <li><code>push</code>: <code>-f, --file</code>, <code>-k, --key KEY=value</code> (repeatable), <code>-e</code>, <code>-p</code>, <code>--dry-run</code></li>
-                    <li><code>pull</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-w, --write</code></li>
+                    <li><code>push</code>: <code>-f, --file</code>, <code>-k, --key KEY=value</code> (repeatable; <code>KEY=@file</code> reads a file), <code>-e</code>, <code>-p</code>, <code>--dry-run</code></li>
+                    <li><code>pull</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-w, --write</code>, <code>-k KEY -o FILE</code> (<code>--force</code> replaces)</li>
                     <li><code>run</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-c, --command</code></li>
                 </ul>
                 <p><code>run</code> removes <code>NVOLT_SSH_KEY_PASSPHRASE</code> and <code>NVOLT_PKCS11_PIN</code> (and their <code>PQVOLT_</code> aliases) from the command's environment.</p>

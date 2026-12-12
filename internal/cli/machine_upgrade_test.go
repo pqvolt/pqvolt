@@ -359,7 +359,7 @@ func TestUnwrapV2ViaCLIPath(t *testing.T) {
 	if out, err := upgrade(t, "auto", false); err != nil {
 		t.Fatalf("upgrade: %v\n%s", err, out)
 	}
-	out, err := captureStdout(func() error { return runPull("prod", nil, false) })
+	out, err := captureStdout(func() error { return runPull("prod", nil, false, "", "", false) })
 	if err != nil {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}
@@ -369,7 +369,7 @@ func TestUnwrapV2ViaCLIPath(t *testing.T) {
 	if out, err := captureStdout(func() error { return runPush("", "prod", "", []string{"NEW=1"}, false) }); err != nil {
 		t.Fatalf("push: %v\n%s", err, out)
 	}
-	if out, err = captureStdout(func() error { return runPull("prod", nil, false) }); err != nil {
+	if out, err = captureStdout(func() error { return runPull("prod", nil, false, "", "", false) }); err != nil {
 		t.Fatalf("pull after push: %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "FOO=bar-prod") || !strings.Contains(out, "NEW=1") {
@@ -590,7 +590,7 @@ func TestPushFreshEnvCreatesKey(t *testing.T) {
 	if out, err := captureStdout(func() error { return runPush("", "staging", "", []string{"S=1"}, false) }); err != nil {
 		t.Fatalf("push to a fresh env: %v\n%s", err, out)
 	}
-	out, err := captureStdout(func() error { return runPull("staging", nil, false) })
+	out, err := captureStdout(func() error { return runPull("staging", nil, false, "", "", false) })
 	if err != nil || !strings.Contains(out, "S=1") {
 		t.Fatalf("pull staging: %v\n%s", err, out)
 	}

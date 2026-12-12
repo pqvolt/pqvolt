@@ -31,7 +31,7 @@ func homeOrgVault(t *testing.T) *upgradeFixture {
 
 func pullApp(t *testing.T, projects ...string) (string, error) {
 	t.Helper()
-	return captureStdout(func() error { return runPull("prod", projects, false) })
+	return captureStdout(func() error { return runPull("prod", projects, false, "", "", false) })
 }
 
 func TestHomeConfigDirIsNotLocalVault(t *testing.T) {

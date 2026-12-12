@@ -176,6 +176,8 @@ func runWithSecrets(environment string, projects []string, cmdArgs []string) err
 		return fmt.Errorf("no secrets could be decrypted from any project")
 	}
 
+	// pqvolt: values (OTP entries, icon packs, file secrets) never go to the program.
+	allSecrets = skipTypedValues(allSecrets)
 	ui.Success("%s", fmt.Sprintf("Loaded %d secrets from environment '%s'", len(allSecrets), ui.Cyan(environment)))
 	announceRunning(cmdArgs)
 

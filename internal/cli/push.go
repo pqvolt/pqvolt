@@ -24,9 +24,17 @@ var pushCmd = &cobra.Command{
 Examples:
   pqvolt push -f .env
   pqvolt push -k FOO=bar -k BAZ=qux
+  pqvolt push -k TLS_KEY=@key.pem -k CERT=@cert.p12   # value read from a file
   pqvolt push -f .env -k OVERRIDE=value
   pqvolt push -f .env.production -e production
-  pqvolt push -f .env -p myproject -e staging`,
+  pqvolt push -f .env -p myproject -e staging
+
+KEY=@file reads the value from a file. A binary file, or one larger than
+128 KB, is stored as a file secret (pqvolt:file:v1: pqvolt run and pull
+--write skip it; get it back with pqvolt pull -k KEY -o FILE). A small text file
+(PEM, kubeconfig) stays a normal value. Write @@x for the literal value @x.
+A file secret is at most 10 MB, and every version stays in the vault's git
+history.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		envFile, _ := cmd.Flags().GetString("file")
 		environment, _ := cmd.Flags().GetString("env")
@@ -127,6 +135,9 @@ func runPush(envFile, environment, project string, keyValues []string, dryRun bo
 		kvSecrets, err := vault.ParseKeyValuePairs(keyValues)
 		if err != nil {
 			return fmt.Errorf("failed to parse key=value pairs: %w", err)
+		}
+		if err := resolveFileValues(kvSecrets); err != nil {
+			return err
 		}
 		ui.Info(fmt.Sprintf("Adding %d secrets from command line", len(kvSecrets)))
 		for k, v := range kvSecrets {
