@@ -58,6 +58,10 @@ type repoJSON struct {
 	// Branch is the branch the clone is on (the branch last used; "" when
 	// unknown).
 	Branch string `json:"branch"`
+	// PartialClone is true when the clone holds a blob:none fetch (rc2
+	// PC1): old file versions are not on the device, a file is fetched
+	// when read. False: the server offers no partial clone (full clone).
+	PartialClone bool `json:"partial_clone"`
 }
 
 func (c *Client) reposDir() string { return filepath.Join(c.dataDir, "repos") }
@@ -263,8 +267,10 @@ func (c *Client) addRepo(url, vaultID, branch string) (string, error) {
 	return id, nil
 }
 
-// ListRepos returns JSON [{"id","url","kind","branch"}]; kind is "org" or
-// "project", re-detected from the clone; branch is the branch the clone is on.
+// ListRepos returns JSON [{"id","url","kind","branch","partial_clone"}]; kind
+// is "org" or "project", re-detected from the clone; branch is the branch the
+// clone is on; partial_clone is true for a blob:none partial clone (false:
+// the server offers no partial clone, the clone holds every file version).
 func (c *Client) ListRepos() (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -274,7 +280,8 @@ func (c *Client) ListRepos() (string, error) {
 	}
 	out := []repoJSON{}
 	for _, r := range rs {
-		out = append(out, repoJSON{ID: r.ID, URL: r.URL, Kind: detectKind(c.repoDir(r.ID)), Branch: currentBranch(c.repoDir(r.ID))})
+		dir := c.repoDir(r.ID)
+		out = append(out, repoJSON{ID: r.ID, URL: r.URL, Kind: detectKind(dir), Branch: currentBranch(dir), PartialClone: isPartialClone(dir)})
 	}
 	return jsonString(out)
 }

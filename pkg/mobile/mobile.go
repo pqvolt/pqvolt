@@ -98,6 +98,9 @@ type Client struct {
 	keysMu sync.Mutex
 	epoch  uint64               // bumped by Lock; an Unlock that began before it stores nothing
 	keys   map[string]*unlocked // keyed by unlockKey(repoID, project, env)
+
+	fetchMu   sync.Mutex
+	fullFetch map[string]bool // clone dir -> last fetch was full (no filter on the server): noteFetch
 }
 
 // NewClient returns a client storing clones and its repo list under dataDir

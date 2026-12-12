@@ -301,6 +301,9 @@ func (c *Client) SwitchBranch(repoID, branch string) error {
 		}
 	}
 	c.dropRepoKeys(r.ID)
+	if err := c.ensureCommitBlobs(g, tip); err != nil {
+		return fmt.Errorf("switch to %s: %w", branch, err)
+	}
 	if err := g.wt.Checkout(&git.CheckoutOptions{Branch: target, Force: true}); err != nil {
 		return fmt.Errorf("switch to %s: %w", branch, err)
 	}

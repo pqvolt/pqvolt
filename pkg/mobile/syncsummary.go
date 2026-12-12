@@ -25,10 +25,15 @@ type syncSummary struct {
 	// LocalUnpushed counts the files that differ from the remote head after
 	// the sync and that Push would publish.
 	LocalUnpushed int `json:"local_unpushed"`
+	// FullFetch is true when the server does not offer partial clone
+	// (no "filter" capability): this sync downloaded the file contents of
+	// every new commit instead of fetching them when read (rc2 PC1). The
+	// sync itself is fine; the app may show it as a note.
+	FullFetch bool `json:"full_fetch"`
 }
 
 // SyncWithSummary is Sync reporting what happened, as JSON
-// {"pulled": n, "head": "subject", "local_unpushed": n}:
+// {"pulled": n, "head": "subject", "local_unpushed": n, "full_fetch": bool}:
 //
 //   - pulled: commits fast-forwarded over (0 when already up to date);
 //   - head: first line of the newest pulled commit's message, control
@@ -38,7 +43,9 @@ type syncSummary struct {
 //     local commits the remote does not have (a sync turns those into worktree
 //     changes). Counted per file (one secret or wrap is one file); temp files
 //     of a killed write are skipped as Push skips them. 0 after a successful
-//     Push.
+//     Push;
+//   - full_fetch: the server does not offer partial clone, so the fetch
+//     downloaded file contents too (a full fetch, not an error).
 //
 // Errors are those of Sync; on an error the summary is "". SyncMessage turns
 // the summary into the text both apps show.
@@ -49,11 +56,13 @@ func (c *Client) SyncWithSummary(repoID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	c.lastFullFetch(c.repoDir(r.ID)) // forget an older call's record
 	pulled, err := c.syncPull(r.ID)
+	full := c.lastFullFetch(c.repoDir(r.ID))
 	if err != nil {
 		return "", err
 	}
-	s := syncSummary{Pulled: len(pulled)}
+	s := syncSummary{Pulled: len(pulled), FullFetch: full}
 	if len(pulled) > 0 {
 		s.Head = commitSubject(pulled[0].Message)
 	}
