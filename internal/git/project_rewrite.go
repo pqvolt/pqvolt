@@ -142,6 +142,9 @@ func ProjectRewriteStatus(dir string) (RewriteInfo, bool, error) {
 // tracking ref has moved since the status was shown. HEAD, the index and the
 // work tree are the user's and stay as they are.
 func ProjectAcceptRewrite(dir, expectRemote string) error {
+	if err := notOption("revision", expectRemote); err != nil {
+		return err
+	}
 	st, ok, err := readProjectState(dir)
 	if err != nil {
 		return err

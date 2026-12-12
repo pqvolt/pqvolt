@@ -21,6 +21,9 @@ import (
 // 5). core.safecrlf only acts when a conversion happens, so with autocrlf
 // off it needs no setting.
 func Clone(repoURL, targetPath string) error {
+	if err := notOption("repository URL or path", repoURL, targetPath); err != nil {
+		return err
+	}
 	cmd := gitCmd("clone", "-c", "core.autocrlf=false", "--", repoURL, targetPath) // "--": never an option (review rc1 L18)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -559,6 +562,9 @@ func HeadCommit(repoPath string) (string, error) {
 // ResetHard aborts a rebase left over by a failed pull (if any) and resets
 // the work tree and current branch to rev. Untracked files are left alone.
 func ResetHard(repoPath, rev string) error {
+	if err := notOption("revision", rev); err != nil {
+		return err
+	}
 	_ = gitCmd("-C", repoPath, "rebase", "--abort").Run() // no rebase in progress is fine
 	cmd := gitCmd("-C", repoPath, "reset", "--hard", rev)
 	output, err := cmd.CombinedOutput()
