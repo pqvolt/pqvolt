@@ -229,13 +229,19 @@ func fileAt(c *object.Commit, p string) (data []byte, mode os.FileMode, ok bool,
 }
 
 // sameAsCommit reports whether the worktree file p equals p in c (both
-// absent counts as equal).
+// absent counts as equal). The worktree file is read through safeRepoPath,
+// like every write: a link in the clone is refused, never followed
+// (Aikido A8).
 func sameAsCommit(dir, p string, c *object.Commit) (bool, error) {
 	want, _, ok, err := fileAt(c, p)
 	if err != nil {
 		return false, err
 	}
-	got, rerr := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+	full, err := safeRepoPath(dir, p)
+	if err != nil {
+		return false, err
+	}
+	got, rerr := os.ReadFile(full)
 	if errors.Is(rerr, os.ErrNotExist) {
 		return !ok, nil
 	}
