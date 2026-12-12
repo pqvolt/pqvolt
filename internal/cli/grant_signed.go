@@ -129,8 +129,16 @@ func projectOfWrite(sc *signedCtx, abs string) string {
 	return parts[0]
 }
 
-// verifiedMachineFile reads and verifies a machine's self-signed file.
+// verifiedMachineFile reads and verifies a machine's self-signed file. The
+// ID (typed by the user) must be a valid machine ID before it names a file
+// (Aikido A8): "../x" never reads outside machines/.
 func verifiedMachineFile(sc *signedCtx, id string) (*types.MachineInfo, error) {
+	if id == "" {
+		return nil, errors.New("invalid machine ID: empty")
+	}
+	if err := machineid.Validate(id); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(vault.GetVaultPaths(sc.vaultPath, "").GetMachineInfoPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("machine '%s' not found in vault", id)
