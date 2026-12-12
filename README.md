@@ -841,10 +841,27 @@ Face ID/Touch ID unlocks it.
   shows the host and asks once for a token for that host (user name optional; defaults: GitLab, Gitea and others
   `oauth2`, Bitbucket `x-token-auth`). Each token is stored on the phone for its host only and sent only to that host
   over https (never to GitHub, never through a redirect to another host). Settings lists the hosts and removes a token.
-  QR codes stay GitHub-only. The repo needs at least one commit (create it with a README); a repo without any commit is
-  refused. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
+  QR codes stay GitHub-only. A repo without any commit is started by the app: one empty commit is pushed to its branch
+  `main` (or the branch picked), so the token needs write access; then Join adds the phone. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
   gitlab.com has a CI check of its own that runs once its test account is set up; Bitbucket is expected to work but is
   not tested yet.
+- Branches: an org vault repo always uses the repo's default branch. A per-repo (project) vault has a branch picker:
+  the default branch is preselected the first time, and the app stays on the branch last used for that repo. The
+  rewritten-history check holds per branch: a branch used before is checked against what this phone last pulled from it
+  (a rewrite asks for Review rewrite), a branch used for the first time is a first contact. Switching needs no local
+  changes (push or discard them first). The app fetches only that branch, no tags, with its full history (never a
+  shallow clone); a vault file over 32 MB is refused. In a code repo with a project vault, the app syncs and pushes only
+  `.nvolt/`: symbolic links, submodules and other files elsewhere in the repo are left alone (links inside `.nvolt/` are
+  still refused).
+- OTP entries, icon packs and files (`pqvolt:` values, see [OTP codes](#otp-codes-totp)): the app shows an OTP entry
+  as its code with a countdown (Copy copies the code); the seed only on Reveal, Show as QR draws the URI without
+  `icon=`/`image=`. Add by scanning an `otpauth://` QR code; Import reads Google Authenticator export QR codes and
+  unencrypted Aegis JSON (existing keys are never replaced); Export OTP codes shows `otpauth-migration` QR codes
+  ("1 of N") for the unlocked environments after a confirmation, and lists the entries the format cannot carry. An
+  image URL in a scanned URI is never fetched. Icons: the entry's own image, its icon pack icon, a pack icon for its
+  issuer (the environment's icon packs first, then packs imported on the phone), else a letter. A file secret shows
+  as "File: name, size" and is only decoded to Save to Files or Share. A value of an unknown `pqvolt:` type shows as
+  "unsupported pqvolt value". Copy as .env leaves every `pqvolt:` value out and says what it skipped.
 - Join, then have a machine with access grant the phone (`pqvolt machine grant <phone-id> -e <env>`, which asks
   whether the phone shows the printed machine code: repo screen > This phone's code / This iPhone's code; one
   fingerprint or Face ID to read the phone's keys).

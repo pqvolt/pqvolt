@@ -153,6 +153,7 @@ func (c *Client) RewriteStatus(repoID string) (string, error) {
 					if err != nil {
 						return "", err
 					}
+					keepInScope(g, ahead)
 					for p := range ahead {
 						files[p] = true
 					}

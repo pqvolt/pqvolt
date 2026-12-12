@@ -321,7 +321,7 @@ func (c *Client) AddRepoWithVault(url, vaultID string) (string, error) {
 	if err := sign.CheckVaultID(vaultID); err != nil {
 		return "", fmt.Errorf("signed vault: the QR code's vault ID is invalid: %w", err)
 	}
-	return c.addRepo(url, vaultID)
+	return c.addRepo(url, vaultID, "")
 }
 
 // memberStatusJSON is one machine of VaultStatus.
