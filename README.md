@@ -460,7 +460,8 @@ not upstream. See [SECURITY.md](SECURITY.md) for what to include, supported vers
 Every command accepts the global flags `-v/--verbose`, `--debug`, `-q/--quiet`, `--no-color`, plus the
 [TPM token migration](#migration-notes-from-p11rc1) flags `--new-pin`, `--keep-pin`, `--keep-backup`, `--rotate-pq`.
 `pqvolt <command> --help` shows the full text. `-e/--env` defaults to `default`; `-p/--project` is auto-detected
-(`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, else the directory name).
+(`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, else the directory name; a detected name that is empty
+or `machines` after cleanup is refused: give `-p`).
 
 ### Vault and secrets
 

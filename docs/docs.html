@@ -226,7 +226,7 @@ pqvolt vault policy --min-scheme hybrid</code>
                 <h2>Core Concepts</h2>
 
                 <h3>Projects</h3>
-                <p>A project is your application. pqvolt detects its name from <code>package.json</code>, <code>go.mod</code>, <code>Cargo.toml</code> or <code>pyproject.toml</code>, else the directory name. Override with <code>-p my-project</code>.</p>
+                <p>A project is your application. pqvolt detects its name from <code>package.json</code>, <code>go.mod</code>, <code>Cargo.toml</code> or <code>pyproject.toml</code>, else the directory name. Override with <code>-p my-project</code> (needed when the detected name is empty or <code>machines</code> after cleanup).</p>
 
                 <h3>Environments</h3>
                 <p>Environments (<code>default</code>, <code>staging</code>, <code>production</code>, ...) separate secrets and access. They are created on the first push. <code>-e</code> defaults to <code>default</code>.</p>
