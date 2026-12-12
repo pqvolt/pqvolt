@@ -108,6 +108,9 @@ func (v Vault) unwrap(env, machineID string, ck hybrid.ClassicalKey, pq hybrid.P
 	if ck == nil {
 		return nil, errors.New("unwrap: no classical key")
 	}
+	if err := checkWrapNames(env, machineID); err != nil {
+		return nil, fmt.Errorf("unwrap: %w", err)
+	}
 	data, err := os.ReadFile(v.wrapPath(env, machineID))
 	if err != nil {
 		return nil, err

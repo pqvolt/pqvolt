@@ -40,6 +40,20 @@ func (v Vault) wrapPath(env, machineID string) string {
 	return filepath.Join(v.WrappedKeysDir, env, machineID+".json")
 }
 
+// checkWrapNames refuses an environment or machine ID that is not one plain
+// path segment (empty, ".", "..", a separator, a control character) before
+// it names a wrap file (Aikido A8: every caller checks its names already;
+// this keeps the shared code safe on its own). The error never repeats the
+// value.
+func checkWrapNames(env, machineID string) error {
+	for _, n := range [...]struct{ kind, v string }{{"environment", env}, {"machine", machineID}} {
+		if n.v == "" || n.v == "." || n.v == ".." || !nameRE.MatchString(n.v) {
+			return fmt.Errorf("invalid %s name: it must be one path segment (no '/', '\\', control characters, '.' or '..')", n.kind)
+		}
+	}
+	return nil
+}
+
 // ListMachines returns the machines in MachinesDir, sorted by file name. The
 // hybrid and signed markers and files that are not machines (unparsable or without an id)
 // are skipped. A missing directory yields an empty list.
