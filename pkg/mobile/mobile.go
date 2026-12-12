@@ -126,9 +126,11 @@ func unlockKey(repoID, project, env string) string {
 }
 
 // Lock zeroes and forgets every unwrapped master key (the master-key slices
-// this Client holds; transient copies inside crypto calls are not tracked).
+// this Client holds; transient copies inside crypto calls are not tracked)
+// and drops the parsed icon packs.
 // An Unlock still running when Lock is called stores nothing.
 func (c *Client) Lock() {
+	clearIconCaches() // parsed icon packs from decrypted secrets
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 	c.epoch++

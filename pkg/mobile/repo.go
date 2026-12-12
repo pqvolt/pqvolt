@@ -20,6 +20,7 @@ import (
 	"github.com/iluxav/nvolt/pkg/core/keytags"
 	"github.com/iluxav/nvolt/pkg/core/members"
 	"github.com/iluxav/nvolt/pkg/core/model"
+	"github.com/iluxav/nvolt/pkg/core/pqvalue"
 	"github.com/iluxav/nvolt/pkg/core/seal"
 	"github.com/iluxav/nvolt/pkg/core/sign"
 	"github.com/iluxav/nvolt/pkg/core/trust"
@@ -54,6 +55,9 @@ type repoJSON struct {
 	ID   string `json:"id"`
 	URL  string `json:"url"`
 	Kind string `json:"kind"`
+	// Branch is the branch the clone is on (the branch last used; "" when
+	// unknown).
+	Branch string `json:"branch"`
 }
 
 func (c *Client) reposDir() string { return filepath.Join(c.dataDir, "repos") }
@@ -162,13 +166,34 @@ func detectKind(dir string) string {
 // same name). Credentials: see Client.auth (a host's own token only). The
 // vault kind (org or project) is detected from the clone. Adding an already
 // registered URL returns its existing ID.
+//
+// A repo without any commit (a new, empty repo) is started: a local
+// repository whose first commit (empty) is pushed to the remote's branch
+// "main", after which it is an empty org vault (Join writes the first
+// machine). The token needs write access for that.
 func (c *Client) AddRepo(url string) (string, error) {
-	return c.addRepo(url, "")
+	return c.addRepo(url, "", "")
+}
+
+// AddRepoOnBranch is AddRepo on branch of the repo ("" = the remote's default
+// branch): the branch picker of a project vault (a code repo with .nvolt/).
+// An org vault always uses the default branch: another branch is refused.
+// An empty repo is started on branch (default "main"). Adding an already
+// registered URL returns its ID and does not switch its branch
+// (SwitchBranch).
+func (c *Client) AddRepoOnBranch(url, branch string) (string, error) {
+	branch = strings.TrimSpace(branch)
+	if branch != "" {
+		if err := checkBranchName(branch); err != nil {
+			return "", err
+		}
+	}
+	return c.addRepo(url, "", branch)
 }
 
 // addRepo is AddRepo; a non-empty vaultID (checked by AddRepoWithVault) must
-// be the clone's signed vault ID and is pinned.
-func (c *Client) addRepo(url, vaultID string) (string, error) {
+// be the clone's signed vault ID and is pinned; branch "" = the default branch.
+func (c *Client) addRepo(url, vaultID, branch string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	url = strings.TrimSpace(url)
@@ -216,7 +241,7 @@ func (c *Client) addRepo(url, vaultID string) (string, error) {
 	if err := os.MkdirAll(c.reposDir(), 0o700); err != nil {
 		return "", err
 	}
-	if err := c.clone(url, dir); err != nil {
+	if err := c.cloneOrStart(url, dir, branch); err != nil {
 		os.RemoveAll(dir)
 		return "", err
 	}
@@ -238,8 +263,8 @@ func (c *Client) addRepo(url, vaultID string) (string, error) {
 	return id, nil
 }
 
-// ListRepos returns JSON [{"id","url","kind"}]; kind is "org" or "project",
-// re-detected from the clone.
+// ListRepos returns JSON [{"id","url","kind","branch"}]; kind is "org" or
+// "project", re-detected from the clone; branch is the branch the clone is on.
 func (c *Client) ListRepos() (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -249,7 +274,7 @@ func (c *Client) ListRepos() (string, error) {
 	}
 	out := []repoJSON{}
 	for _, r := range rs {
-		out = append(out, repoJSON{ID: r.ID, URL: r.URL, Kind: detectKind(c.repoDir(r.ID))})
+		out = append(out, repoJSON{ID: r.ID, URL: r.URL, Kind: detectKind(c.repoDir(r.ID)), Branch: currentBranch(c.repoDir(r.ID))})
 	}
 	return jsonString(out)
 }
@@ -490,37 +515,23 @@ func paths(v vaultops.Vault) *vault.Paths {
 // Reveal decrypts one secret. The environment must be unlocked. In a signed
 // vault the secret file is verified first (Signed.RevealSecret: member and
 // environment signatures, current key; the S2 "signed vault: ..." texts).
+// A typed value (OTP entry, icon pack, file, unknown pqvolt type) is
+// refused: it is never shown as text (see typed.go for its calls).
 func (c *Client) Reveal(repoID, project, environment, key string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !keyName.MatchString(key) {
-		return "", fmt.Errorf("invalid key name %q", key)
-	}
-	v, _, err := c.envVault(repoID, project, environment)
+	val, err := c.secretValue(repoID, project, environment, key)
 	if err != nil {
 		return "", err
 	}
-	sr, err := c.signedFor(repoID, project)
-	if err != nil {
-		return "", err
-	}
-	mk, _, err := c.masterKey(repoID, project, environment)
-	if err != nil {
-		return "", err
-	}
-	defer clear(mk)
-	if sr != nil {
-		val, err := sr.sv.RevealSecret(environment, key, mk)
-		if err != nil {
-			return "", err
+	if info := pqvalue.Type(val); info.Typed {
+		t := info.Type
+		if !info.Known {
+			t = ""
 		}
-		return val, sr.commit()
+		return "", errTyped(key, t)
 	}
-	es, err := vault.LoadEncryptedSecret(paths(v), environment, key)
-	if err != nil {
-		return "", err
-	}
-	return vault.DecryptSecret(mk, es)
+	return val, nil
 }
 
 // Put encrypts value under key in the local clone (Push publishes it). The
@@ -529,6 +540,11 @@ func (c *Client) Reveal(repoID, project, environment, key string) (string, error
 func (c *Client) Put(repoID, project, environment, key, value string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.put(repoID, project, environment, key, value)
+}
+
+// put is Put; the caller holds c.mu.
+func (c *Client) put(repoID, project, environment, key, value string) error {
 	if !keyName.MatchString(key) {
 		return fmt.Errorf("invalid key name %q", key)
 	}
@@ -559,6 +575,11 @@ func (c *Client) Put(repoID, project, environment, key, value string) error {
 func (c *Client) Delete(repoID, project, environment, key string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.deleteKey(repoID, project, environment, key)
+}
+
+// deleteKey is Delete; the caller holds c.mu.
+func (c *Client) deleteKey(repoID, project, environment, key string) error {
 	if !keyName.MatchString(key) {
 		return fmt.Errorf("invalid key name %q", key)
 	}

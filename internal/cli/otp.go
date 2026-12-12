@@ -388,123 +388,21 @@ type importEntry struct {
 	err  error
 }
 
-// parseImport reads import input: an Aegis JSON export, or lines of
-// otpauth-migration:// and otpauth:// URIs. It returns the accounts and
-// warnings (missing QR codes of a batch). A line that is no OTP URI fails
-// the whole input (its text is never printed).
+// parseImport is otp.ParseImport (shared with the apps' import).
 func parseImport(text string) ([]importEntry, []string, error) {
-	t := strings.TrimSpace(text)
-	if t == "" {
-		return nil, nil, errors.New("no input")
+	es, warns, err := otp.ParseImport(text)
+	if err != nil {
+		return nil, nil, err
 	}
-	var out []importEntry
-	if strings.HasPrefix(t, "{") {
-		es, err := otp.ParseAegis([]byte(t))
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, e := range es {
-			out = append(out, importEntry{e.Name, e.Key, e.Err})
-		}
-		return out, nil, nil
+	out := make([]importEntry, len(es))
+	for i, e := range es {
+		out[i] = importEntry{e.Name, e.Key, e.Err}
 	}
-	type batch struct {
-		size int
-		seen map[int]bool
-	}
-	batches := map[int]*batch{}
-	var uriWarn []string
-	for i, line := range strings.Split(t, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		switch {
-		case otp.IsMigrationURI(line):
-			m, err := otp.ParseMigrationURI(line)
-			if err != nil {
-				return nil, nil, fmt.Errorf("line %d: %w", i+1, err)
-			}
-			if m.BatchSize > 1 {
-				b := batches[m.BatchID]
-				if b == nil {
-					b = &batch{size: m.BatchSize, seen: map[int]bool{}}
-					batches[m.BatchID] = b
-				}
-				if b.seen[m.BatchIndex] {
-					return nil, nil, fmt.Errorf("line %d: QR code %d of %d given twice", i+1, m.BatchIndex+1, m.BatchSize)
-				}
-				b.seen[m.BatchIndex] = true
-			}
-			for _, e := range m.Entries {
-				out = append(out, importEntry{e.Name, e.Key, e.Err})
-			}
-		case otp.IsURI(line):
-			k, err := otp.Parse(line)
-			name := fmt.Sprintf("line %d", i+1)
-			if k != nil {
-				name = k.Name()
-				if extra := otp.UnknownParams(line); len(extra) > 0 {
-					uriWarn = append(uriWarn, fmt.Sprintf("line %d: ignored URI parameters: %s", i+1, strings.Join(extra, ", ")))
-				}
-			}
-			out = append(out, importEntry{name, k, err})
-		default:
-			return nil, nil, fmt.Errorf("line %d is not an otpauth:// or otpauth-migration:// URI", i+1)
-		}
-	}
-	var warn []string
-	for _, b := range batches {
-		if len(b.seen) < b.size {
-			var missing []string
-			for j := 0; j < b.size; j++ {
-				if !b.seen[j] {
-					missing = append(missing, fmt.Sprint(j+1))
-				}
-			}
-			warn = append(warn, fmt.Sprintf("the export has %d QR codes; QR code %s of %d not given: import it too", b.size, strings.Join(missing, ", "), b.size))
-		}
-	}
-	sort.Strings(warn)
-	return out, append(warn, uriWarn...), nil
+	return out, warns, nil
 }
 
-// keyPart is s in upper case with everything but letters and digits
-// turned into single '_'.
-func keyPart(s string) string {
-	var b strings.Builder
-	us := false
-	for _, r := range strings.ToUpper(s) {
-		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
-			b.WriteRune(r)
-			us = false
-		} else if !us && b.Len() > 0 {
-			b.WriteByte('_')
-			us = true
-		}
-	}
-	return strings.TrimRight(b.String(), "_")
-}
-
-// importKeyName is <prefix><ISSUER>_<ACCOUNT>, at most 100 characters.
-func importKeyName(prefix string, k *otp.Key) string {
-	parts := []string{}
-	if p := keyPart(k.Issuer); p != "" {
-		parts = append(parts, p)
-	}
-	if p := keyPart(k.Account); p != "" {
-		parts = append(parts, p)
-	}
-	n := strings.Join(parts, "_")
-	if n == "" {
-		n = "ENTRY"
-	}
-	n = prefix + n
-	if len(n) > 100 {
-		n = strings.TrimRight(n[:100], "_")
-	}
-	return n
-}
+// importKeyName is otp.ImportKeyName: <prefix><ISSUER>_<ACCOUNT>, at most 100 characters.
+func importKeyName(prefix string, k *otp.Key) string { return otp.ImportKeyName(prefix, k) }
 
 func runOTPImport(env, project, file, prefix string, dryRun bool) error {
 	if prefix != "" && !dotenv.ValidKey(prefix+"X") {

@@ -3,7 +3,6 @@ package mobile
 import (
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
@@ -127,54 +126,16 @@ func (c *Client) ImportDotEnv(repoID, project, environment, text string) error {
 
 // ExportDotEnv decrypts every secret of environment and returns it as .env
 // text, sorted by key, exactly as `pqvolt pull -w` writes it. The text holds
-// every value: the apps put it on the clipboard only (expiring), never on
-// screen or in logs. The environment must be unlocked. A secret that does not
-// decrypt fails the whole export (naming the key). An environment without
-// secrets is an error.
+// every plain value: the apps put it on the clipboard only (expiring), never
+// on screen or in logs. Typed values (OTP entries, icon packs, files,
+// unknown pqvolt values) are skipped as `pqvolt run` skips them; use
+// ExportDotEnvWithNote to show the skip note. The environment must be
+// unlocked. A secret that does not decrypt fails the whole export (naming
+// the key). An environment without secrets is an error.
 func (c *Client) ExportDotEnv(repoID, project, environment string) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	sr, err := c.signedFor(repoID, project)
+	r, err := c.ExportDotEnvWithNote(repoID, project, environment)
 	if err != nil {
 		return "", err
 	}
-	v, _, err := c.envVault(repoID, project, environment)
-	if err != nil {
-		return "", err
-	}
-	if sr != nil {
-		return c.exportDotEnvSigned(sr, repoID, project, environment)
-	}
-	mk, _, err := c.masterKey(repoID, project, environment)
-	if err != nil {
-		return "", err
-	}
-	defer clear(mk)
-	es, err := os.ReadDir(paths(v).GetSecretsPath(environment))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	out := map[string]string{}
-	for _, e := range es {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), secretSuffix) {
-			continue
-		}
-		key := strings.TrimSuffix(e.Name(), secretSuffix)
-		if !keyName.MatchString(key) {
-			continue // a file name that is no key name cannot inject a line (review 25.4 C-N3)
-		}
-		enc, err := vault.LoadEncryptedSecret(paths(v), environment, key)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", key, err)
-		}
-		val, err := vault.DecryptSecret(mk, enc)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", key, err)
-		}
-		out[key] = val
-	}
-	if len(out) == 0 {
-		return "", fmt.Errorf("no secrets in %s", environment)
-	}
-	return dotenv.Format(out)
+	return r.Text, nil
 }
