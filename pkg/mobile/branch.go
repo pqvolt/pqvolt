@@ -94,6 +94,10 @@ type branchesJSON struct {
 // a repo without any commit (AddRepo starts it). Same URL rules and tokens
 // as AddRepo; nothing is cloned.
 func (c *Client) ListRemoteBranches(url string) (string, error) {
+	// Under the repo lock like every git connection: an SSH rotation re-pin
+	// (ssh.go) writes repos.json from inside the connection.
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	u, err := checkRepoURL(strings.TrimSpace(url))
 	if err != nil {
 		return "", err

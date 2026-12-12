@@ -26,9 +26,26 @@ import (
 // repo in repos.json, only after the user accepted it: SSHHostKey shows it
 // (no key is sent), AcceptSSHHostKey takes the accepted key, and the next
 // AddRepo of that URL connects only to a server presenting exactly that key
-// and stores the pin with the repo. A changed host key is refused; there is
-// no way to replace a pin except removing and adding the repo again. No
-// system known_hosts, no ssh_config, no ssh-agent, no agent forwarding.
+// and stores the pin with the repo. No system known_hosts, no ssh_config,
+// no ssh-agent, no agent forwarding.
+//
+// Listed hosts (rc2 K2, user ruling "SSH host keys in the signed
+// release.json"): for github.com, ssh.github.com:443 and gitlab.com the
+// signed release-data.json (or the baseline built into the app,
+// releasedata.go) lists the host keys. A first connect to a listed host
+// pins the presented key without the confirm step when it is in that list
+// and is refused otherwise (AcceptSSHHostKey cannot override the list). A
+// pinned key that changes to another key in the list is re-pinned during
+// the sync, with a notice (TakeSSHNotices).
+//
+// A changed host key that is not in a list (any unlisted host, or a listed
+// host whose new key the app's list does not have) stops every sync with
+// an error wrapping errHostKeyChanged (user ruling "Changed SSH host key:
+// biometric confirm, no remove/re-add"). SSHHostKey shows the old and new
+// key; AcceptChangedSSHHostKey re-pins, only after it has checked that the
+// server still presents exactly that key. The app gates that call behind a
+// biometric confirm; no other call (AddRepo, Sync, AcceptSSHHostKey) ever
+// replaces a pin.
 
 const (
 	sshDefaultPort = 22
@@ -330,28 +347,31 @@ type sshHostKeyJSON struct {
 	Fingerprint string `json:"fingerprint"`
 	Key         string `json:"key"`
 	// Pinned is "" for a repo not added yet, else "same" or "changed"
-	// (the pin of the added repo; a changed key is refused by every sync).
+	// (the pin of the added repo; a changed key stops every sync until
+	// AcceptChangedSSHHostKey).
 	Pinned string `json:"pinned"`
+	// PinnedType and PinnedFingerprint: the pinned key, when "changed".
+	PinnedType        string `json:"pinned_type,omitempty"`
+	PinnedFingerprint string `json:"pinned_fingerprint,omitempty"`
+	// Listed: the signed release data (or the app's built-in copy) lists
+	// this host's keys. InList: the presented key is one of them, so a
+	// new repo is pinned without the confirm step (AddRepo directly) and a
+	// rotation is re-pinned with a notice. Listed and not InList: refused
+	// for a new repo; for an added repo the changed-key path above.
+	Listed bool `json:"listed"`
+	InList bool `json:"in_list"`
 }
 
 var errGotHostKey = errors.New("host key read")
 
-// SSHHostKey connects to the SSH server of url and returns its host key
-// without logging in (no key is sent) as JSON {"url","host","port","type",
-// "fingerprint","key","pinned"}: fingerprint "SHA256:...", key the
-// "<type> <base64>" line to pass to AcceptSSHHostKey after the user
-// confirmed the fingerprint, pinned "" (not added), "same" or "changed".
-// When the port is unreachable and the host serves SSH on port 443 too
-// (github.com, gitlab.com), the error names that URL (SSHAlternativeURL).
-func (c *Client) SSHHostKey(url string) (string, error) {
-	u, err := canonicalSSH(url)
-	if err != nil {
-		return "", err
-	}
+// readHostKey connects to u's SSH server and returns its host key without
+// logging in (aborts in the host key callback; no key is sent). algos
+// orders the host key algorithms asked for.
+func readHostKey(u sshURL, algos []string) (ssh.PublicKey, error) {
 	addr := sshAddr(u.host, u.port)
 	conn, err := net.DialTimeout("tcp", addr, sshTimeout)
 	if err != nil {
-		return "", sshDialErr(u, err)
+		return nil, sshDialErr(u, err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(sshTimeout))
@@ -359,7 +379,7 @@ func (c *Client) SSHHostKey(url string) (string, error) {
 	cfg := &ssh.ClientConfig{
 		Config:            ssh.Config{KeyExchanges: sshKex},
 		User:              u.user,
-		HostKeyAlgorithms: sshHostKeyAlgos,
+		HostKeyAlgorithms: algos,
 		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
 			got = k
 			return errGotHostKey
@@ -367,22 +387,90 @@ func (c *Client) SSHHostKey(url string) (string, error) {
 		Timeout: sshTimeout,
 	}
 	if _, _, _, err := ssh.NewClientConn(conn, addr, cfg); got == nil {
-		return "", fmt.Errorf("read the SSH host key of %s: %w", u.host, err)
+		return nil, fmt.Errorf("read the SSH host key of %s: %w", u.host, err)
 	}
 	if err := checkHostKeyType(got); err != nil {
+		return nil, err
+	}
+	return got, nil
+}
+
+// algosPreferring is sshHostKeyAlgos with the algorithms of key type typ
+// first ("" = unchanged).
+func algosPreferring(typ string) []string {
+	if typ == "" {
+		return sshHostKeyAlgos
+	}
+	first := hostKeyAlgos(typ)
+	out := append([]string(nil), first...)
+	for _, a := range sshHostKeyAlgos {
+		if !containsString(first, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func containsString(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// SSHHostKey connects to the SSH server of url and returns its host key
+// without logging in (no key is sent) as JSON {"url","host","port","type",
+// "fingerprint","key","pinned","pinned_type","pinned_fingerprint","listed",
+// "in_list"}: fingerprint "SHA256:...", key the "<type> <base64>" line to
+// pass to AcceptSSHHostKey after the user confirmed the fingerprint (not
+// needed when in_list), or to AcceptChangedSSHHostKey for an added repo
+// whose pin is "changed"; pinned "" (not added), "same" or "changed".
+// When the port is unreachable and the host serves SSH on port 443 too
+// (github.com, gitlab.com), the error names that URL (SSHAlternativeURL).
+func (c *Client) SSHHostKey(url string) (string, error) {
+	u, err := canonicalSSH(url)
+	if err != nil {
+		return "", err
+	}
+	pin, pinned, err := c.registeredPin(u.canon)
+	if err != nil {
+		return "", err
+	}
+	typ := ""
+	if pinned {
+		typ = pin.Type()
+	}
+	got, err := readHostKey(u, algosPreferring(typ))
+	if err != nil {
+		return "", err
+	}
+	listed, err := c.listedHostKeys(u)
+	if err != nil {
 		return "", err
 	}
 	out := sshHostKeyJSON{URL: u.canon, Host: u.host, Port: u.port, Type: got.Type(),
-		Fingerprint: ssh.FingerprintSHA256(got), Key: authorizedLine(got)}
-	if pin, ok, err := c.registeredPin(u.canon); err != nil {
-		return "", err
-	} else if ok {
+		Fingerprint: ssh.FingerprintSHA256(got), Key: authorizedLine(got),
+		Listed: len(listed) > 0, InList: keyIn(listed, got)}
+	if pinned {
 		out.Pinned = "changed"
 		if bytes.Equal(pin.Marshal(), got.Marshal()) {
 			out.Pinned = "same"
+		} else {
+			out.PinnedType, out.PinnedFingerprint = pin.Type(), ssh.FingerprintSHA256(pin)
 		}
 	}
 	return jsonString(out)
+}
+
+func keyIn(list []ssh.PublicKey, k ssh.PublicKey) bool {
+	for _, x := range list {
+		if bytes.Equal(x.Marshal(), k.Marshal()) {
+			return true
+		}
+	}
+	return false
 }
 
 func authorizedLine(k ssh.PublicKey) string {
@@ -394,7 +482,9 @@ func authorizedLine(k ssh.PublicKey) string {
 // ListRemoteBranches of url connects only to a server presenting exactly
 // that key, and AddRepo stores it as the repo's pin. Held in memory until
 // then. For a repo already added, the same key is a no-op and another key
-// is refused (a pinned host key is never replaced).
+// is refused (a changed key: AcceptChangedSSHHostKey). For a listed host
+// (SSHHostKey "listed") only a key in the list is accepted; no accept step
+// is needed for those.
 func (c *Client) AcceptSSHHostKey(url, key string) error {
 	u, err := canonicalSSH(url)
 	if err != nil {
@@ -408,11 +498,18 @@ func (c *Client) AcceptSSHHostKey(url, key string) error {
 	if err != nil {
 		return err
 	}
+	listed, err := c.listedHostKeys(u)
+	if err != nil {
+		return err
+	}
 	if ok {
 		if !bytes.Equal(pin.Marshal(), k.Marshal()) {
-			return hostKeyChangedErr(u.host, pin, k)
+			return &hostKeyChangedError{host: u.host, pinned: pin, got: k, listed: len(listed) > 0}
 		}
 		return nil
+	}
+	if len(listed) > 0 && !keyIn(listed, k) {
+		return notInListErr(u.host, k)
 	}
 	c.credMu.Lock()
 	defer c.credMu.Unlock()
@@ -456,22 +553,6 @@ func (c *Client) registeredPin(canon string) (ssh.PublicKey, bool, error) {
 	return nil, false, nil
 }
 
-// hostKeyPin is the key a connection to canon must see: the added repo's
-// pin, else the key accepted with AcceptSSHHostKey.
-func (c *Client) hostKeyPin(canon string) (ssh.PublicKey, error) {
-	pin, ok, err := c.registeredPin(canon)
-	if err != nil || ok {
-		return pin, err
-	}
-	c.credMu.Lock()
-	line, ok := c.sshAccepted[canon]
-	c.credMu.Unlock()
-	if !ok {
-		return nil, errors.New("the SSH host key of this server was not accepted yet (SSHHostKey, then AcceptSSHHostKey)")
-	}
-	return parseHostKey(line)
-}
-
 // acceptedHostKey is the AcceptSSHHostKey line for canon ("" if none).
 func (c *Client) acceptedHostKey(canon string) string {
 	c.credMu.Lock()
@@ -487,19 +568,44 @@ func (c *Client) hasSSHKey(canon string) bool {
 
 var errHostKeyChanged = errors.New("SSH host key changed")
 
-func hostKeyChangedErr(host string, pinned, got ssh.PublicKey) error {
-	return fmt.Errorf("%w: %s presented %s %s, but this repo pinned %s %s; refused (if the host really replaced its key, check the new fingerprint with the host, then remove the repo and add it again)",
-		errHostKeyChanged, host, got.Type(), ssh.FingerprintSHA256(got), pinned.Type(), ssh.FingerprintSHA256(pinned))
+// hostKeyChangedError: an added repo's server presented another host key
+// than the pinned one, and the key is in no signed list (wraps
+// errHostKeyChanged). The sync stops; SSHHostKey shows both keys and
+// AcceptChangedSSHHostKey re-pins after the user confirmed.
+type hostKeyChangedError struct {
+	host        string
+	pinned, got ssh.PublicKey
+	listed      bool // the host has a signed key list, and got is not in it
+}
+
+func (e *hostKeyChangedError) Error() string {
+	why := ""
+	if e.listed {
+		why = " The new key is NOT in the signed list of this host's keys (update the app's release data, or check the fingerprint with the host)."
+	}
+	return fmt.Sprintf("%s: %s presented %s %s, but this repo pinned %s %s; the sync stopped.%s Accept the new key only after checking its fingerprint with the host (SSHHostKey, then AcceptChangedSSHHostKey).",
+		errHostKeyChanged, e.host, e.got.Type(), ssh.FingerprintSHA256(e.got), e.pinned.Type(), ssh.FingerprintSHA256(e.pinned), why)
+}
+
+func (e *hostKeyChangedError) Unwrap() error { return errHostKeyChanged }
+
+func notInListErr(host string, k ssh.PublicKey) error {
+	return fmt.Errorf("SSH host key of %s (%s %s) is not in the signed list of its host keys: refused", host, k.Type(), ssh.FingerprintSHA256(k))
 }
 
 // sshAuth is go-git's SSH auth for one repo: the repo's own key, the pinned
-// host key, nothing else (no agent, no known_hosts, no other method).
+// host key (or the listed keys), nothing else (no agent, no known_hosts, no
+// other method).
 type sshAuth struct {
+	c      *Client
+	canon  string
 	user   string
 	host   string
 	signer ssh.Signer
-	pin    ssh.PublicKey
-	err    error // why no connection may be made
+	pin    ssh.PublicKey   // the added repo's pin, or the accepted key; nil: listed host, first connect
+	pinned bool            // pin is the added repo's (repos.json)
+	listed []ssh.PublicKey // the verified-or-built-in keys of this host (nil: unlisted)
+	err    error           // why no connection may be made
 }
 
 func (a *sshAuth) Name() string { return gitssh.PublicKeysName }
@@ -513,20 +619,143 @@ func (a *sshAuth) ClientConfig() (*ssh.ClientConfig, error) {
 	if a.err != nil {
 		return nil, a.err
 	}
-	pin, host := a.pin, a.host
+	var algos []string
+	if a.pin != nil {
+		algos = hostKeyAlgos(a.pin.Type())
+	}
+	for _, k := range a.listed {
+		for _, x := range hostKeyAlgos(k.Type()) {
+			if !containsString(algos, x) {
+				algos = append(algos, x)
+			}
+		}
+	}
 	return &ssh.ClientConfig{
 		Config:            ssh.Config{KeyExchanges: sshKex},
 		User:              a.user,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(a.signer)},
-		HostKeyAlgorithms: hostKeyAlgos(pin.Type()),
-		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
-			if !bytes.Equal(k.Marshal(), pin.Marshal()) {
-				return hostKeyChangedErr(host, pin, k)
-			}
-			return nil
-		},
-		Timeout: sshTimeout,
+		HostKeyAlgorithms: algos,
+		HostKeyCallback:   func(_ string, _ net.Addr, k ssh.PublicKey) error { return a.checkHostKey(k) },
+		Timeout:           sshTimeout,
 	}, nil
+}
+
+// checkHostKey is the one host key decision of a git connection.
+func (a *sshAuth) checkHostKey(k ssh.PublicKey) error {
+	inList := keyIn(a.listed, k)
+	switch {
+	case !a.pinned && len(a.listed) > 0:
+		// First connect to a listed host: the list decides (an accepted key
+		// cannot widen it).
+		if !inList {
+			return notInListErr(a.host, k)
+		}
+		a.c.setAccepted(a.canon, k)
+		return nil
+	case a.pin != nil && bytes.Equal(k.Marshal(), a.pin.Marshal()):
+		return nil
+	case a.pinned && inList:
+		// A listed host rotated to a key in the signed list.
+		if err := a.c.repinListed(a.canon, a.host, a.pin, k); err != nil {
+			return err
+		}
+		a.pin = k
+		return nil
+	case a.pinned:
+		return &hostKeyChangedError{host: a.host, pinned: a.pin, got: k, listed: len(a.listed) > 0}
+	}
+	// A repo not added yet: the server is not the one the user accepted.
+	return fmt.Errorf("%w: %s presented %s %s, not the accepted %s %s; refused",
+		errHostKeyChanged, a.host, k.Type(), ssh.FingerprintSHA256(k), a.pin.Type(), ssh.FingerprintSHA256(a.pin))
+}
+
+// setAccepted records the listed key a first connect saw (AddRepo pins it).
+func (c *Client) setAccepted(canon string, k ssh.PublicKey) {
+	c.credMu.Lock()
+	defer c.credMu.Unlock()
+	c.sshAccepted[canon] = authorizedLine(k)
+}
+
+// repinListed replaces the pin of the added repo canon with k (a key in the
+// verified list) and queues a notice. Runs inside a git connection, while
+// the operation holds c.mu (every SSH connection of an added repo does).
+func (c *Client) repinListed(canon, host string, old, k ssh.PublicKey) error {
+	if err := c.setPin(canon, k); err != nil {
+		return err
+	}
+	c.credMu.Lock()
+	defer c.credMu.Unlock()
+	c.sshNotices = append(c.sshNotices, fmt.Sprintf("%s's SSH host key changed (confirmed by the signed release): pinned %s %s, now %s %s",
+		host, old.Type(), ssh.FingerprintSHA256(old), k.Type(), ssh.FingerprintSHA256(k)))
+	return nil
+}
+
+// setPin writes k as the pin of the added repo with URL canon.
+func (c *Client) setPin(canon string, k ssh.PublicKey) error {
+	rs, err := c.loadRepos()
+	if err != nil {
+		return err
+	}
+	for i := range rs {
+		if sameURL(rs[i].URL, canon) {
+			rs[i].SSHHostKey = authorizedLine(k)
+			return c.saveRepos(rs)
+		}
+	}
+	return fmt.Errorf("%s is not an added repo", canon)
+}
+
+// TakeSSHNotices returns and clears the notices of host key rotations that
+// were re-pinned because the new key is in the signed list (JSON list of
+// strings, [] when none). The app shows them after a sync.
+func (c *Client) TakeSSHNotices() (string, error) {
+	c.credMu.Lock()
+	n := c.sshNotices
+	c.sshNotices = nil
+	c.credMu.Unlock()
+	if n == nil {
+		n = []string{}
+	}
+	return jsonString(n)
+}
+
+// AcceptChangedSSHHostKey replaces the pinned host key of the added SSH
+// repo url with key (the "key" SSHHostKey showed with pinned "changed"),
+// after the user confirmed the new fingerprint. The app MUST gate this call
+// behind a biometric confirm (user ruling "Changed SSH host key: biometric
+// confirm"). It connects again and re-pins only when the server presents
+// exactly key (no login; nothing else is sent); otherwise nothing changes.
+// The same key as the pin is a no-op. No other call replaces a pin.
+func (c *Client) AcceptChangedSSHHostKey(url, key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, err := canonicalSSH(url)
+	if err != nil {
+		return err
+	}
+	k, err := parseHostKey(key)
+	if err != nil {
+		return err
+	}
+	pin, ok, err := c.registeredPin(u.canon)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("this SSH repo is not added: use AcceptSSHHostKey for a new repo")
+	}
+	if bytes.Equal(pin.Marshal(), k.Marshal()) {
+		return nil
+	}
+	got, err := readHostKey(u, hostKeyAlgos(k.Type()))
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(got.Marshal(), k.Marshal()) {
+		return fmt.Errorf("%s now presents %s %s, not the key you confirmed (%s %s); the pin was not changed",
+			u.host, got.Type(), ssh.FingerprintSHA256(got), k.Type(), ssh.FingerprintSHA256(k))
+	}
+	return c.setPin(u.canon, k)
 }
 
 // sshAuthFor builds the auth for SSH repo URL raw; a missing key or host
@@ -536,7 +765,7 @@ func (c *Client) sshAuthFor(raw string) *sshAuth {
 	if err != nil {
 		return &sshAuth{err: err}
 	}
-	a := &sshAuth{user: u.user, host: u.host}
+	a := &sshAuth{c: c, canon: u.canon, user: u.user, host: u.host}
 	c.credMu.Lock()
 	a.signer = c.sshKeys[u.canon]
 	c.credMu.Unlock()
@@ -544,9 +773,21 @@ func (c *Client) sshAuthFor(raw string) *sshAuth {
 		a.err = fmt.Errorf("no SSH key set for %s (the app sets the repo's deploy key with SetSSHKey after unlock)", u.canon)
 		return a
 	}
-	a.pin, a.err = c.hostKeyPin(u.canon)
+	if a.listed, a.err = c.listedHostKeys(u); a.err != nil {
+		return a
+	}
+	if a.pin, a.pinned, a.err = c.registeredPin(u.canon); a.err != nil || a.pinned {
+		return a
+	}
+	if line := c.acceptedHostKey(u.canon); line != "" {
+		a.pin, a.err = parseHostKey(line)
+	} else if len(a.listed) == 0 {
+		a.err = errNotAccepted
+	}
 	return a
 }
+
+var errNotAccepted = errors.New("the SSH host key of this server was not accepted yet (SSHHostKey, then AcceptSSHHostKey)")
 
 // SSHAlternativeURL returns the port-443 SSH URL for an SSH repo URL on
 // github.com (ssh.github.com:443) or gitlab.com (altssh.gitlab.com:443),

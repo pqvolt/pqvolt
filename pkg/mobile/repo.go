@@ -49,8 +49,10 @@ type repoEntry struct {
 	// signed now).
 	SignedAtAdd bool `json:"signed_at_add,omitempty"`
 	// SSHHostKey is the pinned host key ("<type> <base64>") of an SSH repo,
-	// accepted by the user (AcceptSSHHostKey) before the first clone. Every
-	// connection must see exactly this key; it is never replaced.
+	// accepted by the user (AcceptSSHHostKey) before the first clone, or in
+	// the signed list of a listed host. Every connection must see exactly
+	// this key; it is replaced only by a rotation to a key in the signed
+	// list or by AcceptChangedSSHHostKey.
 	SSHHostKey string `json:"ssh_host_key,omitempty"`
 }
 
@@ -173,7 +175,9 @@ func detectKind(dir string) string {
 // "<host>_<owner>_<repo>" for other hosts (no clash with a GitHub repo of the
 // same name). SSH URLs (git@host:owner/repo.git, ssh://...) need the repo's
 // deploy key (SetSSHKey) and a host key the user accepted
-// (SSHHostKey, AcceptSSHHostKey) first; that key is pinned with the repo
+// (SSHHostKey, AcceptSSHHostKey) first, except on a listed host
+// (github.com, ssh.github.com:443, gitlab.com: the signed release data)
+// whose key is in the list; that key is pinned with the repo
 // (repos.json "ssh_host_key"). Credentials: see Client.auth (a host's own
 // token or the repo's own deploy key only). The
 // vault kind (org or project) is detected from the clone. Adding an already
@@ -257,8 +261,16 @@ func (c *Client) addRepo(url, vaultID, branch string) (string, error) {
 		}
 	}
 	if isSSHURL(url) {
-		if sshPin == "" {
-			return "", errors.New("the SSH host key of this server was not accepted yet (SSHHostKey, then AcceptSSHHostKey)")
+		u, err := canonicalSSH(url)
+		if err != nil {
+			return "", err
+		}
+		listed, err := c.listedHostKeys(u)
+		if err != nil {
+			return "", err
+		}
+		if sshPin == "" && len(listed) == 0 {
+			return "", errNotAccepted
 		}
 		if !c.hasSSHKey(url) {
 			return "", fmt.Errorf("no SSH key set for %s (GenerateSSHKey, add the public key as a deploy key, then SetSSHKey)", url)
@@ -274,6 +286,13 @@ func (c *Client) addRepo(url, vaultID, branch string) (string, error) {
 	if err := c.cloneOrStart(url, dir, branch); err != nil {
 		os.RemoveAll(dir)
 		return "", err
+	}
+	if isSSHURL(url) {
+		// A listed host: the key the clone saw (in the signed list).
+		if sshPin = c.acceptedHostKey(url); sshPin == "" {
+			os.RemoveAll(dir)
+			return "", errNotAccepted
+		}
 	}
 	e := repoEntry{ID: id, URL: url, Kind: detectKind(dir), VaultID: vaultID, SSHHostKey: sshPin}
 	if v, _, err := c.vaultForEntry(&e, ""); err == nil {
