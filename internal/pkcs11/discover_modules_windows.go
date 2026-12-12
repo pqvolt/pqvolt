@@ -5,9 +5,10 @@ package pkcs11
 import (
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/iluxav/nvolt/internal/libtrust"
 )
 
 // DetectModules discovers PKCS#11 provider libraries on Windows. There is no
@@ -26,6 +27,9 @@ func DetectModules() []DiscoveredModule {
 		}
 		if _, err := os.Stat(path); err != nil {
 			return
+		}
+		if libtrust.Check(path) != nil {
+			return // network path, or owned by another account (review L21)
 		}
 		key := cleanModuleKey(path)
 		if seen[key] {
@@ -122,13 +126,12 @@ func readRegistryInstallDir(path string) (string, bool) {
 	return "", false
 }
 
-// looksLikePath reports whether v resembles a Windows filesystem path (a
-// drive-letter path like C:\... or a UNC path like \\host\share).
+// looksLikePath reports whether v resembles a local Windows filesystem path
+// (a drive-letter path like C:\...). UNC paths are not accepted: a registry
+// value is writable by whoever installed the key, and a network share is
+// not a place to load a module from (review L21).
 func looksLikePath(v string) bool {
-	if len(v) >= 3 && v[1] == ':' && (v[2] == '\\' || v[2] == '/') {
-		return true
-	}
-	return strings.HasPrefix(v, `\\`)
+	return len(v) >= 3 && v[1] == ':' && (v[2] == '\\' || v[2] == '/')
 }
 
 // envModuleCandidates builds well-known PKCS#11 DLL paths from the Program

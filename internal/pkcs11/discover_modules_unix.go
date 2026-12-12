@@ -5,7 +5,13 @@ package pkcs11
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/iluxav/nvolt/internal/libtrust"
 )
+
+// moduleTrusted is the ownership check an autodetected module must pass
+// (review L21); tests replace it.
+var moduleTrusted = libtrust.Check
 
 // p11KitProxyCandidates lists the common install paths of the p11-kit proxy
 // module. When present, the proxy transparently exposes every token that any
@@ -41,6 +47,9 @@ func detectModulesUnix(proxyCandidates, pathCandidates []string) []DiscoveredMod
 		if _, err := os.Stat(path); err != nil {
 			continue
 		}
+		if moduleTrusted(path) != nil {
+			continue // owned or writable by another account: never offered, never loaded
+		}
 		key := cleanModuleKey(path)
 		if seen[key] {
 			continue
@@ -59,6 +68,9 @@ func detectModulesUnix(proxyCandidates, pathCandidates []string) []DiscoveredMod
 	for _, path := range pathCandidates {
 		if _, err := os.Stat(path); err != nil {
 			continue
+		}
+		if moduleTrusted(path) != nil {
+			continue // owned or writable by another account: never offered, never loaded
 		}
 		key := cleanModuleKey(path)
 		if seen[key] {

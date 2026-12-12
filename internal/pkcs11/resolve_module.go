@@ -31,9 +31,15 @@ func DefaultModulePath() (string, error) {
 // file by Open on load); it is passed through unchanged like any other path.
 func ResolveModulePath(flagValue string) (string, error) {
 	if flagValue != "" {
+		if err := CheckModulePath(flagValue); err != nil {
+			return "", err
+		}
 		return flagValue, nil
 	}
 	if env := os.Getenv("NVOLT_PKCS11_MODULE"); env != "" {
+		if err := CheckModulePath(env); err != nil {
+			return "", fmt.Errorf("NVOLT_PKCS11_MODULE: %w", err)
+		}
 		return env, nil
 	}
 	path, err := DefaultModulePath()

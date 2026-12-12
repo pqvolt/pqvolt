@@ -219,6 +219,28 @@ func tokenNeedsInit(flags uintptr) bool {
 	return flags&CKF_TOKEN_INITIALIZED == 0 || flags&CKF_USER_PIN_INITIALIZED == 0
 }
 
+// ErrTokenAlreadyInitialized: the token was initialized by someone (its SO PIN
+// is set) but has no user PIN. C_InitToken with a guessed SO PIN would wipe it
+// when the guess is right and burn an SO-PIN try (possibly locking the card
+// for good) when it is wrong, so pqvolt never runs it on such a token (review
+// L22).
+var ErrTokenAlreadyInitialized = errors.New("the token is already initialized but has no user PIN")
+
+// refuseInitOfInitializedToken is the strict L22 rule: only a token that has
+// never been initialized (CKF_TOKEN_INITIALIZED clear) gets C_InitToken. An
+// initialized token without a user PIN is refused, with the way out named.
+// The built-in sealed module is exempt: its token store is pqvolt's own, and a
+// fresh store may carry CKF_TOKEN_INITIALIZED before its first user PIN.
+func refuseInitOfInitializedToken(flags uintptr, sealedWolf bool) error {
+	if flags&CKF_TOKEN_INITIALIZED == 0 || sealedWolf {
+		return nil
+	}
+	return fmt.Errorf("%w: pqvolt does not re-initialize it (that would wipe the token, or use up an SO PIN try with a wrong guess); "+
+		"set the user PIN with the token's own tool as the security officer (for example `pkcs11-tool --init-pin`, "+
+		"`softhsm2-util --init-pin`, or ykman for a YubiKey), or initialize the token yourself on purpose, then retry",
+		ErrTokenAlreadyInitialized)
+}
+
 // CK_SLOT_INFO.flags: CKF_HW_SLOT says the slot is a hardware slot (a reader,
 // a device), as opposed to a software token such as SoftHSM (rc2 item 24 D).
 const CKF_HW_SLOT uintptr = 0x00000004
