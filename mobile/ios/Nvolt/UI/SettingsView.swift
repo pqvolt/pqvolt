@@ -77,6 +77,7 @@ struct SettingsView: View {
                 Text("Reads the code from `pqvolt mobile link --repo <owner/repo> [--with-token]`. "
                     + "You confirm the repo, and whether a token is stored, before anything is saved.")
             }
+            ReleaseDataSection()
             DeviceIconPacksSection()
             AppLockSection()
             Section("About") {

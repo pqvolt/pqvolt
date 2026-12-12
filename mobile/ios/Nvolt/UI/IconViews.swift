@@ -367,6 +367,8 @@ struct DeviceIconPacksSection: View {
             Button { pick = true } label: { Label("Add icon pack…", systemImage: "square.and.arrow.down") }
                 .disabled(model.isBusy)
                 .accessibilityIdentifier("addDevicePackButton")
+            NavigationLink(value: Route.morePacks) { Label("Get more icon packs", systemImage: "arrow.down.circle") }
+                .accessibilityIdentifier("morePacksLink")
         } header: {
             Text("Icon packs")
         } footer: {

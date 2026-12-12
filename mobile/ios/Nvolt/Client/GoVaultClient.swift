@@ -556,6 +556,28 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
         try await run { c in try Self.decode(SSHHostKeyInfo.self, Self.string { c.sshHostKey(url, error: $0) }) }
     }
 
+    func setAppFamily(_ family: String, build: String) throws { try client.setAppFamily(family, build: build) }
+
+    func fetchReleaseData(channel: String) async throws -> ReleaseDataResult {
+        try await run { c in try Self.decode(ReleaseDataResult.self, Self.string { c.fetchReleaseData(channel, error: $0) }) }
+    }
+
+    func takeSSHNotices() throws -> [String] {
+        try Self.decode([String].self, Self.string { client.takeSSHNotices($0) })
+    }
+
+    func acceptChangedSSHHostKey(_ url: String, key: String) async throws {
+        try await run { c in try c.acceptChangedSSHHostKey(url, key: key) }
+    }
+
+    func listDownloadableIconPacks() async throws -> [DownloadablePack] {
+        try await run { c in try Self.decode([DownloadablePack].self, Self.string { c.listDownloadableIconPacks($0) }) }
+    }
+
+    func downloadIconPack(uuid: String) async throws -> IconPackInfo {
+        try await run { c in try Self.decode(IconPackInfo.self, Self.string { c.downloadIconPack(uuid, error: $0) }) }
+    }
+
     func acceptSSHHostKey(_ url: String, key: String) async throws {
         try await run { c in try c.acceptSSHHostKey(url, key: key) }
     }

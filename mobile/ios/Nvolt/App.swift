@@ -126,6 +126,7 @@ struct RootView: View {
                         case .exportOTP(let repo, let project): ExportOTPView(repo: repo, project: project).repoActionsToolbar(repo)
                         case .iconPacks(let ref): IconPacksView(ref: ref).repoActionsToolbar(ref.repo)
                         case .branches(let repo): BranchesView(repo: repo).repoActionsToolbar(repo)
+                        case .morePacks: MorePacksView()
                         }
                     }
                     .readableWidth()
@@ -135,6 +136,10 @@ struct RootView: View {
         .safeAreaInset(edge: .bottom) { MessageBanner().frame(maxWidth: 760) }
         // AP7: the dev family's DEV marker on every screen.
         .devFamilyMarker()
+        // K2: a sync stopped on a changed SSH host key.
+        .sheet(isPresented: Binding(get: { model.pendingHostKey != nil }, set: { if !$0 { model.cancelHostKeyChange() } })) {
+            if let c = model.pendingHostKey { HostKeyChangedSheet(change: c).environment(model) }
+        }
         // One sheet for the whole QR flow: scanner, then confirmation.
         .sheet(isPresented: Binding(get: { model.scanning || model.pendingLink != nil },
                                     set: { if !$0 { model.cancelOnboarding() } })) {
