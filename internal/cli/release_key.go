@@ -19,9 +19,10 @@ import (
 // and release.yml (dev builds) use it, users do not.
 var releaseKeyCmd = &cobra.Command{
 	Use:    "release-key",
-	Short:  "Release signing key (maintainers): generate, sign release.json, verify",
+	Short:  "Release signing key (maintainers): generate, sign release.json and release-data.json, verify",
 	Hidden: true,
-	Long: `Maintainers' tool for the release.json signature that self-update checks.
+	Long: `Maintainers' tool for the release.json signature that self-update checks and
+the release-data.json signature the apps check.
 
   generate --out FILE     new hybrid key (Ed25519 + ML-DSA-65); the private key
                           goes to FILE (mode 0600, never printed), the public key
@@ -36,7 +37,15 @@ var releaseKeyCmd = &cobra.Command{
                           pqvolt-android.apk), then sign it
   verify (--family release|dev | --key FILE) RELEASE_JSON
                           check RELEASE_JSON.sig against the keys compiled into
-                          this pqvolt for that family, or against FILE's key`,
+                          this pqvolt for that family, or against FILE's key
+  sign-data --key FILE --release TAG [--from UNSIGNED_DATA] RELEASE_DATA
+                          (the signer) write RELEASE_DATA (= UNSIGNED_DATA, e.g.
+                          release-data-unsigned.json, in the canonical layout)
+                          and RELEASE_DATA.sig (label pqvolt/release-data/v1);
+                          only a valid schema-1 release-data.json for release TAG
+  verify-data (--family release|dev | --key FILE) RELEASE_DATA
+                          check RELEASE_DATA.sig and RELEASE_DATA (strict);
+                          with --family also that it is that family's data`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 }
@@ -96,6 +105,24 @@ var releaseKeyVerifyCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return releaseKeyVerify(cmd.OutOrStdout(), releaseKeyFamily, releaseKeyFile, args[0])
+	},
+}
+
+var releaseKeySignDataCmd = &cobra.Command{
+	Use:   "sign-data --key FILE --release TAG [--from UNSIGNED_DATA] RELEASE_DATA",
+	Short: "Sign a release-data.json (writes RELEASE_DATA.sig)",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return releaseKeySignData(cmd.OutOrStdout(), releaseKeyFile, releaseKeyFrom, args[0], releaseKeyTag)
+	},
+}
+
+var releaseKeyVerifyDataCmd = &cobra.Command{
+	Use:   "verify-data (--family release|dev | --key FILE) RELEASE_DATA",
+	Short: "Verify RELEASE_DATA.sig and RELEASE_DATA",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return releaseKeyVerifyData(cmd.OutOrStdout(), releaseKeyFamily, releaseKeyFile, args[0])
 	},
 }
 
@@ -264,15 +291,153 @@ func releaseKeyVerify(out io.Writer, family, keyPath, file string) error {
 	return nil
 }
 
+// parseDataForRelease reads file as a valid release-data.json for release
+// tag (the caller's expectation, never taken from the file).
+func parseDataForRelease(file, tag string) (*release.ReleaseData, []byte, error) {
+	if tag == "" {
+		return nil, nil, errors.New("--release TAG is required (the release this release-data.json must be for)")
+	}
+	data, err := readCapped(file, release.MaxDataSize)
+	if err != nil {
+		return nil, nil, err
+	}
+	d, err := release.ParseData(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w; not signing it", file, err)
+	}
+	if d.Release != tag {
+		return nil, nil, fmt.Errorf("%s is for release %s, not %s; not signing it", file, d.Release, tag)
+	}
+	return d, data, nil
+}
+
+func readCapped(file string, max int64) ([]byte, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, fmt.Errorf("%s is larger than %d bytes", file, max)
+	}
+	return data, nil
+}
+
+// writeAtomic writes b to path through path.tmp.
+func writeAtomic(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// releaseKeySignData signs out (after writing it from from, in the
+// canonical layout, when from is set): only a valid release-data.json for
+// release tag is ever signed.
+func releaseKeySignData(w io.Writer, keyPath, from, out, tag string) error {
+	if keyPath == "" {
+		return errors.New("--key FILE is required")
+	}
+	src := out
+	if from != "" {
+		src = from
+	}
+	d, data, err := parseDataForRelease(src, tag)
+	if err != nil {
+		return err
+	}
+	k, err := release.LoadSigningKey(keyPath)
+	if err != nil {
+		return err
+	}
+	defer k.Wipe()
+	if from != "" {
+		data = d.Marshal()
+		if err := writeAtomic(out, data); err != nil {
+			return err
+		}
+	}
+	sig, err := release.SignReleaseData(k, data)
+	if err != nil {
+		return err
+	}
+	if _, err := release.VerifyReleaseDataSig([]sign.PublicKey{k.Public()}, data, sig); err != nil {
+		return err
+	}
+	if err := writeAtomic(out+".sig", sig); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "Signed %s (release %s, %s) with %s: %s.sig\n", out, d.Release, d.Build, k.Public().Fingerprint(), out)
+	return nil
+}
+
+func releaseKeyVerifyData(w io.Writer, family, keyPath, file string) error {
+	var keys []sign.PublicKey
+	switch {
+	case family != "" && keyPath != "":
+		return errors.New("--family and --key are exclusive")
+	case keyPath != "":
+		k, err := release.LoadSigningKey(keyPath)
+		if err != nil {
+			return err
+		}
+		keys = []sign.PublicKey{k.Public()}
+		k.Wipe()
+	case family == "release" || family == "dev":
+		var err error
+		if keys, err = release.KeysFor(release.Family(family)); err != nil {
+			return err
+		}
+	default:
+		return errors.New("--family release|dev or --key FILE is required")
+	}
+	data, err := readCapped(file, release.MaxDataSize)
+	if err != nil {
+		return err
+	}
+	sig, err := readCapped(file+".sig", release.MaxSigSize)
+	if err != nil {
+		return err
+	}
+	// The signature first, then the strict parse (VerifyDataWithKeys).
+	fp, err := release.VerifyReleaseDataSig(keys, data, sig)
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	var d *release.ReleaseData
+	if family != "" {
+		d, err = release.VerifyDataWithKeys(keys, data, sig, release.Family(family), "")
+	} else {
+		d, err = release.ParseData(data)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	fmt.Fprintf(w, "OK: %s.sig verifies (key %s); release %s, %s, %d hosts, %d icon packs\n", file, fp, d.Release, d.Build, len(d.SSHHostKeys), len(d.IconPacks))
+	return nil
+}
+
 func init() {
 	releaseKeyGenerateCmd.Flags().StringVar(&releaseKeyOut, "out", "", "File for the private key (created with mode 0600; never overwritten)")
-	for _, c := range []*cobra.Command{releaseKeyPublicCmd, releaseKeySignCmd, releaseKeyVerifyCmd} {
+	for _, c := range []*cobra.Command{releaseKeyPublicCmd, releaseKeySignCmd, releaseKeyVerifyCmd, releaseKeySignDataCmd, releaseKeyVerifyDataCmd} {
 		c.Flags().StringVar(&releaseKeyFile, "key", "", "Private key file (from generate)")
 	}
 	releaseKeySignCmd.Flags().StringVar(&releaseKeyTag, "release", "", "The release (tag) RELEASE_JSON must be for: v<base>-rc<M>, v<base> or dev (required)")
 	releaseKeySignCmd.Flags().StringVar(&releaseKeyFrom, "from", "", "Build RELEASE_JSON from this release-unsigned.json first")
 	releaseKeySignCmd.Flags().StringArrayVar(&releaseKeyAdd, "add", nil, "With --from: an app file to list (e.g. the signed pqvolt-android.apk); repeatable")
 	releaseKeyVerifyCmd.Flags().StringVar(&releaseKeyFamily, "family", "", "Verify with the keys compiled into this pqvolt: release or dev")
-	releaseKeyCmd.AddCommand(releaseKeyGenerateCmd, releaseKeyPublicCmd, releaseKeySignCmd, releaseKeyVerifyCmd)
+	releaseKeySignDataCmd.Flags().StringVar(&releaseKeyTag, "release", "", "The release (tag) the data must be for: v<base>-rc<M>, v<base> or dev (required)")
+	releaseKeySignDataCmd.Flags().StringVar(&releaseKeyFrom, "from", "", "Write RELEASE_DATA from this release-data-unsigned.json first")
+	releaseKeyVerifyDataCmd.Flags().StringVar(&releaseKeyFamily, "family", "", "Verify with the keys compiled into this pqvolt: release or dev")
+	releaseKeyCmd.AddCommand(releaseKeyGenerateCmd, releaseKeyPublicCmd, releaseKeySignCmd, releaseKeyVerifyCmd, releaseKeySignDataCmd, releaseKeyVerifyDataCmd)
 	rootCmd.AddCommand(releaseKeyCmd)
 }

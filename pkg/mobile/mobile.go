@@ -100,6 +100,10 @@ type Client struct {
 	// host key accepted for a repo not added yet (AcceptSSHHostKey).
 	sshKeys     map[string]ssh.Signer
 	sshAccepted map[string]string
+	sshNotices  []string // re-pinned listed host key rotations (TakeSSHNotices)
+	// appFamily (SetAppFamily): whose signed release-data the Client
+	// trusts ("" = only the baseline built into the app).
+	appFamily string
 
 	keysMu sync.Mutex
 	epoch  uint64               // bumped by Lock; an Unlock that began before it stores nothing

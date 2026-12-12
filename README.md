@@ -851,14 +851,28 @@ Face ID/Touch ID unlocks it.
   `pqvolt-<repo>`) to add as a deploy key on the host (with write access, for Join and push), and keeps the private
   key in the Keychain/Keystore behind the same unlock; it is never written to the clone or shown in a log or error.
   Before the first connection the app shows the server's host key (type and `SHA256:` fingerprint, compare it with
-  the host's published fingerprints) and connects only after you accept it; that key is then pinned for the repo. A
-  changed host key is refused, never accepted on its own: if the host really replaced its key, remove the repo and
-  add it again. No system `known_hosts`, `ssh_config` or ssh-agent is used, and no agent forwarding. Where port 22
+  the host's published fingerprints) and connects only after you accept it; that key is then pinned for the repo.
+  For github.com, ssh.github.com:443 and gitlab.com the app knows the hosts' published keys from pqvolt's signed
+  release data (below): a key in that list is pinned without the confirm step, any other key is refused, and a
+  pinned key that changes to another key in the list is re-pinned with a notice ("github.com's SSH host key changed
+  (confirmed by the signed release)"). Any other changed host key is never accepted on its own: the sync stops and
+  the app shows the old and the new key (type, fingerprint, and for GitHub/GitLab that the new key is not in the
+  signed list); you can accept the new key only after a biometric confirm (the app checks once more that the server
+  presents exactly that key). No system `known_hosts`, `ssh_config` or ssh-agent is used, and no agent forwarding. Where port 22
   is blocked, github.com and gitlab.com also serve SSH on port 443 (`ssh://git@ssh.github.com:443/...`,
   `ssh://git@altssh.gitlab.com:443/...`): the app offers that URL when port 22 cannot be reached (a separate repo
   entry with its own host key; the same deploy key works). Partial clone over SSH needs a host that serves single
   file versions by ID (`allow-reachable-sha1-in-want`); without it the app makes a full clone. Tested against a
   local SSH git server and a Forgejo server (`scripts/forgejo-test.sh`); not yet against GitHub or GitLab.
+- Signed release data: next to `release.json`, every release (from 1.0.25.3-rc2) publishes `release-data.json` +
+  `release-data.json.sig`, signed like `release.json` (same hybrid release key, dev key for the dev release, but
+  its own signature label, so one file's signature never fits the other). It lists the SSH host keys of
+  github.com, ssh.github.com:443 and gitlab.com and the icon packs the apps offer for download. The app has a copy
+  built in (`release/release-data.base.json`, reviewed in the repo; the release job fails when GitHub's or GitLab's
+  live keys differ from it) and fetches a newer one only when you ask (no background network). The signature is
+  checked before anything in the file is used; an older or equal build than the one kept is ignored; host keys
+  from it only add to the built-in ones. "Download" on a listed icon pack fetches its ZIP over https only on your
+  tap, checks its size and sha256 against the signed list and imports it as a device pack.
 - Branches: an org vault repo always uses the repo's default branch. A per-repo (project) vault has a branch picker:
   the default branch is preselected the first time, and the app stays on the branch last used for that repo. The
   rewritten-history check holds per branch: a branch used before is checked against what this phone last pulled from it

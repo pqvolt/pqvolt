@@ -451,8 +451,14 @@ func TestSSHURLs(t *testing.T) {
 		"ssh://git@altssh.gitlab.com:443/g/r":  "gitlab.com_g_r",
 		"git@git.example.com:o/r.git":          "git.example.com_o_r",
 	} {
-		_, err := c.AddRepo(raw) // refused before any clone: no host key accepted
-		if err == nil || !strings.Contains(err.Error(), "not accepted yet") {
+		// Refused before any clone: no host key accepted (unlisted hosts) or
+		// no deploy key (listed hosts need no accept step: rc2 K2).
+		_, err := c.AddRepo(raw)
+		wantErr := "not accepted yet"
+		if strings.Contains(raw, "github.com") {
+			wantErr = "no SSH key set"
+		}
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
 			t.Errorf("%s: %v", raw, err)
 		}
 		u, _ := canonicalSSH(raw)
