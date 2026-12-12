@@ -24,23 +24,32 @@ func DefaultModulePath() (string, error) {
 	return defaultModulePathFrom(candidatesForOS())
 }
 
+func init() {
+	moduleCandidates = func() []string {
+		var out []string
+		for _, m := range DetectModules() {
+			out = append(out, m.Path)
+		}
+		return out
+	}
+}
+
 // ResolveModulePath resolves the PKCS#11 module path to use, in order of
 // precedence: an explicit --module flag value, then the NVOLT_PKCS11_MODULE
 // environment variable, then autodetection of common install locations. The
-// value may be the "embedded" sentinel (a real path here, materialized to a
-// file by Open on load); it is passed through unchanged like any other path.
+// value may be the "embedded" sentinel (materialized to a file by Open on
+// load). A bare name or a relative path is accepted here and resolved once to
+// an absolute path (ResolveModuleArg), the form that is stored and loaded.
 func ResolveModulePath(flagValue string) (string, error) {
 	if flagValue != "" {
-		if err := CheckModulePath(flagValue); err != nil {
-			return "", err
-		}
-		return flagValue, nil
+		return ResolveModuleArg(flagValue)
 	}
 	if env := os.Getenv("NVOLT_PKCS11_MODULE"); env != "" {
-		if err := CheckModulePath(env); err != nil {
+		p, err := ResolveModuleArg(env)
+		if err != nil {
 			return "", fmt.Errorf("NVOLT_PKCS11_MODULE: %w", err)
 		}
-		return env, nil
+		return p, nil
 	}
 	path, err := DefaultModulePath()
 	if err != nil {

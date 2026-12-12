@@ -300,6 +300,10 @@ func gatherForget(id string, retired bool) (forgetState, error) {
 		if err != nil {
 			return st, fmt.Errorf("read %s: %w", hp.MachineInfo, err)
 		}
+		if mi.KeySource != nil {
+			ks := keyprovider.ResolveLocalKeySource(mi.KeySource) // a bare module name from an older config
+			mi.KeySource = &ks
+		}
 		st.Current = mi
 	}
 	st.RecordPath = retiredRecordPath(hp.Root, id)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iluxav/nvolt/internal/crypto"
+	"github.com/iluxav/nvolt/pkg/core/keytags"
 	"github.com/iluxav/nvolt/pkg/core/machineid"
 	"github.com/iluxav/nvolt/pkg/core/members"
 	"github.com/iluxav/nvolt/pkg/core/sign"
@@ -209,19 +210,27 @@ func AddMachineToVault(paths *Paths, machineInfo *types.MachineInfo) error {
 }
 
 // PublicMachineInfo is machineInfo as it goes into a shared vault:
-// key_source.path is a local file path (this machine's SSH key) and
-// key_source.fido2_pin a local PIN-entry preference: they mean nothing
-// elsewhere and stay out of the shared vault. The signing block is dropped
+// key_source.path is a local file path (this machine's SSH key),
+// key_source.fido2_pin a local PIN-entry preference and key_source.module the
+// module's path on this computer: they mean nothing elsewhere and stay out of
+// the shared vault (module_kind replaces the module for the tags). The signing block is dropped
 // too (PublishMachineSigned adds it back in signed vaults).
 func PublicMachineInfo(machineInfo *types.MachineInfo) *types.MachineInfo {
 	if machineInfo == nil {
 		return nil
 	}
 	m := *machineInfo
-	if m.KeySource != nil && (m.KeySource.Path != "" || m.KeySource.FIDO2PIN != "") {
+	if m.KeySource != nil && (m.KeySource.Path != "" || m.KeySource.FIDO2PIN != "" || m.KeySource.Module != "") {
 		src := *m.KeySource
 		src.Path = ""
 		src.FIDO2PIN = ""
+		// key_source.module is a path on this computer only (and nothing may
+		// load a module named by a vault file). The record keeps what other
+		// machines show from it, the kind (module_kind).
+		if src.Module != "" {
+			src.ModuleKind = keytags.KindOfKeySource(&src)
+			src.Module = ""
+		}
 		m.KeySource = &src
 	}
 	m.Signing = nil

@@ -203,7 +203,11 @@ func currentMachinePKCS11Key() *currentPKCS11Key {
 	if err != nil {
 		return nil
 	}
-	return &currentPKCS11Key{Module: mi.KeySource.Module, Token: token, ID: id}
+	module, err := pkcs11.ResolveStoredModule(mi.KeySource.Module)
+	if err != nil {
+		module = mi.KeySource.Module
+	}
+	return &currentPKCS11Key{Module: module, Token: token, ID: id}
 }
 
 // machineKeyProtection is the protection level of this machine's PKCS#11 key

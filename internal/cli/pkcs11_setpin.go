@@ -60,7 +60,11 @@ func runPKCS11SetPIN() error {
 	module, token, pinMode := setPINModule, setPINToken, ""
 	if mi, err := vault.LoadMachineInfo(); err == nil && mi.KeySource != nil && mi.KeySource.Source == sourcePKCS11 {
 		if module == "" {
-			module = mi.KeySource.Module
+			stored, err := pkcs11.ResolveStoredModule(mi.KeySource.Module)
+			if err != nil {
+				return err
+			}
+			module = stored
 		}
 		if token == "" {
 			if t, _, err := keyprovider.ParsePKCS11URI(mi.KeySource.URI); err == nil {

@@ -135,6 +135,12 @@ its Secure Enclave keys live in a blob file pqvolt keeps, and the keychain item 
 through `/usr/bin/security`). Its integrity comes from the attestation, `SHA256SUMS` and the signed
 `release.json`, like every other asset.
 
+PKCS#11 modules and libfido2 are loaded only from paths in this computer's own config or from autodetected, ownership-checked
+folders (not from a repository or vault: key_source.module is no longer written to vault machine files, and any value an
+older record still carries is ignored). `--pkcs11-module` takes a bare name or a relative path at enrollment and stores the
+resolved absolute path locally; loading refuses relative and network paths, so a library planted in the current directory
+is not picked up.
+
 The macOS `keychain` sealer has a known limit: the seed item is added through `/usr/bin/security` with no access
 prompt, so any process running as the same user can read it while the login keychain is unlocked, and the Secure
 Enclave key has no user-presence requirement. It protects against other users and a stolen disk, not against malware
