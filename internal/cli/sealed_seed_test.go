@@ -127,7 +127,7 @@ func assertNoSeed(t *testing.T, dir string, seed []byte) {
 
 func pullProd(t *testing.T) error {
 	t.Helper()
-	out, err := captureStdout(func() error { return runPull("prod", nil, false) })
+	out, err := captureStdout(func() error { return runPull("prod", nil, false, "", "", false) })
 	if err == nil && !strings.Contains(out, "FOO=bar-prod") {
 		t.Fatalf("pull output lacks the secret:\n%s", out)
 	}

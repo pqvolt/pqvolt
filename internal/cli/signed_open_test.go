@@ -140,7 +140,7 @@ func TestDowngradeRefusedEveryCommand(t *testing.T) {
 		}
 		f.gitCommitPush("downgrade")
 		cmds := map[string]func() error{
-			"pull":         func() error { return runPull("prod", nil, false) },
+			"pull":         func() error { return runPull("prod", nil, false, "", "", false) },
 			"push":         func() error { return runPush("", "prod", "", []string{"A=1"}, false) },
 			"grant":        func() error { return runMachineGrant(f.other.mi.ID, "prod", "") },
 			"sync":         func() error { return runSync(false, "prod", false) },

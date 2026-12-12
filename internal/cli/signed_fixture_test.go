@@ -272,7 +272,7 @@ func (f *signedFixture) rotateCore(env string, mk []byte) []byte {
 // pullOut runs pull as the current home.
 func (f *signedFixture) pullOut(env string) (string, error) {
 	f.t.Helper()
-	return captureStdout(func() error { return runPull(env, nil, false) })
+	return captureStdout(func() error { return runPull(env, nil, false, "", "", false) })
 }
 
 // as switches to home h (environment and cwd).
