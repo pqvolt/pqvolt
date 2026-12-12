@@ -1006,9 +1006,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$PROMOTE" = true ]; then
+            # Rotation policy: a tag is never cut over live host keys that
+            # differ from the reviewed baseline (a human updates it in a PR);
+            # the develop build only warns and builds from the baseline.
+            .github/scripts/release-data.sh check-live release/release-data.base.json
             .github/scripts/release-data.sh retag ./rdata/dev-release-data-unsigned.json upload/release-data-unsigned.json "$VERSION"
           else
-            .github/scripts/release-data.sh gen release/release-data.base.json upload/release-data-unsigned.json "$VERSION" "$BASE" "$BUILD" "$GITHUB_SHA"
+            RDATA_ON_MISMATCH=warn .github/scripts/release-data.sh gen release/release-data.base.json upload/release-data-unsigned.json "$VERSION" "$BASE" "$BUILD" "$GITHUB_SHA"
           fi
           echo "release_data_sha256=$(sha256sum upload/release-data-unsigned.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           cat upload/release-data-unsigned.json

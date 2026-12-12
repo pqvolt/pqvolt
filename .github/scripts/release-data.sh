@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # release-data.sh gen BASELINE OUT RELEASE BASE BUILD COMMIT
 # release-data.sh retag IN OUT TAG
+# release-data.sh check-live BASELINE
 #
 # release-data.json (rc2, K2 + IC3; spec reports/release-data-spec.md, ledger
 # "K2 + IC3 plan"): the curated, signed data that rides next to release.json
@@ -12,8 +13,14 @@
 #
 # gen: BASELINE is the human-reviewed release/release-data.base.json
 # (ssh_host_keys + icon_packs). The script
-#   - fetches the live host keys and FAILS when they differ from the baseline
-#     (a human looks and updates the baseline in a PR): every baseline host is
+#   - fetches the live host keys and compares them with the baseline (a human
+#     looks and updates the baseline in a PR when they differ). Rotation policy
+#     (Mac's call): RDATA_ON_MISMATCH=warn (the develop build) prints a
+#     ::warning:: and still builds the file FROM THE BASELINE, so a GitHub key
+#     rotation never blocks dev builds; the default, fail, refuses. A TAG run
+#     does not generate: it promotes the develop file and runs `check-live`
+#     (fail mode, no output) so a release is never cut over a rotated key
+#     that nobody reviewed. Every baseline host is
 #     checked with ssh-keyscan (ed25519, ecdsa, rsa; exact key set), and
 #     github.com / ssh.github.com:443 also against api.github.com/meta
 #     (.ssh_keys). GitLab publishes its keys in docs only (no API), so the
@@ -22,6 +29,9 @@
 #   - writes OUT in the canonical form: key order as the spec, 2-space indent,
 #     trailing newline, hosts and lists in C order, nothing else.
 # Run by the develop build only (dev release and the source of every tag).
+#
+# check-live: validate BASELINE and compare the live host keys, failing on any
+# difference (no output file, no pack download). Used by tag runs.
 #
 # retag: a tag run promotes the develop build's file: same bytes except the
 # "release" field, which the signer requires to be the tag it signs for
@@ -40,7 +50,7 @@ export LC_ALL=C
 
 die() { echo "release-data: $*" >&2; exit 1; }
 usage() {
-  echo "usage: $0 gen BASELINE OUT RELEASE BASE BUILD COMMIT | $0 retag IN OUT TAG" >&2
+  echo "usage: $0 gen BASELINE OUT RELEASE BASE BUILD COMMIT | $0 check-live BASELINE | $0 retag IN OUT TAG" >&2
   exit 2
 }
 command -v jq >/dev/null 2>&1 || die "jq is required"
@@ -107,13 +117,22 @@ if [ "${1:-}" = retag ]; then
 fi
 
 # ---- gen --------------------------------------------------------------
-[ "${1:-}" = gen ] && [ "$#" -eq 7 ] || usage
-base_file=$2 out=$3 release=$4 base=$5 build=$6 commit=$7
+mode=${1:-}
+case "$mode" in
+  gen) [ "$#" -eq 7 ] || usage
+    base_file=$2 out=$3 release=$4 base=$5 build=$6 commit=$7
+    [ ! -e "$out" ] || die "$out already exists"
+    [[ $build =~ ^[1-9][0-9]{0,8}$ ]] || die "build '$build' is not a positive number"
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "commit '$commit' is not a full 40-hex commit"
+    check_release "$release" "$base" ;;
+  check-live) [ "$#" -eq 2 ] || usage
+    base_file=$2 ;;
+  *) usage ;;
+esac
+on_mismatch=${RDATA_ON_MISMATCH:-fail}
+[ "$mode" = check-live ] && on_mismatch=fail
+case "$on_mismatch" in fail | warn) ;; *) die "RDATA_ON_MISMATCH must be fail or warn" ;; esac
 [ -f "$base_file" ] || die "baseline $base_file not found"
-[ ! -e "$out" ] || die "$out already exists"
-[[ $build =~ ^[1-9][0-9]{0,8}$ ]] || die "build '$build' is not a positive number"
-[[ $commit =~ ^[0-9a-f]{40}$ ]] || die "commit '$commit' is not a full 40-hex commit"
-check_release "$release" "$base"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/release-data.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -163,6 +182,12 @@ diff_msg() { # WHAT HAVE WANT
   echo "release-data: a human must look (host key rotation or tampering); if it is a real rotation, update the baseline in a PR" >&2
 }
 
+mismatch() { # WHAT HAVE WANT: fail, or (warn mode) annotate and go on with the baseline
+  diff_msg "$@"
+  if [ "$on_mismatch" = fail ]; then exit 1; fi
+  echo "::warning::release-data: $1 differ from the baseline; building from the BASELINE (a tag run will refuse until a human updates it)"
+}
+
 fetch meta >"$tmp/meta.json" || die "cannot fetch api.github.com/meta"
 jq -r '.ssh_keys // empty | .[]' "$tmp/meta.json" | sort -u >"$tmp/gh-meta.txt" || die "api.github.com/meta is not valid JSON"
 [ -s "$tmp/gh-meta.txt" ] || die "api.github.com/meta has no ssh_keys"
@@ -182,21 +207,24 @@ while IFS= read -r h; do
   awk '!/^#/ && NF >= 3 {print $2 " " $3}' "$tmp/scan.raw" | sort -u >"$tmp/scan.txt"
   [ -s "$tmp/scan.txt" ] || die "ssh-keyscan of $h returned no keys"
   if ! cmp -s "$tmp/scan.txt" "$tmp/want.txt"; then
-    diff_msg "the host keys of $h (ssh-keyscan)" "$tmp/scan.txt" "$tmp/want.txt"
-    exit 1
+    mismatch "the host keys of $h (ssh-keyscan)" "$tmp/scan.txt" "$tmp/want.txt"
   fi
   case "$host" in
     github.com | ssh.github.com)
       seen_github=1
       if ! cmp -s "$tmp/gh-meta.txt" "$tmp/want.txt"; then
-        diff_msg "the host keys of $h (api.github.com/meta)" "$tmp/gh-meta.txt" "$tmp/want.txt"
-        exit 1
+        mismatch "the host keys of $h (api.github.com/meta)" "$tmp/gh-meta.txt" "$tmp/want.txt"
       fi ;;
   esac
 done <<EOH
 $hosts
 EOH
 [ "$seen_github" = 1 ] || die "the baseline lists no GitHub host; refusing (the meta cross-check would not run)"
+
+if [ "$mode" = check-live ]; then
+  echo "release-data: live host keys match the baseline $base_file"
+  exit 0
+fi
 
 # ---- icon packs -------------------------------------------------------
 np=$(jq '.icon_packs | length' "$base_file")
@@ -220,7 +248,7 @@ jq -j --arg release "$release" --arg base "$base" --argjson n "$build" --arg com
   "{\n  \"schema\": 1,\n  \"release\": \($release | s),\n" +
   "  \"build\": {\"base\": \($base | s), \"n\": \($n), \"commit\": \($commit | s)},\n" +
   "  \"ssh_host_keys\": {\n" +
-  ([$d.ssh_host_keys | keys[] as $h | "    \($h | s): [" + ($d.ssh_host_keys[$h] | sort | map(s) | join(", ")) + "]"] | join(",\n")) +
+  ([$d.ssh_host_keys | keys[] as $h | "    \($h | s): [\n" + ($d.ssh_host_keys[$h] | sort | map("      " + s) | join(",\n")) + "\n    ]"] | join(",\n")) +
   "\n  },\n" +
   (if ($d.icon_packs | length) == 0 then "  \"icon_packs\": []\n" else
     "  \"icon_packs\": [\n" +
