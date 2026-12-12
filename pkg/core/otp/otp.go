@@ -89,6 +89,11 @@ type Key struct {
 	Period int
 	// Steam: a Steam Guard entry (5 characters from Steam's alphabet).
 	Steam bool
+	// Icon is the icon= reference: "<pack uuid>/<filename>" or an issuer
+	// name of an installed icon pack ("" = none). See icon.go.
+	Icon string
+	// Image is the entry's own image (image=, a checked PNG; nil = none).
+	Image []byte
 }
 
 func invalid(format string, a ...any) error {
@@ -121,11 +126,13 @@ func IsMigrationURI(s string) bool {
 }
 
 // knownParams are the parameters this package reads; each may appear once.
-var knownParams = map[string]bool{"secret": true, "issuer": true, "algorithm": true, "digits": true, "period": true, "counter": true}
+var knownParams = map[string]bool{"secret": true, "issuer": true, "algorithm": true, "digits": true, "period": true, "counter": true, "icon": true, "image": true}
 
 // Parse reads an otpauth://totp URI (also otpauth://steam and a totp URI with
 // issuer Steam, which are Steam Guard entries). Unknown parameters are
-// ignored (they are reported by UnknownParams). HOTP, mOTP and Yandex are
+// ignored (they are reported by UnknownParams). icon= and image= are kept
+// (see icon.go): an image= that is not a data: URI is dropped (never
+// fetched), an image= data: URI that is not a PNG within the caps is refused. HOTP, mOTP and Yandex are
 // refused with ErrUnsupported; anything malformed with ErrInvalid.
 func Parse(uri string) (*Key, error) {
 	if len(uri) > pqvalue.MaxOTPBytes || !utf8.ValidString(uri) || strings.ContainsAny(uri, "\r\n\x00\t") {
@@ -245,12 +252,24 @@ func Parse(uri string) (*Key, error) {
 		}
 		k.Digits = SteamDigits
 	}
+	if v, ok := params["icon"]; ok {
+		if err := CheckIcon(v); err != nil {
+			return nil, err
+		}
+		k.Icon = v
+	}
+	if v, ok := params["image"]; ok && isImageData(v) {
+		if k.Image, err = parseImageData(v); err != nil {
+			return nil, err
+		}
+	}
 	// counter is ignored for totp (draft: NOT USED parameters are ignored).
 	return k, nil
 }
 
-// UnknownParams lists the parameter names of uri that Parse ignores (e.g. a
-// FreeOTP image= URL). Callers that store a canonical URI can tell the user.
+// UnknownParams lists the parameters of uri that Parse ignores, including
+// an image= that is not an inline PNG (a FreeOTP image URL: never fetched,
+// not stored). Callers that store a canonical URI can tell the user.
 func UnknownParams(uri string) []string {
 	_, q, _ := strings.Cut(uri, "?")
 	if i := strings.IndexByte(q, '#'); i >= 0 {
@@ -259,8 +278,15 @@ func UnknownParams(uri string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, kv := range strings.Split(q, "&") {
-		k, _, _ := strings.Cut(kv, "=")
+		k, v, _ := strings.Cut(kv, "=")
 		lk := strings.ToLower(k)
+		if lk == "image" && !seen[lk] {
+			if dv, err := url.PathUnescape(v); err == nil && !isImageData(dv) {
+				seen[lk] = true
+				out = append(out, "image (not an inline PNG: never fetched, not stored)")
+			}
+			continue
+		}
 		if k == "" || knownParams[lk] || seen[lk] {
 			continue
 		}
@@ -369,6 +395,16 @@ func (k *Key) Validate() error {
 	if k.Period <= 0 || k.Period > MaxPeriod {
 		return invalid("period must be from 1 to %d seconds", MaxPeriod)
 	}
+	if k.Icon != "" {
+		if err := CheckIcon(k.Icon); err != nil {
+			return err
+		}
+	}
+	if k.Image != nil {
+		if err := CheckImage(k.Image); err != nil {
+			return err
+		}
+	}
 	if k.Steam {
 		if k.Digits != SteamDigits || k.Algorithm != SHA1 || k.Period != DefaultPeriod {
 			return invalid("a Steam Guard entry is SHA1, 30 seconds, 5 characters")
@@ -381,11 +417,26 @@ func (k *Key) Validate() error {
 	return nil
 }
 
-// URI is the canonical otpauth://totp form of k: label "Issuer:Account"
-// (percent-encoded), secret, issuer, and algorithm/digits/period only when
-// they differ from the defaults. A Steam entry is written as a totp URI with
-// issuer Steam (as Aegis and others store it) and no digits parameter.
+// URI is the canonical otpauth://totp form of k as stored and revealed: the
+// ShareURI plus icon= and image= when set.
 func (k *Key) URI() string {
+	u := k.ShareURI()
+	if k.Icon != "" {
+		u += "&icon=" + queryEscape(k.Icon)
+	}
+	if len(k.Image) > 0 {
+		u += "&image=" + queryEscape(ImageData(k.Image))
+	}
+	return u
+}
+
+// ShareURI is the canonical otpauth://totp form of k WITHOUT icon= and
+// image= (for Show as QR: QR size, other apps do not use them): label
+// "Issuer:Account" (percent-encoded), secret, issuer, and
+// algorithm/digits/period only when they differ from the defaults. A Steam
+// entry is written as a totp URI with issuer Steam (as Aegis and others
+// store it) and no digits parameter.
+func (k *Key) ShareURI() string {
 	label := url.PathEscape(k.Account)
 	if k.Issuer != "" {
 		label = url.PathEscape(k.Issuer) + ":" + label

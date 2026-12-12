@@ -29,6 +29,9 @@ URI, stored as "pqvolt:otp:<URI>"). Only the code goes to stdout.
   pqvolt otp add GITHUB_OTP -e prod      # paste the otpauth:// URI at the prompt
   pqvolt otp import -e prod              # Google Authenticator export or Aegis JSON
   pqvolt otp export -e prod              # otpauth-migration QR codes for other apps
+  pqvolt otp GITHUB_OTP -e prod --icon github     # icon from an installed icon pack
+  pqvolt otp GITHUB_OTP -e prod --image logo.png  # own icon (PNG, max 16 KB, 128 px)
+  pqvolt otp icon-pack add ICONS pack.zip -e prod # store an Aegis icon pack
 
 Supported: TOTP with SHA1, SHA256 or SHA512, 6 to 8 digits and any period,
 and Steam Guard (issuer Steam). Not supported, refused: HOTP (every code would
@@ -40,7 +43,16 @@ environment: whoever can read one can read both.
 
 --qr draws the QR code on the terminal's alternate screen (nothing stays in
 the scrollback) and refuses to run without a terminal. Anyone who sees the
-QR code can make codes for that account.`,
+QR code can make codes for that account. The QR code and otp export leave
+the icon= and image= parameters out; pull -k KEY -o FILE keeps them.
+
+Custom icons (shown by the pqvolt apps): --icon names an icon of an
+installed icon pack, as "<pack uuid>/<filename>" or an issuer name;
+--image FILE stores the entry's own icon in the entry (image=), a PNG of at
+most 16 KB and 128 x 128 px (never a URL, nothing is fetched); --reset-icon
+removes both. Each sets the entry's custom icon as a whole (the other one is
+removed). The apps show: own image, else icon=, else the first icon pack
+(vault packs, then downloaded ones) matching the issuer, else a letter.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		env, _ := cmd.Flags().GetString("env")
@@ -48,6 +60,23 @@ QR code can make codes for that account.`,
 		qr, _ := cmd.Flags().GetBool("qr")
 		if err := otpCheckNames(env, projects...); err != nil {
 			return err
+		}
+		ic, err := iconFlags(cmd)
+		if err != nil {
+			return err
+		}
+		if ic.set() {
+			if qr {
+				return errors.New("--qr cannot be combined with --icon, --image or --reset-icon")
+			}
+			if len(projects) > 1 {
+				return errors.New("--icon, --image and --reset-icon change one entry: give at most one -p")
+			}
+			project := ""
+			if len(projects) == 1 {
+				project = projects[0]
+			}
+			return runOTPSetIcon(env, project, args[0], ic)
 		}
 		if qr {
 			if err := requireTerminal(); err != nil {
@@ -72,9 +101,15 @@ prompt, or from stdin when it is not a terminal; never from the command line
   pqvolt otp add GITHUB_OTP -e prod
   pbpaste | pqvolt otp add GITHUB_OTP -e prod
 
-The URI is checked and stored in its standard form ("pqvolt:otp:otpauth://totp/...");
-parameters pqvolt does not use (such as a FreeOTP image URL) are dropped. An
-existing KEY is only replaced with --force. For a Google Authenticator export
+The URI is checked and stored in its standard form ("pqvolt:otp:otpauth://totp/...").
+The custom icon parameters are kept: icon= (an icon pack reference) and
+image= when it is an inline PNG (data:image/png;base64,..., at most 16 KB and
+128 x 128 px; a larger or non-PNG image is refused). An image= URL (FreeOTP)
+is never fetched and is dropped, like every other parameter pqvolt does not
+use; the dropped names are listed. --icon and --image set the custom icon
+here (see pqvolt otp --help). A URI with an image is long: a terminal prompt
+takes about 4000 characters, so pipe such a URI on stdin. An existing KEY is
+only replaced with --force. For a Google Authenticator export
 (otpauth-migration://) use pqvolt otp import.`,
 	Args: func(cmd *cobra.Command, args []string) error {
 		for _, a := range args {
@@ -91,7 +126,11 @@ existing KEY is only replaced with --force. For a Google Authenticator export
 		if err := otpCheckNames(env, project); err != nil {
 			return err
 		}
-		return runOTPAdd(env, project, args[0], force)
+		ic, err := iconFlags(cmd)
+		if err != nil {
+			return err
+		}
+		return runOTPAdd(env, project, args[0], force, ic)
 	},
 }
 
@@ -192,6 +231,9 @@ func otpCheckNames(env string, more ...string) error {
 // errURIOnArgv refuses an OTP URI given as an argument.
 var errURIOnArgv = errors.New("the OTP URI is never given on the command line (shell history, process list): run pqvolt otp add KEY and paste it at the prompt, or pipe it on stdin")
 
+// otpShowQR draws a QR code (tests replace it to see the text).
+var otpShowQR = showQROnAltScreen
+
 // otpStdin is where piped input is read from (tests replace it).
 var otpStdin io.Reader = os.Stdin
 
@@ -284,14 +326,15 @@ func runOTPCode(w io.Writer, env string, projects []string, key string, qr bool,
 			fmt.Sprintf("%s: %s (environment %s)", key, k.Name(), env),
 			"Anyone who sees this QR code can make codes for this account.",
 		}
-		return showQROnAltScreen(w, k.URI(), os.Getenv("NO_COLOR") != "", caption, "Press Enter to close ")
+		// icon= and image= are left out of the QR code (ruling: QR size, other apps do not use them)
+		return otpShowQR(w, k.ShareURI(), os.Getenv("NO_COLOR") != "", caption, "Press Enter to close ")
 	}
 	fmt.Fprintln(w, k.Code(now))
 	ui.Info("%s", ui.Gray(fmt.Sprintf("%s, valid for %d s", k.Name(), k.Remaining(now))))
 	return nil
 }
 
-func runOTPAdd(env, project, key string, force bool) error {
+func runOTPAdd(env, project, key string, force bool, ic iconChoice) error {
 	if strings.Contains(key, "://") || strings.Contains(key, "=") {
 		return errURIOnArgv
 	}
@@ -316,12 +359,13 @@ func runOTPAdd(env, project, key string, force bool) error {
 	if extra := otp.UnknownParams(uri); len(extra) > 0 {
 		ui.Info("%s", fmt.Sprintf("Ignored URI parameters: %s", strings.Join(extra, ", ")))
 	}
+	ic.apply(k)
 	wrapped, err := pqvalue.WrapOTP(k.URI())
 	if err != nil {
 		return err
 	}
-	err = pushWith(env, project, false, func(exists func(string) (bool, error)) (map[string]string, error) {
-		there, err := exists(key)
+	err = pushWith(env, project, false, func(t *pushTarget) (map[string]string, error) {
+		there, err := t.exists(key)
 		if err != nil {
 			return nil, err
 		}
@@ -369,6 +413,7 @@ func parseImport(text string) ([]importEntry, []string, error) {
 		seen map[int]bool
 	}
 	batches := map[int]*batch{}
+	var uriWarn []string
 	for i, line := range strings.Split(t, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -399,6 +444,9 @@ func parseImport(text string) ([]importEntry, []string, error) {
 			name := fmt.Sprintf("line %d", i+1)
 			if k != nil {
 				name = k.Name()
+				if extra := otp.UnknownParams(line); len(extra) > 0 {
+					uriWarn = append(uriWarn, fmt.Sprintf("line %d: ignored URI parameters: %s", i+1, strings.Join(extra, ", ")))
+				}
 			}
 			out = append(out, importEntry{name, k, err})
 		default:
@@ -418,7 +466,7 @@ func parseImport(text string) ([]importEntry, []string, error) {
 		}
 	}
 	sort.Strings(warn)
-	return out, warn, nil
+	return out, append(warn, uriWarn...), nil
 }
 
 // keyPart is s in upper case with everything but letters and digits
@@ -516,10 +564,10 @@ func runOTPImport(env, project, file, prefix string, dryRun bool) error {
 		return errors.New("nothing to import")
 	}
 	var skipped []string
-	err = pushWith(env, project, dryRun, func(exists func(string) (bool, error)) (map[string]string, error) {
+	err = pushWith(env, project, dryRun, func(t *pushTarget) (map[string]string, error) {
 		out := map[string]string{}
 		for _, g := range good {
-			there, err := exists(g.key)
+			there, err := t.exists(g.key)
 			if err != nil {
 				return nil, err
 			}
@@ -642,7 +690,7 @@ func runOTPExport(w io.Writer, project string, envs []string, all bool) error {
 			"Scan with Google Authenticator (Transfer accounts > Import) or another authenticator app.",
 			"Anyone who sees this QR code can make codes for these accounts.",
 		}
-		if err := showQROnAltScreen(w, u, plain, caption, prompt); err != nil {
+		if err := otpShowQR(w, u, plain, caption, prompt); err != nil {
 			return err
 		}
 	}
@@ -654,10 +702,13 @@ func init() {
 	otpCmd.Flags().StringP("env", "e", "default", "Environment name")
 	otpCmd.Flags().StringSliceP("project", "p", []string{}, "Project name(s), as for pull")
 	otpCmd.Flags().Bool("qr", false, "Show the otpauth:// URI as a QR code (terminal only, alternate screen)")
+	addIconFlags(otpCmd)
+	otpCmd.Flags().Bool("reset-icon", false, "Remove the entry's custom icon (icon= and image=)")
 
 	otpAddCmd.Flags().StringP("env", "e", "default", "Environment name")
 	otpAddCmd.Flags().StringP("project", "p", "", "Project name (auto-detected if not specified)")
 	otpAddCmd.Flags().Bool("force", false, "Replace an existing KEY")
+	addIconFlags(otpAddCmd)
 
 	otpImportCmd.Flags().StringP("env", "e", "default", "Environment name")
 	otpImportCmd.Flags().StringP("project", "p", "", "Project name (auto-detected if not specified)")

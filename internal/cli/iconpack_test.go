@@ -112,9 +112,15 @@ func TestIconPackAddSigned(t *testing.T) {
 }
 
 func TestIconPackCommandRegistered(t *testing.T) {
-	c, _, err := rootCmd.Find([]string{"icon-pack", "add"})
+	c, _, err := rootCmd.Find([]string{"otp", "icon-pack", "add"})
 	if err != nil || c != iconPackAddCmd {
-		t.Fatalf("icon-pack add not registered: %v", err)
+		t.Fatalf("otp icon-pack add not registered: %v", err)
+	}
+	// not at the top level (ledger: pqvolt otp icon-pack add)
+	for _, sub := range rootCmd.Commands() {
+		if sub.Name() == "icon-pack" {
+			t.Fatal("icon-pack registered at the top level")
+		}
 	}
 	for _, fl := range []string{"env", "project", "dry-run"} {
 		if c.Flags().Lookup(fl) == nil {

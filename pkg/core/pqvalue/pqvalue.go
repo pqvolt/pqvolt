@@ -57,8 +57,9 @@ const (
 	MaxIconPackBytes = 10 << 20
 	// MaxFileBytes: same cap as a pack (a secret lives in git history on every device).
 	MaxFileBytes = 10 << 20
-	// MaxOTPBytes: an otpauth URI (or a migration URI) is far below this.
-	MaxOTPBytes = 8 << 10
+	// MaxOTPBytes: an otpauth URI with its own icon (image=, a PNG of at most
+	// 16 KB, ~22 KB in base64, up to 3x that percent-encoded) fits.
+	MaxOTPBytes = 80 << 10
 	// MaxNameBytes: longest stored file name (decoded).
 	MaxNameBytes = 255
 	// InlineMaxBytes: a file larger than this (Linux refuses a single env variable over 128 KB)

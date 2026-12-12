@@ -457,7 +457,7 @@ encrypted secret; the prefix exists only at rest, and everything that shows, cop
   bytes (if `-o` is an existing directory, the stored name), an icon pack the plain ZIP, an OTP entry the plain URI,
   a normal value the value. The file is created with mode 0600 and an existing file is only replaced with `--force`.
   An unknown `pqvolt:` type is refused ("update pqvolt").
-- **Icon packs:** `pqvolt icon-pack add KEY pack.zip [-e ENV] [-p PROJECT] [--dry-run]` checks an
+- **Icon packs:** `pqvolt otp icon-pack add KEY pack.zip [-e ENV] [-p PROJECT] [--dry-run]` checks an
   [Aegis-format icon pack](https://github.com/beemdevelopment/Aegis/blob/master/docs/iconpacks.md) (a ZIP with
   `pack.json`: uuid, name, version, icons with filename and issuer; SVG, PNG or JPEG images) and stores it as the
   secret `KEY` with the `pqvolt:iconpack:v1` prefix. The apps use it to show issuer icons for OTP entries: an entry's
@@ -487,6 +487,8 @@ pqvolt otp import -e prod                # Google Authenticator export (otpauth-
 pqvolt otp import aegis.json -e prod     # Aegis JSON export (unencrypted)
 pqvolt otp export -e prod -e staging     # Google Authenticator export QR codes for another app
 pqvolt otp export -p myapp --all-envs
+pqvolt otp GITHUB_OTP -e prod --icon github      # custom icon from an installed icon pack
+pqvolt otp GITHUB_OTP -e prod --image logo.png   # own icon, stored in the entry
 ```
 
 - **Supported:** TOTP with SHA1, SHA256 or SHA512, 6 to 8 digits and any period (following
@@ -495,8 +497,18 @@ pqvolt otp export -p myapp --all-envs
   between devices), mOTP and Yandex.
 - **Never on the command line:** `otp add` and `otp import` read the URI from a hidden prompt or stdin, never from argv
   (shell history, process list). `push -k KEY=otpauth://...` works but warns: such a plain value is passed to programs
-  by `run`. `otp add` stores the URI in its standard form (parameters pqvolt does not use, such as a FreeOTP image URL,
-  are dropped) and refuses to replace an existing key without `--force`.
+  by `run`. `otp add` stores the URI in its standard form (the custom icon parameters `icon=` and `image=` are kept;
+  other parameters pqvolt does not use are dropped and listed) and refuses to replace an existing key without
+  `--force`. A URI with an image is long: pipe it on stdin (a terminal prompt takes about 4000 characters).
+- **Custom icons** (shown by the pqvolt apps) are two extra parameters in the stored URI, which other apps ignore:
+  `icon=<pack uuid>/<filename>` or `icon=<issuer>` picks an icon of an installed [icon pack](#typed-values-the-pqvolt-prefix-and-file-secrets);
+  `image=data:image/png;base64,...` is the entry's own icon, an inline PNG of at most 16 KB and 128 x 128 px (a
+  larger or non-PNG image is refused when it is saved). An `image=` URL (FreeOTP) is never fetched and never stored:
+  `otp add` drops it with a message. Set them with `otp add KEY --icon REF | --image FILE.png` or on an existing entry
+  with `otp KEY --icon REF`, `--image FILE.png` or `--reset-icon` (one choice replaces the entry's custom icon). The
+  apps show the entry's own image, else the `icon=` icon, else the first icon pack matching the issuer (packs stored
+  in the environment first, then downloaded ones), else the first letter on a circle. `otp KEY --qr` and `otp export`
+  leave `icon=` and `image=` out; `pull -k KEY -o FILE` (and the apps' Reveal) show the full URI.
 - **Import:** one secret per account, named `OTP_<ISSUER>_<ACCOUNT>` (`--prefix` to change `OTP_`); an existing key is
   never replaced. A Google Authenticator export of several QR codes: paste every QR code's URI (one per line); a
   missing one is reported. HOTP and other unsupported accounts are listed and skipped. Delete an unencrypted Aegis
@@ -549,8 +561,8 @@ Every command accepts the global flags `-v/--verbose`, `--debug`, `-q/--quiet`, 
 | `pqvolt join [org/repo]` | register this machine in an existing vault; then someone with access runs `machine grant`; a signed vault's ID is shown and confirmed (`--vault-id` for scripts) |
 | `pqvolt push` | encrypt secrets into the vault: `-f .env` (`#` comments, a leading `export `, quotes removed), `-k KEY=value` (repeatable; `-k KEY=@file` reads the value from a file, see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets)), `-e`, `-p`, `--dry-run` |
 | `pqvolt pull` | decrypt and print as `.env` (sorted by key): `-e`, `-p` (repeatable, composes projects), `-w/--write` writes `.env`, `-k KEY -o FILE` writes one secret's plain content to a file (mode 0600; `--force` to replace) |
-| `pqvolt otp KEY` | print the current TOTP code of an [OTP entry](#otp-codes-totp): `-e`, `-p`, `--qr`; `otp add KEY`, `otp import [FILE]`, `otp export` (`-e` repeatable, `--all-envs`) |
-| `pqvolt icon-pack add KEY pack.zip` | check an Aegis-format icon pack and store it as a vault secret (`pqvolt:iconpack:v1`): `-e`, `-p`, `--dry-run`; see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets) |
+| `pqvolt otp KEY` | print the current TOTP code of an [OTP entry](#otp-codes-totp): `-e`, `-p`, `--qr`; `--icon REF`, `--image FILE.png`, `--reset-icon` set its custom icon; `otp add KEY`, `otp import [FILE]`, `otp export` (`-e` repeatable, `--all-envs`) |
+| `pqvolt otp icon-pack add KEY pack.zip` | check an Aegis-format icon pack and store it as a vault secret (`pqvolt:iconpack:v1`): `-e`, `-p`, `--dry-run`; see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets) |
 | `pqvolt run [command]` | run a command with the secrets as environment variables: `-e`, `-p` (repeatable), `-c "cmd"` |
 | `pqvolt sync` | re-wrap keys for all machines in an environment: `-e`, `--rotate`, `--auto-grant` (signed vaults: members only) |
 | `pqvolt rotate` | new master key for an environment, re-encrypts its secrets, wraps for every machine with access: `-e`, `-p`, `--all-envs` |

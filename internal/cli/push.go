@@ -48,7 +48,7 @@ history.`,
 }
 
 func runPush(envFile, environment, project string, keyValues []string, dryRun bool) error {
-	return pushWith(environment, project, dryRun, func(func(string) (bool, error)) (map[string]string, error) {
+	return pushWith(environment, project, dryRun, func(*pushTarget) (map[string]string, error) {
 		return collectPushSecrets(envFile, keyValues)
 	})
 }
@@ -94,10 +94,18 @@ func collectPushSecrets(envFile string, keyValues []string) (map[string]string, 
 	return secrets, nil
 }
 
+// pushTarget lets a pushWith caller look at the environment it writes to
+// (after the vault was brought up to date): exists reports whether a key is
+// there, value decrypts one secret (for an edit of an existing value).
+type pushTarget struct {
+	exists func(key string) (bool, error)
+	value  func(key string) (string, error)
+}
+
 // pushWith is the push itself: after the vault is up to date and open,
-// collect returns the secrets to write (it may ask exists whether a key is
-// already in the environment, e.g. to refuse replacing it).
-func pushWith(environment, project string, dryRun bool, collect func(exists func(key string) (bool, error)) (map[string]string, error)) error {
+// collect returns the secrets to write (it may use t to ask whether a key is
+// already in the environment, e.g. to refuse replacing it, or read it).
+func pushWith(environment, project string, dryRun bool, collect func(t *pushTarget) (map[string]string, error)) error {
 	// Ensure machine is initialized
 	if err := EnsureMachineInitialized(); err != nil {
 		return err
@@ -180,7 +188,31 @@ func pushWith(environment, project string, dryRun bool, collect func(exists func
 		}
 		return false, err
 	}
-	secrets, err := collect(exists)
+	value := func(key string) (string, error) {
+		if sc != nil {
+			ck, pq, err := sc.keys.load()
+			if err != nil {
+				return "", err
+			}
+			mk, err := sc.sv.Unwrap(environment, selfID(), ck, pq)
+			if err != nil {
+				return "", fmt.Errorf("failed to unwrap master key: %w", err)
+			}
+			defer clear(mk)
+			return sc.sv.RevealSecret(environment, key, mk)
+		}
+		mk, err := unwrapMasterKey(paths, environment)
+		if err != nil {
+			return "", err
+		}
+		defer crypto.ZeroBytes(mk)
+		enc, err := vault.LoadEncryptedSecret(paths, environment, key)
+		if err != nil {
+			return "", fmt.Errorf("secret %s: %w", key, err)
+		}
+		return vault.DecryptSecret(mk, enc)
+	}
+	secrets, err := collect(&pushTarget{exists: exists, value: value})
 	if err != nil {
 		return err
 	}

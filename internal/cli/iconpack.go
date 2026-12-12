@@ -10,9 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// `pqvolt icon-pack add KEY pack.zip`: the ledger names `pqvolt otp icon-pack
-// add`; the otp command group does not exist on this branch yet, so the
-// command lives at the top level for now (move it under `otp` when that lands).
+// `pqvolt otp icon-pack add KEY pack.zip` (ledger: icon packs as vault secrets).
 
 var iconPackCmd = &cobra.Command{
 	Use:   "icon-pack",
@@ -39,8 +37,8 @@ every device: keep vault packs for your organisation's own icons and use the
 downloadable public packs in the apps for the big ones.
 
 Examples:
-  pqvolt icon-pack add ICONS our-icons.zip
-  pqvolt icon-pack add ICONS our-icons.zip -e production --dry-run`,
+  pqvolt otp icon-pack add ICONS our-icons.zip
+  pqvolt otp icon-pack add ICONS our-icons.zip -e production --dry-run`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		environment, _ := cmd.Flags().GetString("env")
@@ -77,5 +75,5 @@ func init() {
 	iconPackAddCmd.Flags().StringP("project", "p", "", "Project name (auto-detected if not specified)")
 	iconPackAddCmd.Flags().Bool("dry-run", false, "Check the pack and show what would be done without making any changes")
 	iconPackCmd.AddCommand(iconPackAddCmd)
-	rootCmd.AddCommand(iconPackCmd)
+	otpCmd.AddCommand(iconPackCmd)
 }

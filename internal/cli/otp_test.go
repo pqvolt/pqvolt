@@ -44,7 +44,7 @@ func TestOTPAddAndCode(t *testing.T) {
 	f := newLocalUpgradeFixture(t)
 	uri := "otpauth://totp/GitHub:alice?secret=" + tSeed1B + "&issuer=GitHub&image=https%3A%2F%2Ftracker.example%2Fa.png"
 	otpPipe(t, uri+"\n")
-	out, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", false) })
+	out, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", false, iconChoice{}) })
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -73,11 +73,11 @@ func TestOTPAddAndCode(t *testing.T) {
 
 	// an existing key is only replaced with --force
 	otpPipe(t, "otpauth://totp/x?secret="+tSeed256+"&algorithm=SHA256&digits=8\n")
-	if _, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", false) }); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if _, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", false, iconChoice{}) }); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatal(err)
 	}
 	otpPipe(t, "otpauth://totp/x?secret="+tSeed256+"&algorithm=SHA256&digits=8\n")
-	if _, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", true) }); err != nil {
+	if _, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", true, iconChoice{}) }); err != nil {
 		t.Fatal(err)
 	}
 	if code, err := otpCode(t, "prod", "GH_OTP", 59); err != nil || code != "46119246" {
@@ -97,7 +97,7 @@ func TestOTPAddAndCode(t *testing.T) {
 		{"K", "", "invalid OTP URI"},
 	} {
 		otpPipe(t, c.in)
-		_, err := captureStdout(func() error { return runOTPAdd("prod", "", c.key, false) })
+		_, err := captureStdout(func() error { return runOTPAdd("prod", "", c.key, false, iconChoice{}) })
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s %.30q: %v", c.key, c.in, err)
 		}
@@ -130,7 +130,7 @@ func TestOTPAddAndCode(t *testing.T) {
 func TestOTPQRNeedsTerminal(t *testing.T) {
 	newLocalUpgradeFixture(t)
 	otpPipe(t, "otpauth://totp/GitHub:alice?secret="+tSeed1B+"&issuer=GitHub&icon=github")
-	if _, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", false) }); err != nil {
+	if _, err := captureStdout(func() error { return runOTPAdd("prod", "", "GH_OTP", false, iconChoice{}) }); err != nil {
 		t.Fatal(err)
 	}
 	// no terminal: refused before anything is read

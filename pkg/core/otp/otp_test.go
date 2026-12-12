@@ -137,10 +137,11 @@ func TestParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k.Issuer != "ACME Co" || k.Account != "john.doe@example.com" || !bytes.Equal(k.Secret, seed1) || k.Algorithm != SHA256 || k.Digits != 8 || k.Period != 60 || k.Steam {
+	if k.Issuer != "ACME Co" || k.Account != "john.doe@example.com" || !bytes.Equal(k.Secret, seed1) || k.Algorithm != SHA256 || k.Digits != 8 || k.Period != 60 || k.Steam || k.Icon != "github" || k.Image != nil {
 		t.Fatalf("%+v", k)
 	}
-	if u := UnknownParams("otpauth://totp/x?secret=A&image=x&Icon=y&image=z"); strings.Join(u, ",") != "image,Icon" {
+	// icon= is kept (icon.go); an image= that is no inline PNG is reported once
+	if u := UnknownParams("otpauth://totp/x?secret=A&image=x&Icon=y&image=z&Foo=1"); strings.Join(u, ",") != "image (not an inline PNG: never fetched, not stored),Foo" {
 		t.Fatal(u)
 	}
 	// round trip through the generator
@@ -169,30 +170,30 @@ func TestParse(t *testing.T) {
 	}
 
 	bad := map[string]error{
-		"https://example.com":                                              ErrInvalid,
-		"otpauth://totp/x?issuer=a":                                        ErrInvalid, // no secret
-		"otpauth://totp/x?secret=" + s + "&secret=" + s:                    ErrInvalid,
-		"otpauth://totp/x?secret=" + s + "&digits=9":                       ErrInvalid,
-		"otpauth://totp/x?secret=" + s + "&digits=6&digits=6":              ErrInvalid,
-		"otpauth://totp/x?secret=" + s + "&period=0":                       ErrInvalid,
-		"otpauth://totp/x?secret=" + s + "&period=-30":                     ErrInvalid,
-		"otpauth://totp/x?secret=" + s + "&period=30s":                     ErrInvalid,
-		"otpauth://totp/x?secret=" + s + "&algorithm=MD5":                  ErrInvalid,
-		"otpauth://totp/a:b:c?secret=" + s:                                 ErrInvalid,
-		"otpauth://totp/a%3Ab%3Ac?secret=" + s:                             ErrInvalid,
-		"otpauth://totp/x?secret=GEZDGNBV":                                 ErrInvalid, // 40-bit seed
-		"otpauth://totp/x?secret=1234567890":                               ErrInvalid,
-		"otpauth://totp/x\n?secret=" + s:                                   ErrInvalid,
-		"otpauth://totp/x%01?secret=" + s:                                  ErrInvalid,
-		"otpauth://hotp/x?secret=" + s + "&counter=1":                      ErrUnsupported,
-		"otpauth://HOTP/x?secret=" + s + "&counter=1":                      ErrUnsupported,
-		"otpauth://motp/x?secret=" + s:                                     ErrUnsupported,
-		"motp://x?secret=abc":                                              ErrUnsupported,
-		"otpauth://yaotp/x?secret=" + s:                                    ErrUnsupported,
-		"otpauth://yandex/x?secret=" + s:                                   ErrUnsupported,
-		"otpauth://foo/x?secret=" + s:                                      ErrUnsupported,
-		"otpauth-migration://offline?data=CgA=":                            ErrInvalid,
-		"otpauth://totp/x?secret=" + s + "&x=" + strings.Repeat("a", 9000): ErrInvalid,
+		"https://example.com":                                                             ErrInvalid,
+		"otpauth://totp/x?issuer=a":                                                       ErrInvalid, // no secret
+		"otpauth://totp/x?secret=" + s + "&secret=" + s:                                   ErrInvalid,
+		"otpauth://totp/x?secret=" + s + "&digits=9":                                      ErrInvalid,
+		"otpauth://totp/x?secret=" + s + "&digits=6&digits=6":                             ErrInvalid,
+		"otpauth://totp/x?secret=" + s + "&period=0":                                      ErrInvalid,
+		"otpauth://totp/x?secret=" + s + "&period=-30":                                    ErrInvalid,
+		"otpauth://totp/x?secret=" + s + "&period=30s":                                    ErrInvalid,
+		"otpauth://totp/x?secret=" + s + "&algorithm=MD5":                                 ErrInvalid,
+		"otpauth://totp/a:b:c?secret=" + s:                                                ErrInvalid,
+		"otpauth://totp/a%3Ab%3Ac?secret=" + s:                                            ErrInvalid,
+		"otpauth://totp/x?secret=GEZDGNBV":                                                ErrInvalid, // 40-bit seed
+		"otpauth://totp/x?secret=1234567890":                                              ErrInvalid,
+		"otpauth://totp/x\n?secret=" + s:                                                  ErrInvalid,
+		"otpauth://totp/x%01?secret=" + s:                                                 ErrInvalid,
+		"otpauth://hotp/x?secret=" + s + "&counter=1":                                     ErrUnsupported,
+		"otpauth://HOTP/x?secret=" + s + "&counter=1":                                     ErrUnsupported,
+		"otpauth://motp/x?secret=" + s:                                                    ErrUnsupported,
+		"motp://x?secret=abc":                                                             ErrUnsupported,
+		"otpauth://yaotp/x?secret=" + s:                                                   ErrUnsupported,
+		"otpauth://yandex/x?secret=" + s:                                                  ErrUnsupported,
+		"otpauth://foo/x?secret=" + s:                                                     ErrUnsupported,
+		"otpauth-migration://offline?data=CgA=":                                           ErrInvalid,
+		"otpauth://totp/x?secret=" + s + "&x=" + strings.Repeat("a", pqvalue.MaxOTPBytes): ErrInvalid,
 	}
 	for uri, want := range bad {
 		_, err := Parse(uri)
