@@ -21,7 +21,7 @@ func TestBaseline(t *testing.T) {
 	if got := d.Marshal(); !bytes.Equal(got, baseJSON) {
 		t.Fatalf("baseline is not canonical; want:\n%s", got)
 	}
-	for _, h := range []string{"github.com", "ssh.github.com:443", "gitlab.com"} {
+	for _, h := range []string{"github.com", "ssh.github.com:443", "gitlab.com", "altssh.gitlab.com:443"} {
 		if len(d.SSHHostKeys[h]) != 3 {
 			t.Errorf("%s: %d keys, want 3 (ed25519, ecdsa, rsa)", h, len(d.SSHHostKeys[h]))
 		}
@@ -53,7 +53,10 @@ func TestBaselineFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub := map[string]string{"github.com": "github.com", "ssh.github.com:443": "github.com", "gitlab.com": "gitlab.com"}
+	// altssh.gitlab.com:443: GitLab publishes no separate keys; user ruling
+	// 2026-12-13 ("List with gitlab.com's keys"), ssh-keyscan -p 443 of it
+	// on 2026-12-13 served exactly gitlab.com's three published keys.
+	pub := map[string]string{"github.com": "github.com", "ssh.github.com:443": "github.com", "gitlab.com": "gitlab.com", "altssh.gitlab.com:443": "gitlab.com"}
 	if len(d.SSHHostKeys) != len(pub) {
 		t.Fatalf("hosts %d, want %d", len(d.SSHHostKeys), len(pub))
 	}

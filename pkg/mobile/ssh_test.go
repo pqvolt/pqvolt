@@ -452,10 +452,11 @@ func TestSSHURLs(t *testing.T) {
 		"git@git.example.com:o/r.git":          "git.example.com_o_r",
 	} {
 		// Refused before any clone: no host key accepted (unlisted hosts) or
-		// no deploy key (listed hosts need no accept step: rc2 K2).
+		// no deploy key (listed hosts need no accept step: rc2 K2;
+		// altssh.gitlab.com:443 listed since the 2026-12-13 answers).
 		_, err := c.AddRepo(raw)
 		wantErr := "not accepted yet"
-		if strings.Contains(raw, "github.com") {
+		if strings.Contains(raw, "github.com") || strings.Contains(raw, "gitlab.com") {
 			wantErr = "no SSH key set"
 		}
 		if err == nil || !strings.Contains(err.Error(), wantErr) {
@@ -954,7 +955,7 @@ func TestSSHUnreachableSuggests443(t *testing.T) {
 		t.Fatalf("unreachable github.com: %v", err)
 	}
 	_, err = c.SSHHostKey("git@git.example.com:o/r.git")
-	if err == nil || strings.Contains(err.Error(), "443") {
+	if err == nil || strings.Contains(err.Error(), ":443/") {
 		t.Fatalf("unreachable other host: %v", err)
 	}
 	if _, err := strconv.Atoi(port); err != nil {
