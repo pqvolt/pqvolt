@@ -226,7 +226,11 @@ final class NvoltUITests: XCTestCase {
         XCTAssertTrue(made.waitForExistence(timeout: timeout))
         XCTAssertEqual(made.label,
                        "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io.")
-        XCTAssertTrue(app.buttons["aboutRepoLink"].exists || app.links["aboutRepoLink"].exists)
+        // Settings grew more sections in rc2 (release data, icon packs, SSH): the
+        // repo link can be below the fold, and a Link is not always a Button.
+        let repo = app.descendants(matching: .any)["aboutRepoLink"]
+        for _ in 0..<5 where !repo.exists { app.swipeUp() }
+        XCTAssertTrue(repo.waitForExistence(timeout: timeout))
         // Settings grew an "Other git hosts" section (25.3): License can be below the fold.
         let license = app.buttons["licenseLink"]
         for _ in 0..<3 where !(license.exists && license.isHittable) { app.swipeUp() }
