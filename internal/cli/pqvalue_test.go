@@ -62,7 +62,7 @@ func TestResolveFileValues(t *testing.T) {
 func TestWriteSecretValue(t *testing.T) {
 	dir := t.TempDir()
 	file, _ := pqvalue.WrapFile("cert.p12", []byte{0, 1, 2})
-	pack, _ := pqvalue.WrapIconPack([]byte("PK-zip"))
+	pack := rawIconPackValue("PK-zip")
 	otp, _ := pqvalue.WrapOTP("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ")
 	for name, c := range map[string]struct{ val, want string }{
 		"f": {file, "\x00\x01\x02"}, "p": {pack, "PK-zip"}, "o": {otp, "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ"}, "n": {"plain", "plain"},
@@ -147,7 +147,7 @@ func TestPullRunPrefixedValues(t *testing.T) {
 	}
 	f := newSignedFixture(t, false)
 	file, _ := pqvalue.WrapFile("cert.p12", []byte{0, 1, 2, 0xff})
-	pack, _ := pqvalue.WrapIconPack([]byte("PK-zip"))
+	pack := rawIconPackValue("PK-zip")
 	otp, _ := pqvalue.WrapOTP("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ")
 	f.seedEnv("prod", map[string]string{
 		"API": "s3cret", "PLAINOTP": "otpauth://totp/p?secret=BB", "CERT": file, "PACK": pack, "TOTP": otp, "FUTURE": "pqvolt:passkey:v1;zz",
