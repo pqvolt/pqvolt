@@ -16,8 +16,9 @@ import (
 
 // OTP entries (rc2, ledger O1-O9, IC5): a secret "pqvolt:otp:<otpauth URI>".
 // The screen gets the code, the seconds left and the parsed fields; the seed
-// leaves the library only through RevealOTPSeed (Reveal) and OTPShareURI
-// (Show as QR, without icon=/image=) and the migration export (ExportOTP),
+// leaves the library only through RevealOTPSeed and RevealOTPURI (Reveal),
+// OTPShareURI (Show as QR, without icon=/image=) and the migration export
+// (ExportOTP),
 // each an explicit user action behind the app's unlock.
 
 // OTPEntry is one OTP entry as the screen shows it (never the seed).
@@ -96,6 +97,33 @@ func (c *Client) RevealOTPSeed(repoID, project, environment, key string) (string
 		return "", err
 	}
 	return otp.EncodeSecret(k.Secret), nil
+}
+
+// RevealOTPURI returns the full stored otpauth URI of the entry, with icon=
+// and image= (the app's Reveal, ledger "custom icons per OTP entry": Reveal
+// shows the full URI; Show as QR and exports strip icon/image). It holds the
+// seed: same rules as RevealOTPSeed (explicit user action behind the unlock,
+// never in a list). For a pqvolt:otp: value this is the URI without the
+// prefix; a plain otpauth:// value is returned as stored. The entry must
+// parse as an OTP entry (otherwise refused, as RevealOTPSeed).
+func (c *Client) RevealOTPURI(repoID, project, environment, key string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, _, err := c.otpKey(repoID, project, environment, key); err != nil {
+		return "", err
+	}
+	val, err := c.secretValue(repoID, project, environment, key)
+	if err != nil {
+		return "", err
+	}
+	if !pqvalue.Is(val) {
+		return val, nil
+	}
+	v, err := pqvalue.Unwrap(val)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", key, err)
+	}
+	return string(v.Data), nil
 }
 
 // OTPShareURI returns the otpauth://totp URI for Show as QR: the canonical
