@@ -319,3 +319,32 @@ func TestCompiledDevKeys(t *testing.T) {
 		t.Fatal("control: unrelated signature accepted by the retired key")
 	}
 }
+
+// TestReleaseKeysBridge pins the rc2 key bridge: the release list holds the new
+// key and the old key (rc2's release.json and release-data.json are signed with
+// the old one), the dev list holds neither, and the old key is not in the dev
+// list. Dropping the old key after rc2 means editing this test with it.
+func TestReleaseKeysBridge(t *testing.T) {
+	const newFP = "SHA256:KEIwbX+KqBDHTWKqP2PZnHnFPMWokwG7JTNPDzSl6SQ="
+	const oldFP = "SHA256:yGZIMnVKcRhEqUiZ7czE2f3sO4B25hPYOCdRPQmjxJw="
+	rel, err := KeysFor(FamilyRelease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, k := range rel {
+		got[k.Fingerprint()] = true
+	}
+	if len(rel) != 2 || !got[newFP] || !got[oldFP] {
+		t.Fatalf("release keys = %v, want exactly the new (%s) and the old (%s) key", got, newFP, oldFP)
+	}
+	dev, err := KeysFor(FamilyDev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range dev {
+		if got[k.Fingerprint()] {
+			t.Fatalf("dev list trusts release key %s", k.Fingerprint())
+		}
+	}
+}
