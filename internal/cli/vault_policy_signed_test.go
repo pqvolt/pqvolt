@@ -148,7 +148,7 @@ func TestOtherMachineShowAndAsk(t *testing.T) {
 		f.vaultID = f.trustStore().Pinned()
 		f.as(f.other)
 		terminal(t, true)
-		out, err := withStdin(t, "y\n", func() error { return runPull("prod", nil, false) })
+		out, err := withStdin(t, "y\n", func() error { return runPull("prod", nil, false, "", "", false) })
 		if err != nil {
 			t.Fatalf("other pull: %v\n%s", err, out)
 		}

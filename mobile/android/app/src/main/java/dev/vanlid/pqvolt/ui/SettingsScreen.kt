@@ -27,6 +27,9 @@ import dev.vanlid.pqvolt.AppLockText
 import dev.vanlid.pqvolt.AppState
 import dev.vanlid.pqvolt.BuildConfig
 import dev.vanlid.pqvolt.Screen
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 
 const val ABOUT_TEXT = "pqvolt by vanlid, based on nvolt by iluxav (nvolt.io). Not affiliated with or endorsed by nvolt.io."
 const val REPO_URL = "https://github.com/pqvolt/pqvolt"
@@ -78,6 +81,18 @@ fun SettingsScreen(state: AppState) {
         )
         state.fingerprint?.let { Text("This phone's key: $it", Modifier.padding(top = 16.dp)) }
 
+        DeviceIconPacks(state)
+
+        Text("Release data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
+        OutlinedButton(onClick = { state.fetchReleaseData() }, enabled = !state.busy, modifier = Modifier.testTag(UPDATE_RELEASE_DATA_TAG)) {
+            Text("Update release data")
+        }
+        Text(
+            "Fetches the signed list of git hosts' SSH host keys and downloadable icon packs from the pqvolt releases. Only when you tap; " +
+                "it is checked against pqvolt's release keys and never replaces a newer copy.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
         AppLockSetting(state.appLock)
 
         Text("About", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
@@ -109,4 +124,38 @@ private fun AppLockSetting(lock: AppLock) {
     }
     lock.settingMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     Text(AppLockText.FOOTER, style = MaterialTheme.typography.bodySmall)
+}
+
+const val GET_PACKS_TAG = "getMorePacks"
+const val UPDATE_RELEASE_DATA_TAG = "updateReleaseData"
+const val IMPORT_DEVICE_PACK_TAG = "importDevicePack"
+const val DEVICE_PACK_TAG = "devicePack:"
+
+/** Settings > Icon packs (IC5): packs kept on this phone, for every environment's OTP entries. */
+@Composable
+private fun DeviceIconPacks(state: AppState) {
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) state.importDevicePackFrom { readPicked(context, uri, AppState.MAX_DEVICE_PACK_BYTES, "icon pack") }
+    }
+    Text("Icon packs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
+    if (state.devicePacks.isEmpty()) {
+        Text("No icon pack on this phone.", Modifier.padding(vertical = 4.dp))
+    }
+    for (p in state.devicePacks) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag(DEVICE_PACK_TAG + p.uuid)) {
+            Text(p.line + if (p.error.isNotEmpty()) " (${p.error})" else "", Modifier.weight(1f))
+            TextButton(onClick = { state.removeDevicePack(p.uuid) }, enabled = !state.busy) { Text("Remove") }
+        }
+    }
+    OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !state.busy, modifier = Modifier.testTag(IMPORT_DEVICE_PACK_TAG)) {
+        Text("Import icon pack...")
+    }
+    OutlinedButton(onClick = { state.open(Screen.IconCatalog) }, enabled = !state.busy, modifier = Modifier.testTag(GET_PACKS_TAG)) {
+        Text("Get more icon packs")
+    }
+    Text(
+        "A ZIP of icons (at most 20 MB), kept on this phone only. An entry's own icon, then its environment's packs, come first.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }

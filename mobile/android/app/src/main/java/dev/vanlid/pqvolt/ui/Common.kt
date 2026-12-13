@@ -86,6 +86,16 @@ const val HEADER_SYNC_TAG = "headerSync"
 const val REVIEW_VAULT_ID_TAG = "reviewVaultIDButton"
 const val HEADER_PUSH_TAG = "headerPush"
 
+/** Buttons that wrap onto the next line on a narrow phone. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun FlowActionRow(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
 @Composable
 fun ActionRow(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
@@ -127,6 +137,7 @@ fun RotationPendingBanner(ids: List<String>, enabled: Boolean = true, onRotate: 
     }
 }
 
+const val REVIEW_HOST_KEY_TAG = "reviewHostKey"
 const val REWRITE_REPO_TAG = "rewriteRepo"
 
 /** Reviews a rewritten remote history: the repo, the branch, the commits that disappeared and what accepting discards. */
@@ -177,6 +188,13 @@ fun MessageBanner(msg: UiMessage, state: AppState) {
                 }
                 if (msg.kind == UiMessage.Kind.REWRITTEN && repo != null) {
                     TextButton(onClick = { state.reviewRewrite(repo) }, enabled = !state.busy) { Text("Review rewrite") }
+                }
+                if (msg.kind == UiMessage.Kind.HOST_KEY_CHANGED && repo != null) {
+                    TextButton(
+                        onClick = { state.reviewHostKey(repo) },
+                        enabled = !state.busy,
+                        modifier = Modifier.testTag(REVIEW_HOST_KEY_TAG),
+                    ) { Text("Review host key") }
                 }
                 if (msg.kind == UiMessage.Kind.NOT_TRUSTED && repo != null) {
                     TextButton(

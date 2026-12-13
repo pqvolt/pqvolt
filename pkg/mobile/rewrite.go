@@ -153,6 +153,7 @@ func (c *Client) RewriteStatus(repoID string) (string, error) {
 					if err != nil {
 						return "", err
 					}
+					keepInScope(g, ahead)
 					for p := range ahead {
 						files[p] = true
 					}
@@ -188,6 +189,9 @@ func (c *Client) AcceptRewrite(repoID, expectRemote string) error {
 	}
 	if rem == nil || rem.Hash.String() != expectRemote {
 		return errors.New("the remote moved again since the status was shown; review it again")
+	}
+	if err := c.ensureCommitBlobs(g, rem.Hash); err != nil {
+		return err
 	}
 	if err := g.wt.Reset(&git.ResetOptions{Commit: rem.Hash, Mode: git.HardReset}); err != nil {
 		return err

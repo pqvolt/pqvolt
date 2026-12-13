@@ -119,7 +119,7 @@ func TestProjectVaultRewriteRefusedUntilAccepted(t *testing.T) {
 	gitRun(t, repo, "push", "-u", "origin", "main")
 	gitRun(t, repo, "fetch", "origin") // origin/main; no origin/HEAD (fallback)
 
-	if out, err := captureStdout(func() error { return runPull("prod", nil, false) }); err != nil || !strings.Contains(out, "FOO=bar-prod") {
+	if out, err := captureStdout(func() error { return runPull("prod", nil, false, "", "", false) }); err != nil || !strings.Contains(out, "FOO=bar-prod") {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}
 
@@ -130,7 +130,7 @@ func TestProjectVaultRewriteRefusedUntilAccepted(t *testing.T) {
 	gitRun(t, repo, "fetch", "origin")
 	gitRun(t, repo, "reset", "--hard", "origin/main") // the user's git follows
 
-	if _, err := captureStdout(func() error { return runPull("prod", nil, false) }); !errors.Is(err, git.ErrHistoryRewritten) {
+	if _, err := captureStdout(func() error { return runPull("prod", nil, false, "", "", false) }); !errors.Is(err, git.ErrHistoryRewritten) {
 		t.Fatalf("pull: want ErrHistoryRewritten, got %v", err)
 	}
 	if _, err := captureStdout(func() error { return runPush("", "prod", "", []string{"NEW=1"}, false) }); !errors.Is(err, git.ErrHistoryRewritten) {
@@ -144,7 +144,7 @@ func TestProjectVaultRewriteRefusedUntilAccepted(t *testing.T) {
 	if gitRun(t, repo, "rev-parse", "HEAD") != head {
 		t.Fatal("accept-rewrite moved HEAD")
 	}
-	if out, err := captureStdout(func() error { return runPull("prod", nil, false) }); err != nil || !strings.Contains(out, "FOO=bar-prod") {
+	if out, err := captureStdout(func() error { return runPull("prod", nil, false, "", "", false) }); err != nil || !strings.Contains(out, "FOO=bar-prod") {
 		t.Fatalf("pull after accept: %v\n%s", err, out)
 	}
 }

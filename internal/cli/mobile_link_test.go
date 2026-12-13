@@ -78,6 +78,17 @@ func checkQR(t *testing.T, out, uri string, plain bool) {
 	}
 }
 
+// fakeTTY makes stdin and stdout look like a terminal for the test and answers
+// the alternate screen's "press Enter".
+func fakeTTY(t *testing.T) {
+	t.Helper()
+	oi, oo, oa := stdinIsTerminal, stdoutIsTerminal, altScreenInput
+	stdinIsTerminal = func() bool { return true }
+	stdoutIsTerminal = func() bool { return true }
+	altScreenInput = strings.NewReader("\n")
+	t.Cleanup(func() { stdinIsTerminal, stdoutIsTerminal, altScreenInput = oi, oo, oa })
+}
+
 func noToken() (string, error) { return "", errors.New("must not be called") }
 
 func TestMobileLinkNoToken(t *testing.T) {
@@ -106,6 +117,7 @@ func TestMobileLinkNoToken(t *testing.T) {
 }
 
 func TestMobileLinkWithToken(t *testing.T) {
+	fakeTTY(t)
 	var buf bytes.Buffer
 	read := func() (string, error) { return linkTestToken, nil }
 	if err := runMobileLink(&buf, "https://github.com/org/repo.git", "", true, false, read); err != nil {
@@ -143,6 +155,7 @@ func TestMobileLinkRefuses(t *testing.T) {
 		}
 	}
 	// Bad or empty token: refused without echoing it.
+	fakeTTY(t)
 	for _, tok := range []string{"", "bad token!"} {
 		var buf bytes.Buffer
 		read := func() (string, error) { return tok, nil }
@@ -183,6 +196,7 @@ func TestMobileLinkTokenSource(t *testing.T) {
 
 // The warning must never tell the user to delete the token the app keeps using.
 func TestMobileLinkWarningKeepsToken(t *testing.T) {
+	fakeTTY(t)
 	var buf bytes.Buffer
 	read := func() (string, error) { return linkTestToken, nil }
 	if err := runMobileLink(&buf, "org/repo", "", true, true, read); err != nil {
@@ -201,6 +215,7 @@ func TestMobileLinkWarningKeepsToken(t *testing.T) {
 func TestMobileLinkMatchesAppBuilder(t *testing.T) {
 	testhome.Set(t, t.TempDir()) // no pinned vault ID: no vault parameter
 	for _, withToken := range []bool{false, true} {
+		fakeTTY(t)
 		var buf bytes.Buffer
 		read := func() (string, error) { return linkTestToken, nil }
 		if err := runMobileLink(&buf, "https://github.com/org/repo.git", "", withToken, true, read); err != nil {
@@ -266,5 +281,53 @@ func TestMobileLinkUnsignedNoVault(t *testing.T) {
 	buf.Reset()
 	if err := runMobileLink(&buf, "org/repo", id, false, true, noToken); err != nil || !strings.Contains(buf.String(), "&vault="+id) {
 		t.Fatalf("--vault-id: %v\n%s", err, buf.String())
+	}
+}
+
+// --with-token: the QR code is drawn between "enter alternate screen" and
+// "leave alternate screen"; the token never appears in text; what follows the
+// switch back holds no QR rows (nothing left in the scrollback).
+func TestMobileLinkTokenQROnAlternateScreen(t *testing.T) {
+	fakeTTY(t)
+	var buf bytes.Buffer
+	read := func() (string, error) { return linkTestToken, nil }
+	if err := runMobileLink(&buf, "org/repo", "", true, false, read); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	in, leave := strings.Index(out, altScreenEnter), strings.Index(out, altScreenLeave)
+	if in < 0 || leave < in {
+		t.Fatalf("alternate screen not entered/left in order:\n%q", out)
+	}
+	if !strings.ContainsAny(out[in:leave], "█▀▄") {
+		t.Fatal("no QR rows on the alternate screen")
+	}
+	if strings.ContainsAny(out[:in], "█▀▄") || strings.ContainsAny(out[leave:], "█▀▄") {
+		t.Fatal("QR rows outside the alternate screen would stay in the scrollback")
+	}
+	if strings.Contains(out, linkTestToken) {
+		t.Fatal("token in text output")
+	}
+	if !strings.Contains(out[leave:], "nvolt://add?repo=") {
+		t.Fatalf("token-free link missing after the alternate screen:\n%s", out[leave:])
+	}
+}
+
+// Without a TTY (stdin or stdout), --with-token prints nothing and never
+// reads the token.
+func TestMobileLinkTokenRefusedWithoutTTY(t *testing.T) {
+	for _, tc := range []struct{ in, out bool }{{false, true}, {true, false}, {false, false}} {
+		oi, oo := stdinIsTerminal, stdoutIsTerminal
+		stdinIsTerminal = func() bool { return tc.in }
+		stdoutIsTerminal = func() bool { return tc.out }
+		var buf bytes.Buffer
+		err := runMobileLink(&buf, "org/repo", "", true, false, noToken) // noToken fails the test if called
+		stdinIsTerminal, stdoutIsTerminal = oi, oo
+		if !errors.Is(err, errNeedTerminal) {
+			t.Fatalf("stdin=%v stdout=%v: err = %v", tc.in, tc.out, err)
+		}
+		if buf.Len() != 0 {
+			t.Fatalf("output without a TTY:\n%s", buf.String())
+		}
 	}
 }

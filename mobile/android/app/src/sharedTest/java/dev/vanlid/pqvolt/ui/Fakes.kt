@@ -14,12 +14,20 @@ import dev.vanlid.pqvolt.vault.OnboardingLink
 import dev.vanlid.pqvolt.vault.Rc1MachineId
 import dev.vanlid.pqvolt.vault.RepoUrlInfo
 import dev.vanlid.pqvolt.vault.TokenStore
+import dev.vanlid.pqvolt.vault.DotEnvExport
+import dev.vanlid.pqvolt.vault.OtpEntry
+import dev.vanlid.pqvolt.vault.OtpIcon
+import dev.vanlid.pqvolt.vault.SshKeyPair
+import dev.vanlid.pqvolt.vault.MemSshKeyStore
 import dev.vanlid.pqvolt.vault.VaultClient
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import mobile.ClassicalKey
 import mobile.Sealer
+
+/** The seed the fake hands out for "Reveal seed" and the OTP QR link. */
+const val OTP_SEED = "JBSWY3DPEHPK3PXP"
 
 /** A joined phone's stored machine ID (any name works: the stored ID is used unchanged). */
 const val MACHINE = "m-pixel-10-AbC+1x9"
@@ -80,6 +88,15 @@ class FakeVaultClient : VaultClient {
     override fun addRepo(url: String, vaultId: String?): String {
         calls += if (vaultId == null) "addRepo:$url" else "addRepo:$url:vault=$vaultId"
         addRepoError?.let { throw Exception(it) }
+        if (url.startsWith("ssh://")) {
+            sshAddError?.let { throw Exception(it) }
+            if (sshListed && !sshInList && changedAccepted == null) throw Exception("SSH host key not in the signed list: git.example.org presented ssh-ed25519 SHA256:FAKEFINGERPRINT, which is NOT in the signed list of its host keys; refused.")
+            if (acceptedHostKey == null && !sshListed) throw Exception("SSH host key not accepted yet")
+            if (sshKeysSet[url] == null) throw Exception("no SSH key set")
+            val id = url.removePrefix("ssh://git@").replace(Regex("[/:]"), "_").removeSuffix(".git")
+            repos = org.json.JSONArray(repos).put(org.json.JSONObject(mapOf("id" to id, "url" to url, "kind" to "org"))).toString()
+            return id
+        }
         val template = signedTemplates[url]
         if (vaultId != null) {
             if (template == null) throw Exception("signed vault: the QR code names a signed vault but this repository is not signed: not added")
@@ -163,6 +180,7 @@ class FakeVaultClient : VaultClient {
     }
     override fun syncWithSummary(repoId: String): String {
         calls += "sync"
+        hostKeyChangedOnSync?.let { throw Exception(it) }
         syncError?.let { throw Exception(it) }
         requireTrusted(repoId)
         return syncSummary
@@ -281,10 +299,346 @@ class FakeVaultClient : VaultClient {
         keys = (keyList() + es.map { it.first }).toSortedSet().joinToString(",", "[", "]") { "\"$it\"" }
     }
 
-    override fun exportDotEnv(repoId: String, project: String, environment: String): String {
+    /** ExportDotEnvWithNote: Go's note and how many typed values it skipped (default: none). */
+    var dotenvNote = ""
+    var dotenvSkipped = 0
+    override fun exportDotEnvWithNote(repoId: String, project: String, environment: String): DotEnvExport {
         requireUnlocked(repoId, project, environment)
         calls += "exportDotEnv"
-        return keyList().sorted().joinToString("") { k -> "$k=${values[k] ?: "v-$k"}\n" }
+        val plain = keyList().filter { typed[it] == null }
+        return DotEnvExport(plain.sorted().joinToString("") { k -> "$k=${values[k] ?: "v-$k"}\n" }, dotenvNote, dotenvSkipped)
+    }
+
+    // --- rc2 typed secrets (pkg/mobile typed.go, otp.go, iconpack.go, branch.go) ---------------------------------------
+
+    /** What a typed key is (type otp | iconpack | file | unknown); keys not here are plain. [error] makes it an unreadable entry. */
+    data class FakeTyped(
+        val type: String,
+        val label: String = "",
+        val name: String = "",
+        val size: Int = 0,
+        val error: String = "",
+        val issuer: String = "",
+        val account: String = "",
+        val period: Int = 30,
+        val steam: Boolean = false,
+        val bytes: ByteArray = ByteArray(0),
+    )
+    val typed = mutableMapOf<String, FakeTyped>()
+    /** Every typed call in order ("otpCode:KEY:unix", "revealOtpSeed", ...), apart from [calls] (older tests compare it). */
+    val typedCalls = mutableListOf<String>()
+    var typesError: String? = null
+
+    /** Adds [key] to the key list as a typed secret. */
+    fun addTyped(key: String, t: FakeTyped) {
+        typed[key] = t
+        keys = (keyList() + key).toSortedSet().joinToString(",", "[", "]") { "\"$it\"" }
+    }
+
+    override fun listSecretTypes(repoId: String, project: String, environment: String): String {
+        requireTrusted(repoId)
+        requireUnlocked(repoId, project, environment)
+        typesError?.let { throw Exception(it) }
+        typedCalls += "listSecretTypes"
+        val a = org.json.JSONArray()
+        for (k in keyList().sorted()) {
+            val unverified = unverifiedKeys["$repoId/$project/$environment/$k"]
+            val t = typed[k]
+            a.put(
+                org.json.JSONObject().put("key", k).apply {
+                    when {
+                        unverified != null -> put("type", "").put("error", unverified)
+                        t == null -> put("type", "plain")
+                        else -> put("type", t.type).put("label", t.label).put("name", t.name).put("size", t.size).put("error", t.error)
+                    }
+                },
+            )
+        }
+        return a.toString()
+    }
+
+    private fun otpFor(key: String): FakeTyped = typed[key]?.takeIf { it.type == "otp" } ?: throw Exception("$key is not an OTP entry")
+
+    override fun otpCode(repoId: String, project: String, environment: String, key: String, unixTime: Long): OtpEntry {
+        requireUnlocked(repoId, project, environment)
+        val t = otpFor(key)
+        typedCalls += "otpCode:$key:$unixTime"
+        val period = t.period
+        val code = "%06d".format((Math.abs(key.hashCode()) + unixTime / period) % 1_000_000)
+        return OtpEntry(t.issuer, t.account, t.label, "SHA1", 6, period, t.steam, "", false, code, (period - unixTime % period).toInt())
+    }
+
+    override fun revealOtpSeed(repoId: String, project: String, environment: String, key: String): String {
+        requireUnlocked(repoId, project, environment)
+        otpFor(key)
+        typedCalls += "revealOtpSeed:$key"
+        return OTP_SEED
+    }
+
+    override fun revealOtpUri(repoId: String, project: String, environment: String, key: String): String {
+        requireUnlocked(repoId, project, environment)
+        otpFor(key)
+        typedCalls += "revealOtpUri:$key"
+        return "otpauth://totp/Acme:me?secret=$OTP_SEED&issuer=Acme&icon=pk/a.png"
+    }
+    override fun otpShareUri(repoId: String, project: String, environment: String, key: String): String {
+        requireUnlocked(repoId, project, environment)
+        otpFor(key)
+        typedCalls += "otpShareUri:$key"
+        return "otpauth://totp/Acme:me?secret=$OTP_SEED&issuer=Acme"
+    }
+
+    override fun previewOtpUri(uri: String): String {
+        val m = Regex("^otpauth://totp/(?:([^:/?]+):)?([^?]+)\\?(.*)$").find(uri.trim())
+            ?: throw Exception("not an otpauth:// link")
+        val issuer = m.groupValues[1].ifEmpty { Regex("issuer=([^&]+)").find(m.groupValues[3])?.groupValues?.get(1).orEmpty() }
+        val account = m.groupValues[2]
+        return org.json.JSONObject().put("name", if (issuer.isEmpty()) account else "$issuer: $account").put("issuer", issuer).put("account", account)
+            .put("algorithm", "SHA1").put("digits", 6).put("period", 30).put("steam", false).put("icon", "").put("has_image", false)
+            .put("ignored", org.json.JSONArray(if (uri.contains("image=")) listOf("image URL (never fetched)") else emptyList<String>())).toString()
+    }
+
+    override fun addOtp(repoId: String, project: String, environment: String, key: String, uri: String, replace: Boolean): String {
+        requireUnlocked(repoId, project, environment)
+        val p = org.json.JSONObject(previewOtpUri(uri))
+        if (keyList().contains(key) && !replace) throw Exception("$key already exists: replace it to overwrite")
+        typedCalls += "addOtp:$key:replace=$replace"
+        addTyped(key, FakeTyped("otp", p.getString("name"), issuer = p.getString("issuer"), account = p.getString("account")))
+        return p.put("key", key).toString()
+    }
+
+    override fun setOtpIcon(repoId: String, project: String, environment: String, key: String, icon: String, png: ByteArray?) {
+        requireUnlocked(repoId, project, environment)
+        otpFor(key)
+        if (icon.isNotEmpty() && png != null && png.isNotEmpty()) throw Exception("give an icon or an image, not both")
+        typedCalls += "setOtpIcon:$key:icon=$icon:png=${png?.size ?: 0}"
+    }
+
+    override fun previewOtpImport(text: String, prefix: String): String {
+        val p = prefix.ifEmpty { "OTP_" }
+        val entries = org.json.JSONArray()
+        text.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { i, line ->
+            val e = org.json.JSONObject()
+            if (line.startsWith("otpauth://")) {
+                val pv = org.json.JSONObject(previewOtpUri(line))
+                e.put("key", p + pv.getString("account").uppercase().replace(Regex("[^A-Z0-9]"), "_")).put("name", pv.getString("name"))
+            } else {
+                e.put("name", "line ${i + 1}").put("error", "not an OTP link")
+            }
+            entries.put(e)
+        }
+        if (entries.length() == 0) throw Exception("nothing to import")
+        return org.json.JSONObject().put("entries", entries).put("warnings", org.json.JSONArray(listOf("unsupported fields are ignored"))).toString()
+    }
+
+    override fun importOtp(repoId: String, project: String, environment: String, text: String, prefix: String): String {
+        requireUnlocked(repoId, project, environment)
+        val entries = org.json.JSONObject(previewOtpImport(text, prefix)).getJSONArray("entries")
+        val added = org.json.JSONArray()
+        val existing = org.json.JSONArray()
+        val refused = org.json.JSONArray()
+        for (i in 0 until entries.length()) {
+            val e = entries.getJSONObject(i)
+            val key = e.optString("key")
+            when {
+                e.optString("error").isNotEmpty() -> refused.put(e)
+                keyList().contains(key) -> existing.put(key)
+                else -> {
+                    addTyped(key, FakeTyped("otp", e.getString("name"), issuer = e.getString("name").substringBefore(":"), account = e.getString("name").substringAfter(": ")))
+                    added.put(e)
+                }
+            }
+        }
+        typedCalls += "importOtp:${added.length()}"
+        return org.json.JSONObject().put("added", added).put("existing", existing).put("refused", refused).put("warnings", org.json.JSONArray()).toString()
+    }
+
+    private fun exportJson(environments: List<String>, withUris: Boolean): String {
+        val otps = typed.filter { it.value.type == "otp" }
+        val left = otps.filter { it.value.steam || it.value.period != 30 }
+        val ok = otps - left.keys
+        val o = org.json.JSONObject().put("count", ok.size).put("environments", org.json.JSONArray(if (ok.isEmpty()) emptyList<String>() else environments))
+            .put("qr_codes", if (ok.isEmpty()) 0 else (ok.size + 1) / 2)
+            .put("left_out", org.json.JSONArray(left.map { org.json.JSONObject().put("label", "web/prod/${it.key}").put("reason", "Steam or non-30 s period") }))
+            .put("skipped_environments", org.json.JSONArray(skippedExportEnvs)).put("not_otp", org.json.JSONArray())
+        if (withUris) o.put("uris", org.json.JSONArray(List((ok.size + 1) / 2) { "otpauth-migration://offline?data=PART${it + 1}" }))
+        return o.toString()
+    }
+    var skippedExportEnvs = listOf<String>()
+
+    override fun previewOtpExport(repoId: String, project: String, environmentsJson: String): String {
+        typedCalls += "previewOtpExport:$environmentsJson"
+        return exportJson(org.json.JSONArray(environmentsJson).let { a -> List(a.length()) { a.getString(it) } }, false)
+    }
+
+    override fun exportOtp(repoId: String, project: String, environmentsJson: String): String {
+        typedCalls += "exportOtp:$environmentsJson"
+        return exportJson(org.json.JSONArray(environmentsJson).let { a -> List(a.length()) { a.getString(it) } }, true)
+    }
+
+    override fun otpIconFor(repoId: String, project: String, environment: String, key: String, size: Int): OtpIcon {
+        requireUnlocked(repoId, project, environment)
+        val t = otpFor(key)
+        return OtpIcon("letter", ByteArray(0), (t.issuer.ifEmpty { t.label }).take(1).uppercase())
+    }
+
+    /** ListIconPacks JSON (vault packs of the env, then device packs). */
+    var iconPacks = "[]"
+    /** IconPackIcons JSON of any pack. */
+    var packIconList = """[{"filename":"a.png","name":"Alpha","issuers":["alpha"]},{"filename":"b.png","name":"Beta","issuers":[]}]"""
+    override fun listIconPacks(repoId: String, project: String, environment: String): String {
+        requireUnlocked(repoId, project, environment)
+        return iconPacks
+    }
+    override fun iconPackIcons(repoId: String, project: String, environment: String, uuid: String): String {
+        requireUnlocked(repoId, project, environment)
+        return packIconList
+    }
+    override fun iconPng(repoId: String, project: String, environment: String, ref: String, size: Int): ByteArray {
+        requireUnlocked(repoId, project, environment)
+        return ByteArray(0)
+    }
+    override fun addIconPack(repoId: String, project: String, environment: String, key: String, zip: ByteArray, replace: Boolean): String {
+        requireUnlocked(repoId, project, environment)
+        if (keyList().contains(key) && !replace) throw Exception("$key already exists: replace it to overwrite")
+        typedCalls += "addIconPack:$key:${zip.size}:replace=$replace"
+        addTyped(key, FakeTyped("iconpack", "Packy", size = zip.size, bytes = zip))
+        val json = org.json.JSONObject().put("source", "vault").put("key", key).put("uuid", "uuid-$key").put("name", "Packy").put("version", 1).put("icons", 2).put("size", zip.size)
+        iconPacks = org.json.JSONArray(iconPacks).also { a -> a.put(json) }.toString()
+        return json.toString()
+    }
+    override fun removeIconPack(repoId: String, project: String, environment: String, key: String) {
+        requireUnlocked(repoId, project, environment)
+        if (typed[key]?.type != "iconpack") throw Exception("$key is not an icon pack")
+        typedCalls += "removeIconPack:$key"
+        typed.remove(key)
+        keys = (keyList() - key).joinToString(",", "[", "]") { "\"$it\"" }
+    }
+
+    /** ListDeviceIconPacks JSON. */
+    var devicePacks = "[]"
+    override fun importDeviceIconPack(zip: ByteArray): String {
+        typedCalls += "importDeviceIconPack:${zip.size}"
+        val json = org.json.JSONObject().put("source", "device").put("uuid", "dev-${zip.size}").put("name", "Devpack").put("version", 1).put("icons", 3).put("size", zip.size)
+        devicePacks = org.json.JSONArray(devicePacks).also { it.put(json) }.toString()
+        return json.toString()
+    }
+    override fun listDeviceIconPacks(): String = devicePacks
+    override fun removeDeviceIconPack(uuid: String) {
+        typedCalls += "removeDeviceIconPack:$uuid"
+        val a = org.json.JSONArray(devicePacks)
+        val kept = org.json.JSONArray()
+        for (i in 0 until a.length()) if (a.getJSONObject(i).getString("uuid") != uuid) kept.put(a.getJSONObject(i))
+        devicePacks = kept.toString()
+    }
+
+    override fun fileSecretInfo(repoId: String, project: String, environment: String, key: String): String {
+        requireUnlocked(repoId, project, environment)
+        val t = typed[key]?.takeIf { it.type == "file" } ?: throw Exception("$key is not a file")
+        typedCalls += "fileSecretInfo:$key"
+        return org.json.JSONObject().put("name", t.name).put("size", t.size).toString()
+    }
+
+    override fun secretBytes(repoId: String, project: String, environment: String, key: String): ByteArray {
+        requireUnlocked(repoId, project, environment)
+        val t = typed[key]?.takeIf { it.type == "file" || it.type == "iconpack" } ?: throw Exception("$key is not a file or an icon pack")
+        typedCalls += "secretBytes:$key"
+        return t.bytes.copyOf()
+    }
+
+    // --- rc2 K: SSH ---
+
+    val sshKeysSet = mutableMapOf<String, ByteArray?>()
+    var sshHostKeyError: String? = null
+    var sshHostPinned = ""
+    var sshAlternative = ""
+    var acceptedHostKey: String? = null
+    var sshAddError: String? = null
+    override fun generateSshKey(name: String): SshKeyPair {
+        typedCalls += "generateSshKey:$name"
+        return SshKeyPair("ssh-ed25519 AAAAFAKE pqvolt-$name", "PRIVATE-PEM".toByteArray())
+    }
+    override fun setSshKey(url: String, pem: ByteArray?) {
+        typedCalls += "setSshKey:$url:${if (pem == null) "nil" else "key"}"
+        if (pem == null) sshKeysSet.remove(url) else sshKeysSet[url] = pem.copyOf()
+    }
+    override fun sshHostKey(url: String): String {
+        typedCalls += "sshHostKey:$url"
+        sshHostKeyError?.let { throw Exception(it) }
+        if (sshKeysSet[url] == null) throw Exception("no SSH key set")
+        return org.json.JSONObject().put("url", url).put("host", "git.example.org").put("port", 22).put("type", "ssh-ed25519")
+            .put("fingerprint", "SHA256:FAKEFINGERPRINT").put("key", "ssh-ed25519 AAAAHOST").put("pinned", sshHostPinned)
+            .put("listed", sshListed).put("in_list", sshInList)
+            .put("accept", acceptOnce?.also { acceptOnce = null } ?: when { sshHostPinned == "changed" || sshNoLongerListed || (sshListed && !sshInList && changedAccepted == null) -> "biometric"; sshListed -> ""; sshHostPinned == "same" -> ""; else -> "confirm" })
+            .apply { if (sshHostPinned == "changed") put("pinned_type", "ssh-rsa").put("pinned_fingerprint", "SHA256:OLDPIN") }.toString()
+    }
+    /** Sync fails with this host-key-changed text while set (cleared by acceptChangedSshHostKey). */
+    var hostKeyChangedOnSync: String? = null
+    var sshListed = false
+    /** The pinned key is "same" but the signed list lost it (accept "biometric" until the biometric accept). */
+    var sshNoLongerListed = false
+    /** The next sshHostKey answers this "accept" (once). */
+    var acceptOnce: String? = null
+    /** The key the biometric accept took for a repo that is not added yet. */
+    var changedAccepted: String? = null
+    var sshInList = false
+    val appFamilies = mutableListOf<String>()
+    override fun setAppFamily(family: String, build: String) { appFamilies += "$family@$build" }
+    var releaseDataJson = """{"updated":true,"release":"v1.0.25.3-rc2","build":7,"kept":7,"hosts":3,"icon_packs":1,"message":"Release data updated: release v1.0.25.3-rc2, 3 hosts, 1 icon pack"}"""
+    val fetchChannels = mutableListOf<String>()
+    var fetchError: String? = null
+    override fun fetchReleaseData(channel: String): String {
+        fetchChannels += channel
+        fetchError?.let { throw Exception(it) }
+        return releaseDataJson
+    }
+    val sshNotices = mutableListOf<String>()
+    override fun takeSshNotices(): String = org.json.JSONArray(sshNotices.toList()).toString().also { sshNotices.clear() }
+    var changedAcceptError: String? = null
+    override fun acceptChangedSshHostKey(url: String, key: String) {
+        typedCalls += "acceptChangedSshHostKey:$url:$key"
+        changedAcceptError?.let { throw Exception(it) }
+        sshHostPinned = ""
+        sshNoLongerListed = false
+        changedAccepted = key
+        hostKeyChangedOnSync = null
+    }
+    var downloadable = """[{"uuid":"u-1","name":"Brand icons","version":2,"homepage":"https://example.org/brands","licence":"CC0-1.0","url":"https://example.org/b.zip","size":1536,"installed":0}]"""
+    var downloadError: String? = null
+    override fun listDownloadableIconPacks(): String = downloadable
+    override fun downloadIconPack(uuid: String): String {
+        typedCalls += "downloadIconPack:$uuid"
+        downloadError?.let { throw Exception(it) }
+        downloadable = org.json.JSONArray(downloadable).also { a -> for (i in 0 until a.length()) if (a.getJSONObject(i).getString("uuid") == uuid) a.getJSONObject(i).put("installed", 2) }.toString()
+        return """{"source":"device","uuid":"$uuid","name":"Brand icons","version":2,"icons":9,"size":1536}"""
+    }
+    override fun acceptSshHostKey(url: String, key: String) {
+        typedCalls += "acceptSshHostKey:$url:$key"
+        acceptedHostKey = key
+    }
+    override fun sshAlternativeUrl(url: String): String = if (url.contains(":443")) "" else sshAlternative
+
+    // --- branches (AP1/AP2) ---
+
+    /** ListRemoteBranches JSON per URL (default: one branch "main", not empty). */
+    val remoteBranches = mutableMapOf<String, String>()
+    override fun listRemoteBranches(url: String): String {
+        typedCalls += "listRemoteBranches:$url"
+        return remoteBranches[url] ?: """{"default":"main","branches":["main"],"empty":false}"""
+    }
+    override fun addRepoOnBranch(url: String, branch: String): String {
+        calls += "addRepoOnBranch:$url:$branch"
+        addRepoError?.let { throw Exception(it) }
+        return url.removePrefix("https://github.com/").replace('/', '_')
+    }
+    /** ListBranches JSON (project vault). */
+    var branchList = """{"default":"main","branches":["main","dev"],"empty":false,"current":"main","kind":"project"}"""
+    var switchError: String? = null
+    override fun listBranches(repoId: String): String = branchList
+    override fun switchBranch(repoId: String, branch: String) {
+        calls += "switchBranch:$repoId:$branch"
+        switchError?.let { throw Exception(it) }
+        branchList = org.json.JSONObject(branchList).put("current", branch).toString()
     }
 
     override fun push(repoId: String, message: String) { calls += "push"; pushError?.let { throw Exception(it) } }
@@ -543,10 +897,13 @@ class Harness(
     val ids: MemMachineIdStore = MemMachineIdStore(),
     naming: Naming = FakeNaming(),
     val hostTokens: MemHostTokenStore = MemHostTokenStore(),
+    val sshKeys: MemSshKeyStore = MemSshKeyStore(),
     /** Settings > Check for updates; null = the unavailable default (UpdateFakes.kt has the fakes). */
     updates: UpdateState? = null,
     /** Settings > Lock app (rc1 A11); null = off (AppLock.disabled). */
     appLock: AppLock? = null,
+    /** The OTP countdown's clock (epoch ms); tests move it by hand. */
+    val clock: () -> Long = System::currentTimeMillis,
 ) {
     val tokensSeen = mutableListOf<String>()
     val state = AppState(
@@ -556,11 +913,13 @@ class Harness(
         tokens = tokens,
         ids = ids,
         hostTokens = hostTokens,
+        sshKeys = sshKeys,
         naming = naming,
         main = Dispatchers.Unconfined,
         io = io,
         updates = updates ?: UpdateState.unavailable(Dispatchers.Unconfined, io),
         appLock = appLock ?: AppLock.disabled(Dispatchers.Unconfined, io),
+        clock = clock,
     ).also { it.start() }
 }
 
@@ -659,7 +1018,7 @@ class FakeNaming : Naming {
     override fun envNameError(name: String): String? = when {
         name.isEmpty() -> "an environment name is required"
         name.startsWith(".") -> "an environment name cannot start with '.'"
-        name.contains('/') || name.contains('\\') -> "an environment name cannot contain '/' or '\\'"
+        name.contains('/') || name.contains('\\') || name.contains(':') -> "an environment name cannot contain '/', '\\' or ':'"
         name.trim() != name -> "an environment name cannot start or end with a space"
         else -> null
     }
@@ -683,7 +1042,10 @@ val REPO_URLS = mapOf(
     "https://git.example.com:8443/team/vault" to RepoUrlInfo("https://git.example.com:8443/team/vault", "git.example.com:8443", false, "oauth2"),
     "https://bitbucket.org/ws/vault" to RepoUrlInfo("https://bitbucket.org/ws/vault", "bitbucket.org", false, "x-token-auth"),
     SIGNED_URL to RepoUrlInfo(SIGNED_URL, "github.com", true, "x-access-token"),
+    SSH_URL to RepoUrlInfo(SSH_CANON, "git.example.org", false, "", ssh = true, port = 22),
 )
+const val SSH_URL = "git@git.example.org:acme/ssh-vault.git"
+const val SSH_CANON = "ssh://git@git.example.org/acme/ssh-vault.git"
 const val BAD_REPO_URL = "http://gitlab.com/acme/vault"
 /** The start of Go's refusal of [BAD_REPO_URL]. */
 const val BAD_REPO_URL_ERROR = "invalid repo URL: only https:// URLs are supported"

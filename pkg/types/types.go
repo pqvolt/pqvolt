@@ -85,11 +85,20 @@ const KeySourceSecureEnclave = "secure-enclave"
 // a local software (PEM) key, or a PKCS#11-backed hardware token (e.g. a
 // YubiKey). Absent/nil is treated as software for backward compatibility.
 type KeySource struct {
-	Source   string `json:"source,omitempty"` // "software" | "pkcs11" | KeySourceSecureEnclave
-	Module   string `json:"module,omitempty"`
-	URI      string `json:"uri,omitempty"`
-	PinMode  string `json:"pin_mode,omitempty"`  // "prompt" | "env" | "none"
-	OAEPMode string `json:"oaep_mode,omitempty"` // "native" | "raw"
+	Source string `json:"source,omitempty"` // "software" | "pkcs11" | KeySourceSecureEnclave
+	// Module is the PKCS#11 module's absolute path on THIS computer (or the
+	// built-in "embedded"). Only in ~/.nvolt/machines/machine-info.json: vault
+	// records drop it (ModuleKind stands in), and nothing may load a module a
+	// vault file names. Records written by older builds may still carry it;
+	// every reader ignores it.
+	Module string `json:"module,omitempty"`
+	// ModuleKind is what a vault record keeps of Module: "tpm", "piv",
+	// "software" or "token" (keytags.KindOfKeySource), for the tags other
+	// machines show. Never used to load anything.
+	ModuleKind string `json:"module_kind,omitempty"`
+	URI        string `json:"uri,omitempty"`
+	PinMode    string `json:"pin_mode,omitempty"`  // "prompt" | "env" | "none"
+	OAEPMode   string `json:"oaep_mode,omitempty"` // "native" | "raw"
 	// PQSealer names the sealer protecting this machine's ML-KEM seed
 	// (~/.nvolt/pq/<id>.sealed): "software" | "keychain" | "tpm" | "fido2".
 	// Empty means the machine has no PQ key (not upgraded).

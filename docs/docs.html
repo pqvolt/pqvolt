@@ -226,7 +226,7 @@ pqvolt vault policy --min-scheme hybrid</code>
                 <h2>Core Concepts</h2>
 
                 <h3>Projects</h3>
-                <p>A project is your application. pqvolt detects its name from <code>package.json</code>, <code>go.mod</code>, <code>Cargo.toml</code> or <code>pyproject.toml</code>, else the directory name. Override with <code>-p my-project</code>.</p>
+                <p>A project is your application. pqvolt detects its name from <code>package.json</code>, <code>go.mod</code>, <code>Cargo.toml</code> or <code>pyproject.toml</code>, else the directory name. Override with <code>-p my-project</code> (needed when the detected name is empty or <code>machines</code> after cleanup).</p>
 
                 <h3>Environments</h3>
                 <p>Environments (<code>default</code>, <code>staging</code>, <code>production</code>, ...) separate secrets and access. They are created on the first push. <code>-e</code> defaults to <code>default</code>.</p>
@@ -249,6 +249,24 @@ pqvolt init --repo org/repo       # clones into ~/.nvolt/orgs/org/repo
 pqvolt join                       # local vault
 pqvolt join org/repo              # or: pqvolt join --repo org/repo</code>
                 </div>
+                <h3>Typed values (<code>pqvolt:</code> prefix) and file secrets</h3>
+                <p>A secret whose value starts with <code>pqvolt:</code> (<code>pqvolt:otp:</code>, <code>pqvolt:iconpack:v1;base64,</code>, <code>pqvolt:file:v1;name=...;base64,</code>) is a typed value: an ordinary secret with the prefix only at rest, stripped on show, copy and export. <code>run</code>, <code>pull</code> / <code>pull --write</code> and the apps' Copy as .env skip every such value and print a note; plain values are never touched, and an unknown <code>pqvolt:</code> type is skipped and never handed out. <code>push -k KEY=@file</code> stores a binary file, or one over 128 KB, as a file secret (at most 10 MB); small text files stay normal values. <code>pull -k KEY -o FILE</code> writes the plain content of any type (mode 0600, <code>--force</code> to replace; an unknown type is refused: update pqvolt). Every version of a big secret stays in git history. Upstream nvolt and older pqvolt see prefixed values as ordinary text.</p>
+                <p><code>pqvolt otp icon-pack add KEY pack.zip</code> (<code>-e</code>, <code>-p</code>, <code>--dry-run</code>) checks an <a href="https://github.com/beemdevelopment/Aegis/blob/master/docs/iconpacks.md">Aegis-format icon pack</a> (ZIP with <code>pack.json</code>: uuid, name, version, icons with filename and issuer; SVG, PNG or JPEG) and stores it as a <code>pqvolt:iconpack:v1</code> secret. The apps match an OTP entry's issuer to an icon's issuer strings ignoring case; a newer version with the same uuid replaces the older pack; no match or an icon that cannot be drawn shows a letter. Packs are untrusted input: refused over 10 MB as a vault secret (20 MB downloaded or imported in the apps), over 50 MB unpacked, with a file over 1 MB, more than 10000 icons, unsafe ZIP paths (<code>..</code>, absolute, backslash), links, encrypted entries or missing icons. SVG icons are drawn by pqvolt's own renderer with a time and size cap per icon, and nothing is ever fetched. Keep vault packs for your own icons: every version stays in git history.</p>
+                <h3>OTP codes (TOTP)</h3>
+                <p>An OTP entry is a secret holding an <code>otpauth://totp</code> URI, stored as <code>pqvolt:otp:&lt;URI&gt;</code>, so <code>run</code> and <code>pull</code> never pass it to programs.</p>
+                <div class="code-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                    <code>pqvolt otp add GITHUB_OTP -e prod      # URI from a hidden prompt or stdin, never argv
+pqvolt otp GITHUB_OTP -e prod          # current code on stdout
+pqvolt otp GITHUB_OTP -e prod --qr     # QR code, terminal only (alternate screen)
+pqvolt otp import -e prod              # otpauth-migration:// (Google Authenticator) or otpauth:// lines
+pqvolt otp import aegis.json -e prod   # Aegis JSON, unencrypted
+pqvolt otp export -p myapp --all-envs  # otpauth-migration QR codes, ~10 accounts each
+pqvolt otp GITHUB_OTP -e prod --icon github     # custom icon from an installed icon pack
+pqvolt otp GITHUB_OTP -e prod --image logo.png  # own icon (PNG, max 16 KB, 128 px)</code>
+                </div>
+                <p>Supported: TOTP with SHA1/SHA256/SHA512, 6-8 digits, any period (draft-andesco-otpauth-uri-01), and Steam Guard (issuer Steam). Refused: HOTP (a git write per code), mOTP and Yandex. Import names each account <code>OTP_&lt;ISSUER&gt;_&lt;ACCOUNT&gt;</code> (<code>--prefix</code>) and never replaces an existing key. Export asks first, covers only environments this machine can open, and leaves out (by name, never converted) entries the format cannot carry: period other than 30 s, 7 digits, Steam. QR codes are drawn only on a terminal's alternate screen; nothing stays in the scrollback. Do not keep a site's password and its TOTP seed in the same environment. A seed copied to another app cannot be revoked: change it at the site. Upstream nvolt sees <code>pqvolt:otp:</code> values as plain text.</p>
+                <p>Custom icons (shown by the apps) are two extra parameters in the stored URI that other apps ignore: <code>icon=&lt;pack uuid&gt;/&lt;filename&gt;</code> or <code>icon=&lt;issuer&gt;</code> picks an icon of an installed icon pack, and <code>image=data:image/png;base64,...</code> is the entry's own icon, an inline PNG of at most 16 KB and 128 x 128 px (refused otherwise when saved). An <code>image=</code> URL (FreeOTP) is never fetched and never stored: <code>otp add</code> drops it with a message. Set them with <code>otp add KEY --icon REF</code> / <code>--image FILE.png</code>, or on an existing entry with <code>otp KEY --icon REF</code>, <code>--image FILE.png</code> or <code>--reset-icon</code>. The apps show the own image, else the <code>icon=</code> icon, else the first icon pack matching the issuer (packs in the environment first, then downloaded ones), else a letter. <code>--qr</code> and <code>otp export</code> leave <code>icon=</code> and <code>image=</code> out; <code>pull -k KEY -o FILE</code> shows the full URI. A URI with an image is long: pipe it to <code>otp add</code> on stdin.</p>
                 <h3>Flags</h3>
                 <ul>
                     <li><code>-r, --repo</code> - GitHub repository (org/repo) for global mode</li>
@@ -264,23 +282,28 @@ pqvolt join org/repo              # or: pqvolt join --repo org/repo</code>
                     <button class="copy-btn" onclick="copyCode(this)">Copy</button>
                     <code>pqvolt push -f .env
 pqvolt push -f .env -k OVERRIDE=value
+pqvolt push -k TLS_P12=@client.p12             # value read from a file
 pqvolt push -f .env -p myproject -e staging --dry-run
 
 pqvolt pull -e production
 pqvolt pull -p db-connections -p file-storage   # compose projects
 pqvolt pull --write                             # write .env
+pqvolt pull -k TLS_P12 -o client.p12            # one secret to a file (0600)
 
 pqvolt run npm start
 pqvolt run -e production ./app
-pqvolt run -c "go test ./..."</code>
+pqvolt run -c "go test ./..."
+pqvolt run --allow-env PATH ./app    # the vault's PATH replaces the inherited one, no warning</code>
                 </div>
                 <h3>Flags</h3>
                 <ul>
-                    <li><code>push</code>: <code>-f, --file</code>, <code>-k, --key KEY=value</code> (repeatable), <code>-e</code>, <code>-p</code>, <code>--dry-run</code></li>
-                    <li><code>pull</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-w, --write</code></li>
-                    <li><code>run</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-c, --command</code></li>
+                    <li><code>push</code>: <code>-f, --file</code>, <code>-k, --key KEY=value</code> (repeatable; <code>KEY=@file</code> reads a file), <code>-e</code>, <code>-p</code>, <code>--dry-run</code></li>
+                    <li><code>pull</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-w, --write</code>, <code>-k KEY -o FILE</code> (<code>--force</code> replaces)</li>
+                    <li><code>run</code>: <code>-e</code>, <code>-p</code> (repeatable), <code>-c, --command</code>, <code>--allow-env NAME</code> (repeatable)</li>
                 </ul>
-                <p><code>run</code> removes <code>NVOLT_SSH_KEY_PASSPHRASE</code> and <code>NVOLT_PKCS11_PIN</code> (and their <code>PQVOLT_</code> aliases) from the command's environment.</p>
+                <p><code>run</code> removes <code>NVOLT_SSH_KEY_PASSPHRASE</code> and <code>NVOLT_PKCS11_PIN</code> (and their <code>PQVOLT_</code> aliases) from the command's environment, and so do <code>NVOLT_PKCS11_NEW_PIN</code> and <code>NVOLT_GITHUB_TOKEN</code>. A secret from the vault always wins over an inherited variable of the same name; when it replaces one, <code>run</code> prints a warning on stderr (the name only, never a value). <code>--allow-env NAME</code> silences it for that name.</p>
+                <p><code>-e</code> and <code>-p</code> names (and the org and repo of <code>init --repo</code>) are checked before they become paths: no <code>/</code>, <code>\</code>, <code>:</code>, leading <code>.</code>, control characters or Windows reserved names; a refused value is never repeated in the error. With several org vault clones under <code>~/.nvolt/orgs</code>, commands refuse and ask for <code>--repo org/repo</code>.</p>
+                <p><strong>Unsigned vaults:</strong> any parseable wrap file counts as access, so <code>push</code>, <code>rotate</code>, <code>machine rm</code> and <code>sync --auto-grant</code> wrap the key for a machine whose wrap file someone with git write access planted, without asking; and secret ciphertexts are not bound to their name. A signed vault has neither limit. <code>rotate</code> and <code>machine rm</code> skip a junk <code>*.enc.json</code> with a warning.</p>
             </section>
 
             <section id="machine">
@@ -298,11 +321,12 @@ pqvolt machine init --pkcs11                           # the key already on a to
                 </div>
 
                 <h3>machine add</h3>
-                <p>Generate a key pair for CI or another device (the private key is printed once: save it to <code>~/.nvolt/private_key.pem</code> on that machine, mode 600), or register an existing public key.</p>
+                <p>Generate a key pair for CI or another device (the private key is printed once, into your scrollback and any CI log: <code>--out FILE</code> writes it to a new mode-600 file instead; save it to <code>~/.nvolt/private_key.pem</code> on that machine, mode 600), or register an existing public key.</p>
                 <div class="code-block">
                     <button class="copy-btn" onclick="copyCode(this)">Copy</button>
                     <code>pqvolt machine add ci-server
-pqvolt machine add alice-laptop --pubkey alice-pub.pem</code>
+pqvolt machine add alice-laptop --pubkey alice-pub.pem
+pqvolt machine add ci-server --out ci-server.pem   # key to a new 0600 file, not the terminal</code>
                 </div>
 
                 <h3>machine grant / list / show</h3>
@@ -448,7 +472,7 @@ pqvolt pkcs11 set-pin</code>
 NVOLT_GITHUB_TOKEN=github_pat_... pqvolt mobile link --repo myorg/vault --with-token</code>
                 </div>
                 <div class="warning-box">
-                    <strong>--with-token:</strong> the QR code then contains a GitHub token (from <code>NVOLT_GITHUB_TOKEN</code> or a hidden prompt, never the command line). Anyone who photographs it gets access to the repo. Show it only to your own phone. The app keeps using the token for Sync and Push, so do not delete it on GitHub while the app needs it: use a token made for that phone (fine-grained, this repo only, Contents read/write), and revoke it and link again if someone else may have seen the code.
+                    <strong>--with-token:</strong> the QR code then contains a GitHub token (from <code>NVOLT_GITHUB_TOKEN</code> or a hidden prompt, never the command line). Anyone who photographs it gets access to the repo. Show it only to your own phone. The QR code is drawn on the terminal's alternate screen (Enter clears it, nothing stays in the scrollback) and only on a terminal: without a TTY it is refused. The app keeps using the token for Sync and Push, so do not delete it on GitHub while the app needs it: use a token made for that phone (fine-grained, this repo only, Contents read/write), and revoke it and link again if someone else may have seen the code.
                 </div>
                 <p>The apps show the same QR code for a GitHub repo they already have (repo screen &gt; Show QR), so another device can add it without a computer. Link format: <code>nvolt://add?repo=&lt;repo&gt;[&amp;vault=&lt;id&gt;][&amp;token=&lt;token&gt;]</code>; <code>vault</code> is the vault ID of a signed vault: the scanning app checks the repo is that vault and trusts it without asking (an app puts it in its own repo's QR only once it trusts the vault).</p>
             </section>
@@ -479,7 +503,7 @@ NVOLT_GITHUB_TOKEN=github_pat_... pqvolt mobile link --repo myorg/vault --with-t
 pqvolt init --pkcs11    # pick one as this machine's identity
 pqvolt push -f .env     # then work as usual</code>
                 </div>
-                <p>pqvolt finds common PKCS#11 modules (OpenSC, the vendor's) by itself. Otherwise pass <code>--pkcs11-module /path/to/module.so</code> (Windows: the <code>.dll</code>) or set <code>NVOLT_PKCS11_MODULE</code>. No token listed? Install OpenSC: <code>sudo apt install opensc pcscd</code>, <code>brew install opensc</code> or <code>winget install OpenSC.OpenSC</code>.</p>
+                <p>pqvolt finds common PKCS#11 modules (OpenSC, the vendor's) by itself. Otherwise pass <code>--pkcs11-module /path/to/module.so</code> (Windows: the <code>.dll</code>) or set <code>NVOLT_PKCS11_MODULE</code>. A bare name is looked up in the usual module folders (never the current directory) and a relative path is resolved once; pqvolt stores the absolute path in this computer's local config only. It is not written to the vault, and a module named by a vault file is never loaded. Network paths are refused, and autodetection skips a module whose folder is owned by another account or writable by everyone. A token that is already initialized but has no user PIN is never re-initialized by pqvolt: set its user PIN with the token's own tool first. No token listed? Install OpenSC: <code>sudo apt install opensc pcscd</code>, <code>brew install opensc</code> or <code>winget install OpenSC.OpenSC</code>.</p>
                 <p><strong>PIN modes</strong> (<code>--pkcs11-pin-mode</code>): <code>prompt</code> (default, hidden), <code>env</code> (<code>NVOLT_PKCS11_PIN</code>), <code>none</code>.</p>
                 <p><strong>tpm2-pkcs11</strong> (Linux) also checks the PIN in the TPM; it needs <code>tpm2-abrmd</code> or <code>/dev/tpmrm0</code> and a token made with <code>tpm2_ptool</code>. Use it with an RSA key: it has no AES-GCM and no ECDH, so EC keys and the tpm sealer do not work with it.</p>
             </section>
@@ -532,6 +556,10 @@ pqvolt join org/secrets-repo</code>
                     <li>Rotate key (key list, and "Rotate key now" on a "Rotation pending" banner): <code>pqvolt rotate -e</code> for that environment, pushed at once.</li>
                     <li>Machines (repo screen) &gt; Remove: <code>pqvolt machine rm</code> for one machine (record and every wrap, listed in the confirmation), rotating each affected key once by default, or recording "rotation pending" (in an unsigned vault that still asks for one fingerprint or Face ID: the device's keys, as for Revoke). Refused for the device itself and for the last machine that can open an environment.</li>
                     <li>Import .env (paste; read as <code>pqvolt push -f</code> reads it: comments, <code>export</code>, quotes; Check lists the key names first) and Copy as .env (asks first; the <code>pqvolt pull -w</code> text on the clipboard, cleared after 60 s, never on screen; no share sheet).</li>
+                    <li>SSH deploy keys (core in place; the app screens follow): add a repo by <code>git@&lt;host&gt;:&lt;owner&gt;/&lt;repo&gt;.git</code> or <code>ssh://git@&lt;host&gt;[:port]/&lt;owner&gt;/&lt;repo&gt;.git</code> instead of a token. One Ed25519 key per repo (GitHub refuses one deploy key on two repos), its public key (comment <code>pqvolt-&lt;repo&gt;</code>) added as a deploy key with write access; the private key stays in the Keychain/Keystore behind the same unlock, never in the clone, a log or an error. The server's host key (type, <code>SHA256:</code> fingerprint) is shown before the first connection and pinned only after you accept it. For github.com, ssh.github.com:443, gitlab.com and altssh.gitlab.com:443 the signed release data lists the published keys: a listed key is pinned without the confirm step, a key not in the list needs the biometric confirm below, and a pinned key that changes to another listed key is re-pinned with a notice. Any other changed host key, or a pinned key that newer signed data no longer lists, stops the sync; the app shows the old and new key and accepts the new one only after a biometric confirm (and a fresh check that the server presents exactly that key). No system <code>known_hosts</code>, <code>ssh_config</code> or ssh-agent, no agent forwarding. Port 22 blocked: github.com and gitlab.com also serve SSH on 443 (<code>ssh.github.com:443</code>, <code>altssh.gitlab.com:443</code>), offered as a separate repo URL. Partial clone over SSH needs a host that serves single file versions by ID; otherwise a full clone.</li>
+                    <li>Signed release data: every release (from 1.0.25.3-rc2) publishes <code>release-data.json</code> + <code>release-data.json.sig</code>, signed with the same release key as <code>release.json</code> (dev key for the dev release) under its own signature label. It lists the SSH host keys of github.com, ssh.github.com:443, gitlab.com and altssh.gitlab.com:443 and the icon packs offered for download. The apps have a copy built in (<code>release/release-data.base.json</code>) and fetch a newer one only when you ask; the signature is checked first, an older or equal build is ignored, and a fetched file newer than the app replaces the built-in lists (a removed key is no longer trusted). Downloading a listed icon pack (on your tap, https only) checks its size and sha256 against the signed list before it is imported as a device pack.</li>
+                    <li>Empty repos and branches: a repo without any commit is started by the app (one empty commit pushed to <code>main</code> or the branch picked; the token needs write access). Org vault repos use the default branch; a per-repo (project) vault has a branch picker (default branch preselected the first time, the branch last used kept per repo). The rewritten-history check holds per branch; switching needs no local changes. One branch, no tags, full history of commits (never shallow) as a partial clone (<code>blob:none</code>): file contents only for the current files, an older version is fetched when needed; a host without partial clone gets a full download (shown, still works). A vault file over 32 MB is refused. In a code repo the app syncs and pushes only <code>.nvolt/</code>: links, submodules and other files elsewhere are left alone.</li>
+                    <li>OTP entries, icon packs, files (<code>pqvolt:</code> values): an OTP entry shows its code and countdown; the seed and the full stored URI (with <code>icon=</code>/<code>image=</code>) only on Reveal; Show as QR leaves out <code>icon=</code>/<code>image=</code>. Add by scanning an <code>otpauth://</code> QR code, import Google Authenticator export QR codes or unencrypted Aegis JSON, export <code>otpauth-migration</code> QR codes ("1 of N", after a confirmation; entries the format cannot carry are listed). Image URLs are never fetched. Icons: own image, icon pack icon, pack icon for the issuer (the environment's packs, then packs imported on the phone), else a letter. A file secret is "File: name, size", decoded only for Save to Files or Share. Unknown <code>pqvolt:</code> types show as "unsupported pqvolt value". Copy as .env leaves every <code>pqvolt:</code> value out and says what it skipped.</li>
                     <li>Signed vaults (1.0.25.3): the repo screen shows "Signed vault &lt;short ID&gt;" (tap: vault ID and members) or "Unsigned vault". A QR code with the vault ID adds and trusts the vault; added by URL, or switched to signed on a computer, the app shows the vault ID (short form large, full ID small) and the members with their signing keys to compare with <code>pqvolt vault show</code>, and asks once ("Trust this vault"). Files that do not verify are listed as "Unverified" and cannot be revealed, copied or edited. Granting a machine that is not a member yet shows its machine code (it covers the signing key, so a matching scan of the device's machine QR checks it too) and its signing, device and PQ key fingerprints, and asks before it vouches; machines waiting after a switch get "Vouch" (compare the code); the core writes the vouch only if the machine file still has the confirmed code; re-admission stays on a computer. This device's code screen warns in red (nobody may vouch for it) when the vault's record carries another signing key, none, or one the device does not hold. New environment, Rotate key, Remove machine and .env import/export sign their changes like the CLI. "Forget trust for this vault" (confirmed first) is <code>pqvolt vault forget-trust</code>. Unlock stays one fingerprint or Face ID. Show QR draws no code while the vault cannot be checked (e.g. a vault ID mismatch), and a scanned token is stored only after its repo was added. A repo whose clone holds a symbolic link, or whose pinned vault changed its layout in git, is refused with the reason: remove it and add it again.</li>
                 </ul>
                 <p>Install <code>pqvolt-android.apk</code> (needs StrongBox) or <code>pqvolt-ios.ipa</code> (sideload; needs Face ID or Touch ID) from <a href="https://github.com/pqvolt/pqvolt/releases">Releases</a>.</p>
@@ -581,6 +609,7 @@ pqvolt vault policy --min-scheme v1</code>
                 </table>
                 <p><code>auto</code> (default) picks keychain for a Secure Enclave key, tpm for a TPM module, fido2 for OpenSC (YubiKey) and for a token without AES-GCM (PIV) on Windows, or on macOS/Linux when libfido2 is installed, it runs in a terminal and exactly one FIDO2 key with a PIN is inserted (otherwise a one-line note says why, e.g. what to install), else software. A PKCS#11 machine without a working sealer stays classical: keep the vault policy at <code>v1</code> for it. The apps seal with StrongBox (Android) or the Secure Enclave/keychain (iOS).</p>
                 <p><code>--publish-sealed</code> also stores the <em>sealed</em> seed (never the seed) in the vault, bound to the machine ID and ML-KEM key, so the same hardware key works on another computer. Default on for fido2, opt-in for tpm and software, not available for keychain. A vault copy is only as strong as its sealer.</p>
+                <p><strong>Keychain limits:</strong> the <code>keychain</code> sealer protects the seed against other users and against a stolen disk, not against other programs of the same macOS user. pqvolt writes the item through <code>/usr/bin/security</code> without an access prompt, so any process running as you can read the seed with <code>security find-generic-password -w</code> while the login keychain is unlocked, and the Secure Enclave key has no user-presence check. Where that matters, use <code>tpm</code> or <code>fido2</code> (a key press or PIN per use).</p>
             </section>
 
             <section id="protection">
@@ -609,7 +638,7 @@ pqvolt vault policy --min-scheme v1</code>
                         <tr><td><code>pq:&lt;sealer&gt;</code></td><td>hybrid machine (ML-KEM key), seed sealed by <code>sw</code>, <code>keychain</code>, <code>tpm</code>, <code>fido2</code> or <code>strongbox</code> (Android); no <code>pq</code> tag: classical only</td></tr>
                     </tbody>
                 </table>
-                <p>This machine's tags in <code>status</code> come from its token. Other machines' tags come from their vault record (the module name), so there <code>tpm</code> only says "TPM-bound": where the PIN is checked shows on that machine's own <code>status</code>. The apps show the same tags on their Machines and Access rows and under "This device's code": a phone reads <code>[hw, pq:keychain]</code> (iPhone, iPad) or <code>[hw, pq:strongbox]</code> (Android).</p>
+                <p>This machine's tags in <code>status</code> come from its token. Other machines' tags come from their vault record (its module kind, not the module path), so there <code>tpm</code> only says "TPM-bound": where the PIN is checked shows on that machine's own <code>status</code>. The apps show the same tags on their Machines and Access rows and under "This device's code": a phone reads <code>[hw, pq:keychain]</code> (iPhone, iPad) or <code>[hw, pq:strongbox]</code> (Android).</p>
             </section>
 
             <section id="known-limits">

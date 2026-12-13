@@ -37,7 +37,7 @@ class FakeAppLockAuth(var error: Exception? = null) : AppLockAuth {
 /**
  * Settings > Lock app with fingerprint (rc1 A11): off by default; on = locked at process start and after a
  * minute stopped, one automatic prompt per lock (on resume), cancel keeps the lock screen. The real
- * BiometricPrompt (with the screen-lock fallback) is a device step (checklist-d.md).
+ * BiometricPrompt (BIOMETRIC_STRONG with a Cancel button, no device-credential fallback, AP3) is a device step (checklist-d.md).
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36])
@@ -193,16 +193,16 @@ class AppLockFlowsTest {
     }
 
     @Test
-    fun enableCancelledOrWithoutScreenLockStaysOff() {
+    fun enableCancelledOrWithoutFingerprintStaysOff() {
         val s = show(enabled = false, auth = FakeAppLockAuth(BiometricFailure(BiometricFailure.Kind.CANCELLED)))
         s.h.state.open(Screen.Settings)
         rule.waitForIdle()
         rule.onNodeWithTag(APP_LOCK_TAG).performScrollTo().performClick()
         rule.onNodeWithTag(APP_LOCK_TAG).assertIsOff()
         rule.onNodeWithText(AppLockText.notEnabled("cancelled")).assertExists()
-        s.auth.error = BiometricFailure(BiometricFailure.Kind.NO_CREDENTIAL)
+        s.auth.error = BiometricFailure(BiometricFailure.Kind.NOT_ENROLLED)
         rule.onNodeWithTag(APP_LOCK_TAG).performClick()
-        rule.onNodeWithText(AppLockText.notEnabled("no screen lock (PIN, pattern or password) is set on this phone")).assertExists()
+        rule.onNodeWithText(AppLockText.notEnabled("no strong biometric is enrolled on this phone")).assertExists()
         assertFalse(s.store.enabled)
     }
 }

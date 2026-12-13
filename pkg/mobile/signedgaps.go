@@ -427,37 +427,3 @@ func (c *Client) importDotEnvSigned(sr *signedRepo, repoID, project, env string,
 	}
 	return applySigned(sr, ws...)
 }
-
-// exportDotEnvSigned is ExportDotEnv in a signed vault: every secret
-// through the verified reveal (Signed.RevealSecret); a file that does not
-// verify (or holds an older key) fails the whole export with its name.
-func (c *Client) exportDotEnvSigned(sr *signedRepo, repoID, project, env string) (string, error) {
-	mk, _, err := c.masterKey(repoID, project, env)
-	if err != nil {
-		return "", err
-	}
-	defer clear(mk)
-	es, err := os.ReadDir(filepath.Join(sr.sv.SecretsDir, env))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	out := map[string]string{}
-	for _, e := range es {
-		key, ok := strings.CutSuffix(e.Name(), secretSuffix)
-		if e.IsDir() || !ok {
-			continue
-		}
-		val, err := sr.sv.RevealSecret(env, key, mk)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", key, err)
-		}
-		out[key] = val
-	}
-	if len(out) == 0 {
-		return "", fmt.Errorf("no secrets in %s", env)
-	}
-	if err := sr.commit(); err != nil {
-		return "", err
-	}
-	return dotenv.Format(out)
-}

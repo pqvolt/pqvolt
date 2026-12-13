@@ -48,6 +48,12 @@ fun SecretScreen(state: AppState, s: Screen.Secret) {
         }
     }
 
+    // rc2: an OTP entry, a file or an icon pack is never a text view; its screen shows it by type.
+    val type = s.key?.let { state.typeOf(it) }?.takeIf { !it.isPlain && it.type.isNotEmpty() }
+    if (type != null) {
+        TypedSecretScreen(state, s, type)
+        return
+    }
     Column {
         Header(state, s.key ?: "New secret", "${s.repoId} · ${s.project.ifEmpty { "(project vault)" }} · ${s.env}")
         if (s.key == null) {

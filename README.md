@@ -385,6 +385,11 @@ ML-KEM key fingerprint, so the same hardware key can recover it on another compu
 default for fido2, opt-in for tpm and software, and not available for keychain. A copy in the vault is only as strong as
 its sealer.
 
+**Keychain limits.** The `keychain` sealer protects the seed against other users and against a stolen disk, not against
+other programs of the same macOS user: pqvolt writes the item through `/usr/bin/security` without an access prompt, so any
+process running as you can read the seed with `security find-generic-password -w` while the login keychain is unlocked, and
+the Secure Enclave key has no user-presence check. Where that matters, use `tpm` or `fido2` (a key press or PIN per use).
+
 ### Key sources and key types
 
 The hardware only limits which key types a machine can have (source: `internal/keyprovider/capabilities.go`):
@@ -426,13 +431,104 @@ A file key (`~/.nvolt/private_key.pem`) is protected by file permissions and dis
 | `p11` | another machine's PKCS#11 token whose kind its vault record does not tell |
 | `pq:<sealer>` | hybrid machine (ML-KEM key), seed sealed by `sw`, `keychain`, `tpm`, `fido2` or `strongbox` (Android); no `pq` tag: classical only |
 
-This machine's tags in `status` come from its token. Other machines' tags come from their vault record (the module name),
+This machine's tags in `status` come from its token. Other machines' tags come from their vault record (its module kind, not the module path),
 so there `tpm` only says "TPM-bound": where the PIN is checked shows on that machine's own `status`. The apps show the
 same tags on their Machines and Access rows and under "This device's code": a phone reads `[hw, pq:keychain]` (iPhone,
 iPad) or `[hw, pq:strongbox]` (Android).
 
 **PIN modes** (`--pkcs11-pin-mode`): `prompt` (default, hidden input), `env` (`NVOLT_PKCS11_PIN`), `none`. With `none`, a
 TPM key is still bound to the machine, but anyone using the unlocked machine can use it; pqvolt prints one line saying so.
+
+### Typed values: the `pqvolt:` prefix and file secrets
+
+A secret whose value starts with `pqvolt:` is a typed value (OTP entries, icon packs, file secrets). It is an ordinary
+encrypted secret; the prefix exists only at rest, and everything that shows, copies or exports a value strips it first.
+
+| At rest | Type |
+|---|---|
+| `pqvolt:otp:<otpauth URI>` | an OTP entry |
+| `pqvolt:iconpack:v1;base64,<ZIP>` | an icon pack (at most 10 MB) |
+| `pqvolt:file:v1;name=<file name>;base64,<bytes>` | a file secret (at most 10 MB) |
+
+- **One skip rule:** `pqvolt run`, `pqvolt pull` (and `--write`) and the apps' Copy as .env leave out every value that
+  starts with `pqvolt:` and print a note such as `skipped 2 OTP entries (use pqvolt otp KEY), 1 icon pack and 1 file`.
+  Plain values are never touched, even a plain `otpauth://` one. A value of an unknown `pqvolt:` type (written by a
+  newer pqvolt) is skipped too and never handed out.
+- **File secrets:** `pqvolt push -k KEY=@file` reads the value from a file. A binary file, or one larger than 128 KB
+  (Linux refuses a single environment variable that big), is stored as a file secret; a small text file (PEM,
+  kubeconfig) stays a normal value and is passed to programs as before. `@@x` is the literal value `@x`. Phones never
+  show a file secret as text.
+- **`pqvolt pull -k KEY -o FILE`** writes one secret's plain content for every type: a file secret gives its original
+  bytes (if `-o` is an existing directory, the stored name), an icon pack the plain ZIP, an OTP entry the plain URI,
+  a normal value the value. The file is created with mode 0600 and an existing file is only replaced with `--force`.
+  An unknown `pqvolt:` type is refused ("update pqvolt").
+- **Icon packs:** `pqvolt otp icon-pack add KEY pack.zip [-e ENV] [-p PROJECT] [--dry-run]` checks an
+  [Aegis-format icon pack](https://github.com/beemdevelopment/Aegis/blob/master/docs/iconpacks.md) (a ZIP with
+  `pack.json`: uuid, name, version, icons with filename and issuer; SVG, PNG or JPEG images) and stores it as the
+  secret `KEY` with the `pqvolt:iconpack:v1` prefix. The apps use it to show issuer icons for OTP entries: an entry's
+  issuer matches an icon when it equals one of the icon's issuer strings, ignoring case; a pack with the same uuid and
+  a newer version replaces the older one; no match, or an icon that cannot be drawn, shows the first letter on a
+  circle. Every pack is treated as untrusted: it is refused when the ZIP is over 10 MB (20 MB for a pack downloaded or
+  imported in the apps), over 50 MB unpacked, has a file over 1 MB, more than 10000 icons, an unsafe path (`..`, an
+  absolute path, a backslash), a link, an encrypted entry, or an icon listed in `pack.json` but missing. SVG icons are
+  drawn by pqvolt's own small renderer (no network, no external references, a 2-second and size cap per icon). A
+  vault pack is meant for your organisation's own icons: every version stays in git history on every device, so big
+  public packs are better downloaded in the apps.
+- **History:** the vault is a git repository, so every version of a big secret stays in the history on every device
+  that cloned it. Keep big things out of the vault where you can.
+- **Compatibility:** upstream nvolt and older pqvolt see prefixed values as ordinary text and pass them through
+  `run`; nothing breaks, they are just not hidden there.
+
+### OTP codes (TOTP)
+
+An OTP entry is a secret whose value is an `otpauth://totp` URI, stored as `pqvolt:otp:<URI>` (see
+[Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets)), so `run` and `pull` never hand it to a program.
+
+```bash
+pqvolt otp add GITHUB_OTP -e prod        # paste the otpauth:// URI at the hidden prompt (or pipe it on stdin)
+pqvolt otp GITHUB_OTP -e prod            # prints the current code (only the code goes to stdout)
+pqvolt otp GITHUB_OTP -e prod --qr       # the URI as a QR code, terminal only
+pqvolt otp import -e prod                # Google Authenticator export (otpauth-migration://) or otpauth:// lines
+pqvolt otp import aegis.json -e prod     # Aegis JSON export (unencrypted)
+pqvolt otp export -e prod -e staging     # Google Authenticator export QR codes for another app
+pqvolt otp export -p myapp --all-envs
+pqvolt otp GITHUB_OTP -e prod --icon github      # custom icon from an installed icon pack
+pqvolt otp GITHUB_OTP -e prod --image logo.png   # own icon, stored in the entry
+```
+
+- **Supported:** TOTP with SHA1, SHA256 or SHA512, 6 to 8 digits and any period (following
+  draft-andesco-otpauth-uri-01), and Steam Guard (issuer `Steam`, 5 characters). Seeds shorter than 80 bits are
+  refused. **Refused with a message:** HOTP (every code would change the vault: a git write per code and conflicts
+  between devices), mOTP and Yandex.
+- **Never on the command line:** `otp add` and `otp import` read the URI from a hidden prompt or stdin, never from argv
+  (shell history, process list). `push -k KEY=otpauth://...` works but warns: such a plain value is passed to programs
+  by `run`. `otp add` stores the URI in its standard form (the custom icon parameters `icon=` and `image=` are kept;
+  other parameters pqvolt does not use are dropped and listed) and refuses to replace an existing key without
+  `--force`. A URI with an image is long: pipe it on stdin (a terminal prompt takes about 4000 characters).
+- **Custom icons** (shown by the pqvolt apps) are two extra parameters in the stored URI, which other apps ignore:
+  `icon=<pack uuid>/<filename>` or `icon=<issuer>` picks an icon of an installed [icon pack](#typed-values-the-pqvolt-prefix-and-file-secrets);
+  `image=data:image/png;base64,...` is the entry's own icon, an inline PNG of at most 16 KB and 128 x 128 px (a
+  larger or non-PNG image is refused when it is saved). An `image=` URL (FreeOTP) is never fetched and never stored:
+  `otp add` drops it with a message. Set them with `otp add KEY --icon REF | --image FILE.png` or on an existing entry
+  with `otp KEY --icon REF`, `--image FILE.png` or `--reset-icon` (one choice replaces the entry's custom icon). The
+  apps show the entry's own image, else the `icon=` icon, else the first icon pack matching the issuer (packs stored
+  in the environment first, then downloaded ones), else the first letter on a circle. `otp KEY --qr` and `otp export`
+  leave `icon=` and `image=` out; `pull -k KEY -o FILE` (and the apps' Reveal) show the full URI.
+- **Import:** one secret per account, named `OTP_<ISSUER>_<ACCOUNT>` (`--prefix` to change `OTP_`); an existing key is
+  never replaced. A Google Authenticator export of several QR codes: paste every QR code's URI (one per line); a
+  missing one is reported. HOTP and other unsupported accounts are listed and skipped. Delete an unencrypted Aegis
+  export after importing it.
+- **Export:** about 10 accounts per QR code ("1 of N"), account names carry `project/environment`. Only environments
+  this machine can open are exported (the others are listed as skipped). The format has no period field, only 6 or
+  8 digits and no Steam: such entries are left out and listed by name (show them one by one with `otp KEY --qr`),
+  never converted. You confirm first.
+- **QR codes** (`--qr`, `export`) are drawn only on a terminal, on its alternate screen ("press Enter"), so nothing
+  stays in the scrollback; without a terminal the command refuses. Anyone who sees the QR code can make codes.
+- **Do not keep a site's password and its TOTP seed in the same environment:** whoever can read one can read both,
+  and the second factor is gone.
+- **Copies cannot be revoked:** an exported or shown seed in another app stays valid until you change it at the site.
+- **Compatibility:** upstream nvolt and older pqvolt see `pqvolt:otp:` values as ordinary text (and pass them through
+  `run`).
 
 ### Compatibility with upstream nvolt
 
@@ -460,7 +556,8 @@ not upstream. See [SECURITY.md](SECURITY.md) for what to include, supported vers
 Every command accepts the global flags `-v/--verbose`, `--debug`, `-q/--quiet`, `--no-color`, plus the
 [TPM token migration](#migration-notes-from-p11rc1) flags `--new-pin`, `--keep-pin`, `--keep-backup`, `--rotate-pq`.
 `pqvolt <command> --help` shows the full text. `-e/--env` defaults to `default`; `-p/--project` is auto-detected
-(`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, else the directory name).
+(`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, else the directory name; a detected name that is empty
+or `machines` after cleanup is refused: give `-p`).
 
 ### Vault and secrets
 
@@ -468,9 +565,11 @@ Every command accepts the global flags `-v/--verbose`, `--debug`, `-q/--quiet`, 
 |---|---|
 | `pqvolt init [--repo org/repo]` | create this machine's identity (if none) and a vault: `./.nvolt` or a cloned org repo in `~/.nvolt/orgs/`; [signed](#signed-vaults) unless `--unsigned` |
 | `pqvolt join [org/repo]` | register this machine in an existing vault; then someone with access runs `machine grant`; a signed vault's ID is shown and confirmed (`--vault-id` for scripts) |
-| `pqvolt push` | encrypt secrets into the vault: `-f .env` (`#` comments, a leading `export `, quotes removed), `-k KEY=value` (repeatable), `-e`, `-p`, `--dry-run` |
-| `pqvolt pull` | decrypt and print as `.env` (sorted by key): `-e`, `-p` (repeatable, composes projects), `-w/--write` writes `.env` |
-| `pqvolt run [command]` | run a command with the secrets as environment variables: `-e`, `-p` (repeatable), `-c "cmd"` |
+| `pqvolt push` | encrypt secrets into the vault: `-f .env` (`#` comments, a leading `export `, quotes removed), `-k KEY=value` (repeatable; `-k KEY=@file` reads the value from a file, see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets)), `-e`, `-p`, `--dry-run` |
+| `pqvolt pull` | decrypt and print as `.env` (sorted by key): `-e`, `-p` (repeatable, composes projects), `-w/--write` writes `.env`, `-k KEY -o FILE` writes one secret's plain content to a file (mode 0600; `--force` to replace) |
+| `pqvolt otp KEY` | print the current TOTP code of an [OTP entry](#otp-codes-totp): `-e`, `-p`, `--qr`; `--icon REF`, `--image FILE.png`, `--reset-icon` set its custom icon; `otp add KEY`, `otp import [FILE]`, `otp export` (`-e` repeatable, `--all-envs`) |
+| `pqvolt otp icon-pack add KEY pack.zip` | check an Aegis-format icon pack and store it as a vault secret (`pqvolt:iconpack:v1`): `-e`, `-p`, `--dry-run`; see [Typed values](#typed-values-the-pqvolt-prefix-and-file-secrets) |
+| `pqvolt run [command]` | run a command with the secrets as environment variables: `-e`, `-p` (repeatable), `-c "cmd"`; a vault value always replaces an inherited variable of the same name and prints a warning on stderr (name only); `--allow-env NAME` (repeatable) silences it for that name |
 | `pqvolt sync` | re-wrap keys for all machines in an environment: `-e`, `--rotate`, `--auto-grant` (signed vaults: members only) |
 | `pqvolt rotate` | new master key for an environment, re-encrypts its secrets, wraps for every machine with access: `-e`, `-p`, `--all-envs` |
 | `pqvolt status` | tree of vaults, projects, environments, machines with [protection tags](#protection-levels); this machine's protection; pending rotations: `-p`, `-e` |
@@ -493,18 +592,36 @@ lists for this machine's key (the same hardware key on a new computer; only for 
 ```bash
 pqvolt push -f .env.production -e production
 pqvolt push -k API_KEY=abc123 -k DB_PASSWORD=secret -p my-backend -e staging
+pqvolt push -k TLS_P12=@client.p12   # a binary or over 128 KB file becomes a file secret
+pqvolt pull -k TLS_P12 -o client.p12  # and back, byte for byte
 pqvolt pull -p db-connections -p file-storage
 pqvolt run -e production ./app
 pqvolt rotate -p myapp --all-envs
 pqvolt vault policy --min-scheme hybrid
 ```
 
+Environment (`-e`) and project (`-p`) names, and the org and repo of `init --repo` / `join`, are checked before they
+become paths: no `/`, `\`, `:`, leading `.`, control characters, Windows reserved names (`CON`, `NUL`, `COM1`, ...)
+or, for org and repo, a leading `-`. A refused value is never repeated in the error. With several org vault clones under
+`~/.nvolt/orgs`, commands that need one refuse and ask for `--repo org/repo` (on every command except `init`, `join` and
+`mobile link`, which use `--repo` for their own repository); a local `./.nvolt` still wins unless `--repo` is given.
+`machine grant` without access of your own to the environment exits non-zero, and `sync` lists the machines it had to
+skip instead of claiming that all have access. Hostnames, descriptions and IDs read from machine files are printed with
+control characters replaced by `?`.
+
+**Unsigned vaults.** Two limits are documented, not fixed (a [signed vault](#signed-vaults) has neither): any parseable
+wrap file in `wrapped_keys/<env>/` counts as access for that machine, so `push`, `rotate`, `machine rm` and
+`sync --auto-grant` wrap the key for a machine whose wrap file someone with git write access planted, without asking
+(`machine grant` asks, the others do not); and secret ciphertexts are not bound to their name, so a writer can swap two
+secrets' files. `rotate`, `sync --rotate` and `machine rm` skip a `*.enc.json` that is not a secret under the current key
+with a warning instead of failing (they still fail when no secret in the environment decrypts, which means a wrong key).
+
 ### Machines
 
 | Command | What it does |
 |---|---|
 | `pqvolt machine init` | create this machine's identity without touching a vault |
-| `pqvolt machine add <name>` | generate a key pair for CI or another device (prints the private key), or register an existing public key: `--pubkey pub.pem`, `--pkcs11 --pkcs11-uri U` (RSA); refused in signed vaults (use `join` there) |
+| `pqvolt machine add <name>` | generate a key pair for CI or another device (prints the private key, which then stays in the scrollback and in CI logs: `--out FILE` writes it to a new 0600 file instead), or register an existing public key: `--pubkey pub.pem`, `--pkcs11 --pkcs11-uri U` (RSA); refused in signed vaults (use `join` there) |
 | `pqvolt machine grant <machine-id>` | give a machine access to an environment: `-e`, `-p`; asks whether the device shows the printed machine code, `--fingerprint <code>` compares instead (scripts); signed vaults: the first grant vouches (the code, which covers the signing key, must be confirmed on a terminal or given with `--fingerprint`; `--yes` skips only the last question), `--readmit` re-admits a removed machine |
 | `pqvolt machine show` | this machine's ID and machine code; `--qr` also prints its machine QR for the apps' "Approve by scan" |
 | `pqvolt machine vouch <machine-id>` | signed vaults: vouch for a machine's signing key (pending machines after `vault policy --signed`) once its machine code is confirmed on a terminal or given with `--fingerprint <code>`; `--yes` skips only the last question |
@@ -594,7 +711,7 @@ pqvolt pkcs11 set-pin
 
 | Command | What it does |
 |---|---|
-| `pqvolt mobile link --repo <org/repo>` | print a QR code (and the link) for the apps' "Scan QR" button; `--with-token` also puts a GitHub token in it; a signed vault's pinned ID goes in as `&vault=` (`--vault-id` to set it) |
+| `pqvolt mobile link --repo <org/repo>` | print a QR code (and the link) for the apps' "Scan QR" button; `--with-token` also puts a GitHub token in it, drawn on the terminal's alternate screen (Enter clears it, nothing stays in the scrollback) and refused without a TTY; a signed vault's pinned ID goes in as `&vault=` (`--vault-id` to set it) |
 
 ```bash
 pqvolt mobile link --repo myorg/vault
@@ -650,7 +767,13 @@ Already have a machine? Move its identity onto the token (same key) with
 **Finding the module.** pqvolt talks to the token through a PKCS#11 module (a `.so` on Linux/macOS, a `.dll` on Windows,
 installed by OpenSC or the vendor's software) and checks the common install locations. If it cannot find yours, pass
 `--pkcs11-module /path/to/opensc-pkcs11.so` (Windows: `"C:\Program Files\OpenSC Project\OpenSC\pkcs11\opensc-pkcs11.dll"`)
-or set `NVOLT_PKCS11_MODULE`. Nothing shows up? Install OpenSC: `sudo apt install opensc pcscd` (Debian/Ubuntu),
+or set `NVOLT_PKCS11_MODULE`. `--pkcs11-module` accepts a bare name (looked up in the usual module folders, never the current directory) or a relative
+path; pqvolt resolves it once to an absolute path and stores that in this computer's local config
+(`~/.nvolt/machines/machine-info.json`). The module path is local only: it is not written to the vault, and a module named
+by a vault file is never loaded. Network (UNC) paths are refused, and autodetection skips a module whose folder is owned by
+another account or writable by everyone.
+A token that is already initialized but has no user PIN is never re-initialized by pqvolt:
+set its user PIN with the token's own tool first. Nothing shows up? Install OpenSC: `sudo apt install opensc pcscd` (Debian/Ubuntu),
 `brew install opensc` (macOS), `winget install OpenSC.OpenSC` (Windows). `pkcs11-tool --list-slots` (from OpenSC) confirms
 the card is seen at all.
 
@@ -718,10 +841,61 @@ Face ID/Touch ID unlocks it.
   shows the host and asks once for a token for that host (user name optional; defaults: GitLab, Gitea and others
   `oauth2`, Bitbucket `x-token-auth`). Each token is stored on the phone for its host only and sent only to that host
   over https (never to GitHub, never through a redirect to another host). Settings lists the hosts and removes a token.
-  QR codes stay GitHub-only. The repo needs at least one commit (create it with a README); a repo without any commit is
-  refused. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
+  QR codes stay GitHub-only. A repo without any commit is started by the app: one empty commit is pushed to its branch
+  `main` (or the branch picked), so the token needs write access; then Join adds the phone. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
   gitlab.com has a CI check of its own that runs once its test account is set up; Bitbucket is expected to work but is
   not tested yet.
+- SSH deploy keys (core in place; the app screens follow): add a repo by an SSH URL (`git@<host>:<owner>/<repo>.git`
+  or `ssh://git@<host>[:port]/<owner>/<repo>.git`) instead of a token. The app makes an Ed25519 key for that one repo
+  (one key per repo: GitHub refuses the same deploy key on two repos), shows its public key (comment
+  `pqvolt-<repo>`) to add as a deploy key on the host (with write access, for Join and push), and keeps the private
+  key in the Keychain/Keystore behind the same unlock; it is never written to the clone or shown in a log or error.
+  Before the first connection the app shows the server's host key (type and `SHA256:` fingerprint, compare it with
+  the host's published fingerprints) and connects only after you accept it; that key is then pinned for the repo.
+  For github.com, ssh.github.com:443, gitlab.com and altssh.gitlab.com:443 the app knows the hosts' published keys
+  from pqvolt's signed release data (below): a key in that list is pinned without the confirm step, a key not in it
+  takes the biometric confirm described next (with a hint to update the release data), and a pinned key that
+  changes to another key in the list is re-pinned with a notice ("github.com's SSH host key changed
+  (confirmed by the signed release)"). Any other changed host key is never accepted on its own: the sync stops and
+  the app shows the old and the new key (type, fingerprint, and for GitHub/GitLab that the new key is not in the
+  signed list; also when newer signed data dropped the pinned key); you can accept the key only after a biometric
+  confirm (the app checks once more that the server
+  presents exactly that key). No system `known_hosts`, `ssh_config` or ssh-agent is used, and no agent forwarding. Where port 22
+  is blocked, github.com and gitlab.com also serve SSH on port 443 (`ssh://git@ssh.github.com:443/...`,
+  `ssh://git@altssh.gitlab.com:443/...`): the app offers that URL when port 22 cannot be reached (a separate repo
+  entry with its own host key; the same deploy key works). Partial clone over SSH needs a host that serves single
+  file versions by ID (`allow-reachable-sha1-in-want`); without it the app makes a full clone. Tested against a
+  local SSH git server and a Forgejo server (`scripts/forgejo-test.sh`); not yet against GitHub or GitLab.
+- Signed release data: next to `release.json`, every release (from 1.0.25.3-rc2) publishes `release-data.json` +
+  `release-data.json.sig`, signed like `release.json` (same hybrid release key, dev key for the dev release, but
+  its own signature label, so one file's signature never fits the other). It lists the SSH host keys of
+  github.com, ssh.github.com:443, gitlab.com and altssh.gitlab.com:443 and the icon packs the apps offer for download. The app has a copy
+  built in (`release/release-data.base.json`, reviewed in the repo; the release job fails when GitHub's or GitLab's
+  live keys differ from it) and fetches a newer one only when you ask (no background network). The signature is
+  checked before anything in the file is used; an older or equal build than the one kept is ignored; when the kept
+  file is newer than the app's own build its host key and icon pack lists replace the built-in ones (a key removed
+  there is no longer trusted). "Download" on a listed icon pack fetches its ZIP over https only on your
+  tap, checks its size and sha256 against the signed list and imports it as a device pack.
+- Branches: an org vault repo always uses the repo's default branch. A per-repo (project) vault has a branch picker:
+  the default branch is preselected the first time, and the app stays on the branch last used for that repo. The
+  rewritten-history check holds per branch: a branch used before is checked against what this phone last pulled from it
+  (a rewrite asks for Review rewrite), a branch used for the first time is a first contact. Switching needs no local
+  changes (push or discard them first). The app fetches only that branch, no tags, with its full history of commits
+  (never a shallow clone) as a partial clone (`blob:none`): it downloads commits and folders but the file contents only
+  of the current files, and fetches an older version of a file from the host when it needs one. A host that does not
+  offer partial clone gets a full download instead (reported to the app as a full fetch); it still works. Partial
+  clone was checked (read-only, public repos) on GitHub, gitlab.com, Codeberg and Bitbucket. A vault file over 32 MB
+  is refused. In a code repo with a project vault, the app syncs and pushes only `.nvolt/`: symbolic links, submodules
+  and other files elsewhere in the repo are left alone (links inside `.nvolt/` are still refused).
+- OTP entries, icon packs and files (`pqvolt:` values, see [OTP codes](#otp-codes-totp)): the app shows an OTP entry
+  as its code with a countdown (Copy copies the code); the seed and the full stored URI (with `icon=`/`image=`) only on
+  Reveal, Show as QR draws the URI without `icon=`/`image=`. Add by scanning an `otpauth://` QR code; Import reads Google Authenticator export QR codes and
+  unencrypted Aegis JSON (existing keys are never replaced); Export OTP codes shows `otpauth-migration` QR codes
+  ("1 of N") for the unlocked environments after a confirmation, and lists the entries the format cannot carry. An
+  image URL in a scanned URI is never fetched. Icons: the entry's own image, its icon pack icon, a pack icon for its
+  issuer (the environment's icon packs first, then packs imported on the phone), else a letter. A file secret shows
+  as "File: name, size" and is only decoded to Save to Files or Share. A value of an unknown `pqvolt:` type shows as
+  "unsupported pqvolt value". Copy as .env leaves every `pqvolt:` value out and says what it skipped.
 - Join, then have a machine with access grant the phone (`pqvolt machine grant <phone-id> -e <env>`, which asks
   whether the phone shows the printed machine code: repo screen > This phone's code / This iPhone's code; one
   fingerprint or Face ID to read the phone's keys).
@@ -817,8 +991,11 @@ occurs is a real TPM or token error.
 | `NVOLT_SE_HELPER` | path to the `pqvolt-se` helper |
 | `WOLFPKCS11_TOKEN_PATH` | built-in TPM module token store (default `<config>/pkcs11`) |
 
-`pqvolt run` removes `NVOLT_SSH_KEY_PASSPHRASE` and `NVOLT_PKCS11_PIN` (and their `PQVOLT_` aliases) from the command's
-environment.
+`pqvolt run` removes `NVOLT_SSH_KEY_PASSPHRASE`, `NVOLT_PKCS11_PIN`, `NVOLT_PKCS11_NEW_PIN` and `NVOLT_GITHUB_TOKEN` (and
+their `PQVOLT_` aliases) from the command's environment. A secret from the vault always wins over an inherited variable
+of the same name, so a vault entry such as `PATH` or `LD_PRELOAD` changes what the command runs; when that happens `run`
+prints `WARNING: the vault value of NAME replaces ...` on stderr (never a value). `--allow-env NAME` (repeatable)
+silences the warning for that name.
 
 ## Development
 

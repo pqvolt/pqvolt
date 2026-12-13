@@ -84,7 +84,7 @@ same_patterns() { # WORKFLOW
   [ -n "$pa" ] && [ "$pa" = "$pg" ]
 }
 check "attest and github-release download the same patterns" same_patterns .github/workflows/release.yml
-sed '/^  attest:$/,/^  upload-to-r2:$/ s/pattern: wolfpkcs11-\*$/pattern: wolfpkcs11-tpm-*/' \
+sed '/^  attest:$/,/^  github-release:$/ s/pattern: wolfpkcs11-\*$/pattern: wolfpkcs11-tpm-*/' \
   .github/workflows/release.yml >"$tmp/drift.yml"
 if grep -q 'pattern: wolfpkcs11-tpm-\*$' "$tmp/drift.yml" && ! same_patterns "$tmp/drift.yml"; then
   ok "a pattern drift is detected"

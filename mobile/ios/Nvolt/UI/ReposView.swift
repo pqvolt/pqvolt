@@ -13,6 +13,12 @@ struct ReposView: View {
             if let pending = model.pendingHost {
                 hostTokenSection(pending)
             }
+            if let ssh = model.pendingSSH {
+                SSHAddSection(pending: ssh)
+            }
+            if let choice = model.pendingBranch {
+                BranchChoiceSection(choice: choice)
+            }
             Section("Vault repos") {
                 if model.repos.isEmpty {
                     Text("No repo yet. Add your vault repo below.").foregroundStyle(.secondary)
@@ -21,7 +27,9 @@ struct ReposView: View {
                     NavigationLink(value: Route.repo(repo.id)) {
                         VStack(alignment: .leading) {
                             Text(repo.id)
-                            Text("\(repo.kind == "project" ? "project vault" : "org vault") · \(repo.url)")
+                            Text("\(repo.kind == "project" ? "project vault" : "org vault")"
+                                 + (repo.kind == "project" && !repo.branch.isEmpty ? " · \(repo.branch)" : "")
+                                 + " · \(repo.url)")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -29,7 +37,7 @@ struct ReposView: View {
                 }
             }
             Section {
-                TextField("https://github.com/owner/repo", text: $url)
+                TextField("https://github.com/owner/repo or git@host:owner/repo.git", text: $url)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

@@ -92,6 +92,10 @@ struct MessageBanner: View {
             Button("Review vault ID") { Task { await model.reviewVaultID(repo) } }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("reviewVaultIDButton")
+        case .hostKeyChanged(let repo):
+            Button("Review host key") { Task { await model.reviewHostKey(repo) } }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("reviewHostKeyButton")
         case .info, .error, .unverified:
             EmptyView()
         }
@@ -106,6 +110,7 @@ struct MessageBanner: View {
         case .keyGone: "exclamationmark.lock"
         case .notTrusted: "checkmark.shield"
         case .unverified: "exclamationmark.shield"
+        case .hostKeyChanged: "exclamationmark.lock"
         case .error: "exclamationmark.triangle"
         }
     }

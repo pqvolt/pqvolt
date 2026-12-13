@@ -42,8 +42,7 @@ func TestSignedMarkerFailsClosedForOldBuilds(t *testing.T) {
 		}
 		// pqvolt rc2-1.0.25.3: ListMachines refuses the id.
 		err := machineid.Validate(m.ID)
-		want := `invalid machine name "` + m.ID + `": must not contain '/', '\' or '..'`
-		if err == nil || err.Error() != want {
+		if err == nil || strings.Contains(err.Error(), m.ID) {
 			t.Fatalf("got %v", err)
 		}
 		// Older builds and upstream: not a PUBLIC KEY PEM.

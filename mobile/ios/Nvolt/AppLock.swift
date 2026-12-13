@@ -45,18 +45,22 @@ protocol AppLockAuth: Sendable {
     func authenticate(reason: String) async throws
 }
 
-/// Face ID / Touch ID with the system's own passcode fallback
-/// (`.deviceOwnerAuthentication`): the app lock only hides names, and a
-/// device whose Face ID is gone or locked out must not lock the user out of
-/// the app for good. The vault unlock stays biometrics-only (its SE key is
-/// `biometryCurrentSet`).
+/// Face ID / Touch ID only (`.deviceOwnerAuthenticationWithBiometrics`, rc2 AP3):
+/// no device-passcode fallback, so the lock is not weaker than the vault unlock
+/// (its SE key is `biometryCurrentSet`). The setting can be turned off, and it
+/// is off by default; a locked-out biometry is cleared by the device passcode
+/// in the system's own way, outside the app.
 struct LiveAppLockAuth: AppLockAuth {
+    static let policy: LAPolicy = .deviceOwnerAuthenticationWithBiometrics
+
     func authenticate(reason: String) async throws {
         let ctx = LAContext()
         defer { ctx.invalidate() }
+        // No "Enter Passcode" button: the prompt's only way out is Cancel.
+        ctx.localizedFallbackTitle = ""
         // N8: the prompt's `.inactive` keeps the app's typed drafts.
         _ = try await BiometricPrompt.showing {
-            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            try await ctx.evaluatePolicy(Self.policy, localizedReason: reason)
         }
     }
 }

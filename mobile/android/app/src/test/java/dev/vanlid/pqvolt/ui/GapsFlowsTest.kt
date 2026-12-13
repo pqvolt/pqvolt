@@ -92,7 +92,7 @@ class GapsFlowsTest {
         click("New environment")
         rule.onNodeWithText("Create environment").assertIsNotEnabled()
         field("Environment name").performTextInput("a/b")
-        seen("an environment name cannot contain '/' or '\\'")
+        seen("an environment name cannot contain '/', '\\' or ':'")
         rule.onNodeWithText("Create environment").assertIsNotEnabled()
         field("Environment name").performTextReplacement("qa")
         rule.onNodeWithText("Create environment").assertIsEnabled()

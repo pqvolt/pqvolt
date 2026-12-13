@@ -79,7 +79,7 @@ func TestPushFreshEnvIgnoresUnregisteredWraps(t *testing.T) {
 	if out, err := captureStdout(func() error { return runPush("", "staging", "", []string{"S=1"}, false) }); err != nil {
 		t.Fatalf("push: %v\n%s", err, out)
 	}
-	out, err := captureStdout(func() error { return runPull("staging", nil, false) })
+	out, err := captureStdout(func() error { return runPull("staging", nil, false, "", "", false) })
 	if err != nil || !strings.Contains(out, "S=1") {
 		t.Fatalf("pull staging: %v\n%s", err, out)
 	}

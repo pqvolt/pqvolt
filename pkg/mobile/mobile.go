@@ -26,6 +26,8 @@ import (
 	"strings"
 	"sync"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/iluxav/nvolt/pkg/core/hybrid"
 	"github.com/iluxav/nvolt/pkg/core/seal"
 	"github.com/iluxav/nvolt/pkg/core/sign"
@@ -94,10 +96,23 @@ type Client struct {
 
 	credMu    sync.Mutex
 	hostCreds map[string]hostCred // other git hosts (NormalizeHost form): SetHostToken
+	// SSH repos (canonical ssh:// URL): the deploy key (SetSSHKey) and a
+	// host key accepted for a repo not added yet (AcceptSSHHostKey).
+	sshKeys     map[string]ssh.Signer
+	sshAccepted map[string]string
+	sshOverride map[string]string // biometric accepts for repos not added yet (AcceptChangedSSHHostKey)
+	sshNotices  []string          // re-pinned listed host key rotations (TakeSSHNotices)
+	// appFamily (SetAppFamily): whose signed release-data the Client
+	// trusts ("" = only the baseline built into the app).
+	appFamily string
+	appBuild  int // the app's build number (SetAppFamily; 0 = unknown)
 
 	keysMu sync.Mutex
 	epoch  uint64               // bumped by Lock; an Unlock that began before it stores nothing
 	keys   map[string]*unlocked // keyed by unlockKey(repoID, project, env)
+
+	fetchMu   sync.Mutex
+	fullFetch map[string]bool // clone dir -> last fetch was full (no filter on the server): noteFetch
 }
 
 // NewClient returns a client storing clones and its repo list under dataDir
@@ -106,7 +121,8 @@ type Client struct {
 // "" means no authentication. Tokens for other git hosts are added with
 // SetHostToken.
 func NewClient(dataDir, githubToken string) *Client {
-	return &Client{mu: dataDirLock(dataDir), dataDir: dataDir, token: githubToken, keys: map[string]*unlocked{}, hostCreds: map[string]hostCred{}}
+	return &Client{mu: dataDirLock(dataDir), dataDir: dataDir, token: githubToken, keys: map[string]*unlocked{}, hostCreds: map[string]hostCred{},
+		sshKeys: map[string]ssh.Signer{}, sshAccepted: map[string]string{}, sshOverride: map[string]string{}}
 }
 
 // dataDirLocks holds one repo lock per data directory (cleaned, absolute).
@@ -126,9 +142,11 @@ func unlockKey(repoID, project, env string) string {
 }
 
 // Lock zeroes and forgets every unwrapped master key (the master-key slices
-// this Client holds; transient copies inside crypto calls are not tracked).
+// this Client holds; transient copies inside crypto calls are not tracked)
+// and drops the parsed icon packs.
 // An Unlock still running when Lock is called stores nothing.
 func (c *Client) Lock() {
+	clearIconCaches() // parsed icon packs from decrypted secrets
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 	c.epoch++

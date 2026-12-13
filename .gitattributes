@@ -4,3 +4,6 @@
 # TestRenderPKCS11ListGolden and TestCommittedVectorsMatchGeneratorFormat.
 testdata/** -text
 **/testdata/** -text
+# The release-data baseline is embedded and compared byte for byte against its
+# canonical form (release/basedata_test.go TestBaseline): same reason.
+release/release-data.base.json -text

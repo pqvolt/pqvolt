@@ -13,28 +13,39 @@ import (
 // TestResolveModulePathFlagPrecedence asserts an explicit --module flag value
 // wins over NVOLT_PKCS11_MODULE, even when the env var is also set.
 func TestResolveModulePathFlagPrecedence(t *testing.T) {
-	t.Setenv("NVOLT_PKCS11_MODULE", "/env/module.so")
+	dir := t.TempDir()
+	flagMod, envMod := filepath.Join(dir, "flag.so"), filepath.Join(dir, "env.so")
+	for _, f := range []string{flagMod, envMod} {
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("NVOLT_PKCS11_MODULE", envMod)
 
-	got, err := ResolveModulePath("/flag/module.so")
+	got, err := ResolveModulePath(flagMod)
 	if err != nil {
 		t.Fatalf("ResolveModulePath: %v", err)
 	}
-	if got != "/flag/module.so" {
-		t.Fatalf("got %q, want flag value %q", got, "/flag/module.so")
+	if got != flagMod {
+		t.Fatalf("got %q, want flag value %q", got, flagMod)
 	}
 }
 
 // TestResolveModulePathEnvFallback asserts NVOLT_PKCS11_MODULE is used when
 // no --module flag value is given.
 func TestResolveModulePathEnvFallback(t *testing.T) {
-	t.Setenv("NVOLT_PKCS11_MODULE", "/env/module.so")
+	envMod := filepath.Join(t.TempDir(), "env.so")
+	if err := os.WriteFile(envMod, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NVOLT_PKCS11_MODULE", envMod)
 
 	got, err := ResolveModulePath("")
 	if err != nil {
 		t.Fatalf("ResolveModulePath: %v", err)
 	}
-	if got != "/env/module.so" {
-		t.Fatalf("got %q, want env value %q", got, "/env/module.so")
+	if got != envMod {
+		t.Fatalf("got %q, want env value %q", got, envMod)
 	}
 }
 

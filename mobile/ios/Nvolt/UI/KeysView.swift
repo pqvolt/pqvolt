@@ -26,6 +26,8 @@ struct KeysView: View {
                     if let problem = model.unverifiedProblem(ref, key: key) {
                         // Signed vault: a file that does not verify is listed, never opened.
                         UnverifiedKeyRow(key: key, problem: problem)
+                    } else if let type = model.secretType(ref, key: key), type.isTyped {
+                        typedRow(key, type)
                     } else {
                         NavigationLink(key, value: Route.secret(ref, key: key))
                             .font(.body.monospaced())
@@ -41,6 +43,24 @@ struct KeysView: View {
                 .accessibilityIdentifier("addSecretListButton")
                 NavigationLink("Grant another machine…", value: Route.grant(ref))
                     .accessibilityIdentifier("grantLink")
+            }
+            Section {
+                NavigationLink(value: Route.addOTP(ref)) {
+                    Label("Add OTP", systemImage: "qrcode.viewfinder")
+                }
+                .accessibilityIdentifier("addOTPLink")
+                NavigationLink(value: Route.importOTP(ref)) {
+                    Label("Import OTP", systemImage: "square.and.arrow.down.on.square")
+                }
+                .accessibilityIdentifier("importOTPLink")
+                NavigationLink(value: Route.iconPacks(ref)) {
+                    Label("Icon packs", systemImage: "square.grid.2x2")
+                }
+                .accessibilityIdentifier("iconPacksLink")
+            } header: {
+                Text("One-time codes and icons")
+            } footer: {
+                Text("OTP codes show on this list while the environment is unlocked. " + TypedText.otpTapHint)
             }
             Section {
                 NavigationLink(value: Route.importDotEnv(ref)) {
@@ -62,8 +82,8 @@ struct KeysView: View {
                 .disabled(model.isBusy)
                 .accessibilityIdentifier("rotateKeyButton")
             } footer: {
-                Text("Copy as .env puts every value on this \(model.device.noun)'s clipboard for "
-                     + "\(Int(SecretPasteboard.seconds)) s. Rotate key re-encrypts every secret with a new key for the "
+                Text("Copy as .env puts every text value on this \(model.device.noun)'s clipboard for "
+                     + "\(Int(SecretPasteboard.seconds)) s (OTP entries, files and icon packs are skipped). Rotate key re-encrypts every secret with a new key for the "
                      + "same machines and pushes.")
             }
         }
@@ -88,6 +108,41 @@ struct KeysView: View {
                             isPresented: $confirmCopy, titleVisibility: .visible) {
             Button("Copy as .env") { Task { await model.copyDotEnv(ref) } }
                 .accessibilityIdentifier("copyDotEnvConfirmButton")
+        }
+    }
+}
+
+extension KeysView {
+    /// OTP entries show their code; a file shows "File: name, size"; an icon pack opens its screen; a value of a
+    /// type this version does not know is listed, not opened. None of them is shown as text.
+    @ViewBuilder
+    func typedRow(_ key: String, _ type: SecretTypeInfo) -> some View {
+        if type.isOTP {
+            OTPRow(ref: ref, type: type)
+        } else if type.isFile {
+            NavigationLink(value: Route.secret(ref, key: key)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(key).font(.body.monospaced())
+                    Text(FileText.line(name: type.name, size: type.size)).font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("fileInfo-\(key)")
+                }
+            }
+            .accessibilityIdentifier("key-\(key)")
+        } else if type.isIconPack {
+            NavigationLink(value: Route.iconPacks(ref)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(key).font(.body.monospaced())
+                    Text("Icon pack: \(type.label.isEmpty ? "(unnamed)" : type.label)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("key-\(key)")
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(key).font(.body.monospaced()).foregroundStyle(.secondary)
+                Text(TypedText.unknownIsTyped(key)).font(.caption).foregroundStyle(.orange)
+            }
+            .accessibilityIdentifier("unknownKey-\(key)")
         }
     }
 }

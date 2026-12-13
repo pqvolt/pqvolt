@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"github.com/iluxav/nvolt/internal/config"
 	"github.com/iluxav/nvolt/internal/crypto"
@@ -24,21 +25,90 @@ var pushCmd = &cobra.Command{
 Examples:
   pqvolt push -f .env
   pqvolt push -k FOO=bar -k BAZ=qux
+  pqvolt push -k TLS_KEY=@key.pem -k CERT=@cert.p12   # value read from a file
   pqvolt push -f .env -k OVERRIDE=value
   pqvolt push -f .env.production -e production
-  pqvolt push -f .env -p myproject -e staging`,
+  pqvolt push -f .env -p myproject -e staging
+
+KEY=@file reads the value from a file. A binary file, or one larger than
+128 KB, is stored as a file secret (pqvolt:file:v1: pqvolt run and pull
+--write skip it; get it back with pqvolt pull -k KEY -o FILE). A small text file
+(PEM, kubeconfig) stays a normal value. Write @@x for the literal value @x.
+A file secret is at most 10 MB, and every version stays in the vault's git
+history.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		envFile, _ := cmd.Flags().GetString("file")
 		environment, _ := cmd.Flags().GetString("env")
 		project, _ := cmd.Flags().GetString("project")
 		keyValues, _ := cmd.Flags().GetStringArray("key")
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
+		if err := checkEnvProject(environment, project); err != nil {
+			return err
+		}
 
 		return runPush(envFile, environment, project, keyValues, dryRun)
 	},
 }
 
 func runPush(envFile, environment, project string, keyValues []string, dryRun bool) error {
+	return pushWith(environment, project, dryRun, func(*pushTarget) (map[string]string, error) {
+		return collectPushSecrets(envFile, keyValues)
+	})
+}
+
+// collectPushSecrets reads the secrets of a push: the .env file (if any),
+// then the -k KEY=value pairs on top.
+func collectPushSecrets(envFile string, keyValues []string) (map[string]string, error) {
+	secrets := make(map[string]string)
+
+	// Load from file if specified and exists
+	if envFile != "" && vault.FileExists(envFile) {
+		fileSecrets, err := vault.ParseEnvFile(envFile)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse env file: %w", err)
+		}
+		ui.Info(fmt.Sprintf("Loaded %d secrets from %s", len(fileSecrets), ui.Cyan(envFile)))
+		for k, v := range fileSecrets {
+			secrets[k] = v
+		}
+	} else if envFile != "" && envFile != ".env" {
+		// Only error if a specific file was requested
+		return nil, fmt.Errorf("file not found: %s", envFile)
+	}
+
+	// Add/override with command-line key=value pairs
+	if len(keyValues) > 0 {
+		kvSecrets, err := vault.ParseKeyValuePairs(keyValues)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse key=value pairs: %w", err)
+		}
+		if err := resolveFileValues(kvSecrets); err != nil {
+			return nil, err
+		}
+		ui.Info(fmt.Sprintf("Adding %d secrets from command line", len(kvSecrets)))
+		for k, v := range kvSecrets {
+			secrets[k] = v
+		}
+	}
+
+	if len(secrets) == 0 {
+		return nil, fmt.Errorf("no secrets to push. Use -f to specify a file or -k to add key=value pairs")
+	}
+	return secrets, nil
+}
+
+// pushTarget lets a pushWith caller look at the environment it writes to
+// (after the vault was brought up to date): exists reports whether a key is
+// there, value decrypts one secret (for an edit of an existing value).
+type pushTarget struct {
+	exists func(key string) (bool, error)
+	value  func(key string) (string, error)
+}
+
+// pushWith is the push itself: after the vault is up to date and open,
+// collect returns the secrets to write (it may use t to ask whether a key is
+// already in the environment, e.g. to refuse replacing it, or read it).
+func pushWith(environment, project string, dryRun bool, collect func(t *pushTarget) (map[string]string, error)) error {
 	// Ensure machine is initialized
 	if err := EnsureMachineInitialized(); err != nil {
 		return err
@@ -104,38 +174,50 @@ func runPush(envFile, environment, project string, keyValues []string, dryRun bo
 		return err
 	}
 
-	// Collect secrets from file and/or command line
-	secrets := make(map[string]string)
-
-	// Load from file if specified and exists
-	if envFile != "" && vault.FileExists(envFile) {
-		fileSecrets, err := vault.ParseEnvFile(envFile)
-		if err != nil {
-			return fmt.Errorf("failed to parse env file: %w", err)
+	exists := func(key string) (bool, error) {
+		if sc != nil {
+			keys, err := secretKeys(sc.sv.SecretsDir, environment)
+			if err != nil {
+				return false, err
+			}
+			return slices.Contains(keys, key), nil
 		}
-		ui.Info(fmt.Sprintf("Loaded %d secrets from %s", len(fileSecrets), ui.Cyan(envFile)))
-		for k, v := range fileSecrets {
-			secrets[k] = v
+		_, err := os.Lstat(paths.GetSecretFilePath(environment, key))
+		if err == nil {
+			return true, nil
 		}
-	} else if envFile != "" && envFile != ".env" {
-		// Only error if a specific file was requested
-		return fmt.Errorf("file not found: %s", envFile)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
 	}
-
-	// Add/override with command-line key=value pairs
-	if len(keyValues) > 0 {
-		kvSecrets, err := vault.ParseKeyValuePairs(keyValues)
+	value := func(key string) (string, error) {
+		if sc != nil {
+			ck, pq, err := sc.keys.load()
+			if err != nil {
+				return "", err
+			}
+			mk, err := sc.sv.Unwrap(environment, selfID(), ck, pq)
+			if err != nil {
+				return "", fmt.Errorf("failed to unwrap master key: %w", err)
+			}
+			defer clear(mk)
+			return sc.sv.RevealSecret(environment, key, mk)
+		}
+		mk, err := unwrapMasterKey(paths, environment)
 		if err != nil {
-			return fmt.Errorf("failed to parse key=value pairs: %w", err)
+			return "", err
 		}
-		ui.Info(fmt.Sprintf("Adding %d secrets from command line", len(kvSecrets)))
-		for k, v := range kvSecrets {
-			secrets[k] = v
+		defer crypto.ZeroBytes(mk)
+		enc, err := vault.LoadEncryptedSecret(paths, environment, key)
+		if err != nil {
+			return "", fmt.Errorf("secret %s: %w", key, err)
 		}
+		return vault.DecryptSecret(mk, enc)
 	}
-
-	if len(secrets) == 0 {
-		return fmt.Errorf("no secrets to push. Use -f to specify a file or -k to add key=value pairs")
+	secrets, err := collect(&pushTarget{exists: exists, value: value})
+	if err != nil {
+		return err
 	}
 
 	if sc != nil {

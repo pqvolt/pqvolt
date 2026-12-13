@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/iluxav/nvolt/internal/pkcs11"
 	"github.com/iluxav/nvolt/internal/vault"
 	"github.com/iluxav/nvolt/pkg/types"
 )
@@ -31,7 +32,22 @@ func loadKeySource() (types.KeySource, error) {
 		return types.KeySource{Source: "software"}, nil
 	}
 
-	return *machineInfo.KeySource, nil
+	return ResolveLocalKeySource(machineInfo.KeySource), nil
+}
+
+// ResolveLocalKeySource is src (read from this machine's local config) with a
+// bare PKCS#11 module name from an older config resolved to an absolute path
+// (pkcs11.ResolveStoredModule). The module is never taken from a vault record.
+// A value that cannot be resolved is left as it is: Open refuses it with a
+// message that names the problem.
+func ResolveLocalKeySource(src *types.KeySource) types.KeySource {
+	out := *src
+	if out.Source == sourcePKCS11 {
+		if m, err := pkcs11.ResolveStoredModule(out.Module); err == nil {
+			out.Module = m
+		}
+	}
+	return out
 }
 
 // saveKeySource persists the given key source into the current machine's

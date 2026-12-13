@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "release": "v1.0.25.3-rc2",
+  "build": {"base": "1.0.25.3", "n": 812, "commit": "5b1e9b1c0ffee0000000000000000000000000aa"},
+  "ssh_host_keys": {
+    "altssh.gitlab.com:443": [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGITLABEXAMPLEGITLABEXAMPLE00004"
+    ],
+    "github.com": [
+      "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEXAMPLE0002",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE00001",
+      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQEXAMPLERSA0003"
+    ],
+    "gitlab.com": [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGITLABEXAMPLEGITLABEXAMPLE00004"
+    ],
+    "ssh.github.com:443": [
+      "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEXAMPLE0002",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE00001",
+      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQEXAMPLERSA0003"
+    ]
+  },
+  "icon_packs": [
+    {"uuid": "a1111111-0000-4000-8000-000000000001", "name": "Pack One", "version": 3, "homepage": "https://example.org/one", "licence": "CC0-1.0", "url": "https://example.org/dl/one.zip", "sha256": "3e3ce330c80157ac1d99aaae8319657082da5c5060a5d3c827d821fd07d573c9", "size": 7},
+    {"uuid": "b2222222-0000-4000-8000-000000000002", "name": "Pack Two", "version": 1, "homepage": "https://example.org/two", "licence": "MIT", "url": "https://example.org/dl/two.zip", "sha256": "9e4464cff240c7911b4180cbe314bbeb7091dd43a45d499f6db9923bda3f902b", "size": 15}
+  ]
+}

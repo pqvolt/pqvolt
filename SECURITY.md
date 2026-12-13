@@ -128,12 +128,49 @@ release without `release.json` yet is skipped (the signer uploads `release.json.
 
 ```bash
 pqvolt release-key verify --family release release.json   # pqvolt-dev releases: --family dev
+pqvolt release-key verify-data --family release release-data.json
 ```
+
+### release-data.json (curated SSH host keys and icon packs, 1.0.25.3-rc2)
+
+Next to `release.json`, every release (tags and the rolling dev release) carries `release-data.json` and
+`release-data.json.sig`: the SSH host keys of GitHub and GitLab and the curated icon pack list the apps and the
+CLI use, signed with the same hybrid Ed25519 + ML-DSA-65 scheme and the same release / dev keys, under its own
+domain label (`pqvolt/release-data/v1`), so a signed `release.json` can never stand in for it or the other way
+round. It is a separate file because `release.json` is strict and older installs must keep parsing it. It is not
+listed in `release.json` or `SHA256SUMS`. The develop build generates `release-data-unsigned.json` (attested like
+`release-unsigned.json`; a tag promotes the same bytes with only its `release` field set to the tag) and fails
+when an icon pack ZIP does not have the listed size and sha256. The live SSH host keys (api.github.com/meta,
+`ssh-keyscan` of every listed host) are compared with the reviewed baseline `release/release-data.base.json`: a
+difference only raises a warning on the develop build, which still builds the file from the baseline (a GitHub key
+rotation never blocks development), but it FAILS the tag run, so no release is cut over an unreviewed rotation; a
+human looks and changes the baseline in a reviewed PR. A client keeps only the highest build number it has seen
+per family, so an older file never removes a key. The signer (see `deploy/signer/README.md`) signs it right after `release.json`, with the same key and only after verifying its attestation and that it is of the same build;
+check a file with `pqvolt release-key verify-data`.
+
+`release-data.json` (from 1.0.25.3-rc2; SSH host keys of github.com/gitlab.com and the icon packs the
+apps offer) is signed with the same keys under its own label (`pqvolt/release-data/v1`, release.json
+uses `pqvolt/release-json/v1`), so neither signature verifies for the other file. The apps check it
+before using any field and never take an older build than the one they kept; a verified file newer
+than the app replaces the lists of the reviewed copy built into them (`release/release-data.base.json`),
+so a host key removed there is no longer trusted.
 
 `pqvolt-se-darwin-*` is ad-hoc signed (no Apple developer signature or notarization; none is needed:
 its Secure Enclave keys live in a blob file pqvolt keeps, and the keychain item is written by pqvolt
 through `/usr/bin/security`). Its integrity comes from the attestation, `SHA256SUMS` and the signed
 `release.json`, like every other asset.
+
+PKCS#11 modules and libfido2 are loaded only from paths in this computer's own config or from autodetected, ownership-checked
+folders (not from a repository or vault: key_source.module is no longer written to vault machine files, and any value an
+older record still carries is ignored). `--pkcs11-module` takes a bare name or a relative path at enrollment and stores the
+resolved absolute path locally; loading refuses relative and network paths, so a library planted in the current directory
+is not picked up.
+
+The macOS `keychain` sealer has a known limit: the seed item is added through `/usr/bin/security` with no access
+prompt, so any process running as the same user can read it while the login keychain is unlocked, and the Secure
+Enclave key has no user-presence requirement. It protects against other users and a stolen disk, not against malware
+running as you. Use the `tpm` or `fido2` sealer where that matters. A prompt per read (a keychain access control)
+needs a change to how pqvolt reads the item and a check on a real Mac; it is tracked as open.
 
 The build toolchain and sources are pinned: the wolfSSL/wolfTPM/wolfPKCS11 sources by tag **and**
 commit (`build/pkcs11/versions.env`; the build refuses a clone at another commit), the llvm-mingw

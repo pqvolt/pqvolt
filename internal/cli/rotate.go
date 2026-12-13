@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/iluxav/nvolt/pkg/core/machineid"
 	"os"
 	"sort"
 	"strings"
@@ -45,6 +46,13 @@ Examples:
 		}
 		if allEnvs {
 			env = ""
+		}
+		if allEnvs {
+			if err := checkEnvProject("default", project); err != nil {
+				return err
+			}
+		} else if err := checkEnvProject(env, project); err != nil {
+			return err
 		}
 		return runRotate(project, env, allEnvs)
 	},
@@ -210,7 +218,22 @@ func prepareRotation(paths *vault.Paths, cv vaultops.Vault, env string, ck hybri
 		return nil, fmt.Errorf("failed to generate new master key: %w", err)
 	}
 	defer crypto.ZeroBytes(newKey)
-	return cv.PrepareRotate(env, oldKey, newKey, self)
+	plan, err := cv.PrepareRotate(env, oldKey, newKey, self)
+	warnSkippedSecrets(plan)
+	return plan, err
+}
+
+// warnSkippedSecrets tells which junk *.enc.json files a rotation of an
+// unsigned vault left alone (review rc1 L15). Unsigned vaults do not bind a
+// secret's ciphertext to its name, so a writer can also swap ciphertexts
+// between names; only a signed vault detects that (README).
+func warnSkippedSecrets(p *vaultops.RotatePlan) {
+	if p == nil {
+		return
+	}
+	for _, f := range p.Skipped() {
+		ui.Warning("%s", fmt.Sprintf("Environment '%s': skipped %s (not a secret under the current master key); it was left as it is, not re-encrypted", p.Env(), machineid.SafeText(f)))
+	}
 }
 
 // rotateSigned rotates envs of a signed vault: every plan computed in memory

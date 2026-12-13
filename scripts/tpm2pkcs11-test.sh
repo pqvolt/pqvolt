@@ -12,7 +12,7 @@
 set -euo pipefail
 DOCKER=${DOCKER:-docker}
 command -v "$DOCKER" >/dev/null 2>&1 || PATH=/usr/local/bin:$PATH
-BASE=${NVOLT_SWTPM_BASE:-golang:1.27.4-bookworm}
+BASE=${NVOLT_SWTPM_BASE:-golang:1.27.5-bookworm}
 REPO=$(cd "$(dirname "$0")/.." && pwd -P)
 pkgs="swtpm swtpm-tools tpm2-tools tpm2-abrmd libtpm2-pkcs11-1 libtpm2-pkcs11-tools libtss2-tcti-tabrmd0 dbus"
 if [ -n "${NVOLT_TPM2_UBUNTU:-}" ]; then

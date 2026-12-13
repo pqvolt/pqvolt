@@ -25,17 +25,40 @@ Examples:
   pqvolt pull -e production
   pqvolt pull -e staging -p myproject
   pqvolt pull -p db-connections -p file-storage  # Compose multiple projects
-  pqvolt pull --write  # Write to .env file`,
+  pqvolt pull --write  # Write to .env file
+  pqvolt pull -k TLS_CERT -o cert.p12  # Write one secret's plain content to a file
+
+Values that start with "pqvolt:" (OTP entries, icon packs, file secrets) are
+left out of the .env output, with a note. pull -k KEY -o FILE writes one
+secret of any kind: a file secret gives its original bytes, an icon pack the
+plain ZIP, an OTP entry the plain otpauth:// URI, a normal value the value. The
+file is created with mode 0600 and an existing file is only replaced with
+--force. A value of an unknown pqvolt: type is refused: update pqvolt.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		environment, _ := cmd.Flags().GetString("env")
 		projects, _ := cmd.Flags().GetStringSlice("project")
 		write, _ := cmd.Flags().GetBool("write")
+		if err := checkEnvProject(environment, projects...); err != nil {
+			return err
+		}
 
-		return runPull(environment, projects, write)
+		key, _ := cmd.Flags().GetString("key")
+		out, _ := cmd.Flags().GetString("output")
+		force, _ := cmd.Flags().GetBool("force")
+		if (key == "") != (out == "") {
+			return fmt.Errorf("-k KEY and -o FILE go together")
+		}
+		if key != "" && write {
+			return fmt.Errorf("-k/-o and --write cannot be combined")
+		}
+		if force && out == "" {
+			return fmt.Errorf("--force only goes with -k KEY -o FILE")
+		}
+		return runPull(environment, projects, write, key, out, force)
 	},
 }
 
-func runPull(environment string, projects []string, write bool) error {
+func runPull(environment string, projects []string, write bool, key, outFile string, force bool) error {
 	// Ensure machine is initialized
 	if err := EnsureMachineInitialized(); err != nil {
 		return err
@@ -184,6 +207,22 @@ func runPull(environment string, projects []string, write bool) error {
 
 	ui.Success("%s", fmt.Sprintf("Decrypted %d secrets from environment '%s'", len(allSecrets), ui.Cyan(environment)))
 
+	if key != "" {
+		value, ok := allSecrets[key]
+		if !ok {
+			return fmt.Errorf("secret %s not found in environment '%s'", key, environment)
+		}
+		written, err := writeSecretValue(key, value, outFile, force)
+		if err != nil {
+			return err
+		}
+		ui.Success("%s", fmt.Sprintf("Written %s to %s", key, ui.Cyan(written)))
+		return nil
+	}
+
+	// pqvolt: values (OTP entries, icon packs, file secrets) are not .env values.
+	allSecrets = skipTypedValues(allSecrets)
+
 	// Key names that are no .env key name (a hostile or old file name such
 	// as "X$(cmd)") are left out with a warning, never written (review rc1
 	// M7). Values are single-quoted by the shared formatter: safe to source.
@@ -255,5 +294,8 @@ func init() {
 	pullCmd.Flags().StringP("env", "e", "default", "Environment name")
 	pullCmd.Flags().StringSliceP("project", "p", []string{}, "Project name(s) - can be specified multiple times for composition")
 	pullCmd.Flags().BoolP("write", "w", false, "Write output to .env file")
+	pullCmd.Flags().StringP("key", "k", "", "Pull only this secret, as its plain content (with -o)")
+	pullCmd.Flags().StringP("output", "o", "", "File to write the -k secret to (mode 0600)")
+	pullCmd.Flags().Bool("force", false, "Replace an existing -o file")
 	rootCmd.AddCommand(pullCmd)
 }

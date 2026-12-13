@@ -362,6 +362,229 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
     func vouch(_ repoID: String, machineID: String, code: String) async throws {
         try await run { c in try c.vouch(repoID, machineID: machineID, code: code) }
     }
+
+    // MARK: rc2 typed secrets, icons, branches
+
+    func listSecretTypes(_ repoID: String, project: String, environment: String) async throws -> [SecretTypeInfo] {
+        try await run { c in
+            try Self.decode([SecretTypeInfo].self, Self.string {
+                c.listSecretTypes(repoID, project: project, environment: environment, error: $0)
+            })
+        }
+    }
+
+    func fileSecretInfo(_ repoID: String, project: String, environment: String, key: String) async throws -> FileSecretInfo {
+        try await run { c in
+            try Self.decode(FileSecretInfo.self, Self.string {
+                c.fileSecretInfo(repoID, project: project, environment: environment, key: key, error: $0)
+            })
+        }
+    }
+
+    func secretBytes(_ repoID: String, project: String, environment: String, key: String) async throws -> Data {
+        try await run { c in
+            try c.secretBytes(repoID, project: project, environment: environment, key: key)
+        }
+    }
+
+    func saveSecretFile(_ repoID: String, project: String, environment: String, key: String, path: String,
+                        overwrite: Bool) async throws -> String {
+        try await run { c in
+            try Self.string {
+                c.saveSecretFile(repoID, project: project, environment: environment, key: key, path: path,
+                                 overwrite: overwrite, error: $0)
+            }
+        }
+    }
+
+    func exportDotEnvWithNote(_ repoID: String, project: String, environment: String) async throws -> DotEnvExport {
+        try await run { c in
+            let e = try c.exportDotEnv(withNote: repoID, project: project, environment: environment)
+            return DotEnvExport(text: e.text, note: e.note, skipped: e.skipped)
+        }
+    }
+
+    func otpCode(_ repoID: String, project: String, environment: String, key: String, unixTime: Int64) async throws -> OTPCodeInfo {
+        try await run { c in
+            OTPCodeInfo(try c.otpCode(repoID, project: project, environment: environment, key: key, unixTime: unixTime))
+        }
+    }
+
+    func revealOTPSeed(_ repoID: String, project: String, environment: String, key: String) async throws -> String {
+        try await run { c in
+            try Self.string { c.revealOTPSeed(repoID, project: project, environment: environment, key: key, error: $0) }
+        }
+    }
+
+    func otpShareURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String {
+        try await run { c in
+            try Self.string { c.otpShareURI(repoID, project: project, environment: environment, key: key, error: $0) }
+        }
+    }
+
+    func revealOTPURI(_ repoID: String, project: String, environment: String, key: String) async throws -> String {
+        try await run { c in
+            try Self.string { c.revealOTPURI(repoID, project: project, environment: environment, key: key, error: $0) }
+        }
+    }
+
+    func previewOTPURI(_ uri: String) async throws -> OTPPreview {
+        try await run { _ in try Self.decode(OTPPreview.self, Self.string { MobilePreviewOTPURI(uri, $0) }) }
+    }
+
+    func addOTP(_ repoID: String, project: String, environment: String, key: String, uri: String,
+                replace: Bool) async throws -> OTPPreview {
+        try await run { c in
+            try Self.decode(OTPPreview.self, Self.string {
+                c.addOTP(repoID, project: project, environment: environment, key: key, uri: uri, replace: replace, error: $0)
+            })
+        }
+    }
+
+    func setOTPIcon(_ repoID: String, project: String, environment: String, key: String, icon: String,
+                    png: Data?) async throws {
+        try await run { c in
+            try c.setOTPIcon(repoID, project: project, environment: environment, key: key, icon: icon, png: png)
+        }
+    }
+
+    func previewOTPImport(_ text: String, prefix: String) async throws -> OTPImportPreview {
+        try await run { _ in try Self.decode(OTPImportPreview.self, Self.string { MobilePreviewOTPImport(text, prefix, $0) }) }
+    }
+
+    func importOTP(_ repoID: String, project: String, environment: String, text: String,
+                   prefix: String) async throws -> OTPImportResult {
+        try await run { c in
+            try Self.decode(OTPImportResult.self, Self.string {
+                c.importOTP(repoID, project: project, environment: environment, text: text, prefix: prefix, error: $0)
+            })
+        }
+    }
+
+    private static func json(_ names: [String]) -> String {
+        String(decoding: (try? JSONEncoder().encode(names)) ?? Data("[]".utf8), as: UTF8.self)
+    }
+
+    func previewOTPExport(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo {
+        let envs = Self.json(environments)
+        return try await run { c in
+            try Self.decode(OTPExportInfo.self, Self.string {
+                c.previewOTPExport(repoID, project: project, environmentsJSON: envs, error: $0)
+            })
+        }
+    }
+
+    func exportOTP(_ repoID: String, project: String, environments: [String]) async throws -> OTPExportInfo {
+        let envs = Self.json(environments)
+        return try await run { c in
+            try Self.decode(OTPExportInfo.self, Self.string {
+                c.exportOTP(repoID, project: project, environmentsJSON: envs, error: $0)
+            })
+        }
+    }
+
+    func otpIconFor(_ repoID: String, project: String, environment: String, key: String, size: Int) async throws -> OTPIconData {
+        try await run { c in
+            OTPIconData(try c.otpIcon(for: repoID, project: project, environment: environment, key: key, size: size))
+        }
+    }
+
+    func listIconPacks(_ repoID: String, project: String, environment: String) async throws -> [IconPackInfo] {
+        try await run { c in
+            try Self.decode([IconPackInfo].self, Self.string {
+                c.listIconPacks(repoID, project: project, environment: environment, error: $0)
+            })
+        }
+    }
+
+    func iconPackIcons(_ repoID: String, project: String, environment: String, uuid: String) async throws -> [IconPackIcon] {
+        try await run { c in
+            try Self.decode([IconPackIcon].self, Self.string {
+                c.iconPackIcons(repoID, project: project, environment: environment, uuid: uuid, error: $0)
+            })
+        }
+    }
+
+    func iconPNG(_ repoID: String, project: String, environment: String, ref: String, size: Int) async throws -> Data {
+        try await run { c in
+            try c.iconPNG(repoID, project: project, environment: environment, ref: ref, size: size)
+        }
+    }
+
+    func addIconPack(_ repoID: String, project: String, environment: String, key: String, zip: Data,
+                     replace: Bool) async throws -> IconPackInfo {
+        try await run { c in
+            try Self.decode(IconPackInfo.self, Self.string {
+                c.addIconPack(repoID, project: project, environment: environment, key: key, zip: zip, replace: replace, error: $0)
+            })
+        }
+    }
+
+    func removeIconPack(_ repoID: String, project: String, environment: String, key: String) async throws {
+        try await run { c in try c.removeIconPack(repoID, project: project, environment: environment, key: key) }
+    }
+
+    func importDeviceIconPack(_ zip: Data) async throws -> IconPackInfo {
+        try await run { c in try Self.decode(IconPackInfo.self, Self.string { c.importDeviceIconPack(zip, error: $0) }) }
+    }
+
+    func listDeviceIconPacks() async throws -> [IconPackInfo] {
+        try await run { c in try Self.decode([IconPackInfo].self, Self.string { c.listDeviceIconPacks($0) }) }
+    }
+
+    func removeDeviceIconPack(uuid: String) async throws {
+        try await run { c in try c.removeDeviceIconPack(uuid) }
+    }
+
+    func listRemoteBranches(_ url: String) async throws -> RemoteBranches {
+        try await run { c in try Self.decode(RemoteBranches.self, Self.string { c.listRemoteBranches(url, error: $0) }) }
+    }
+
+    func addRepoOnBranch(_ url: String, branch: String) async throws -> String {
+        try await run { c in try Self.string { c.addRepo(onBranch: url, branch: branch, error: $0) } }
+    }
+
+    func listBranches(_ repoID: String) async throws -> RepoBranches {
+        try await run { c in try Self.decode(RepoBranches.self, Self.string { c.listBranches(repoID, error: $0) }) }
+    }
+
+    func setSSHKey(url: String, pem: Data?) throws {
+        try client.setSSHKey(url, privPEM: pem)
+    }
+
+    func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo {
+        try await run { c in try Self.decode(SSHHostKeyInfo.self, Self.string { c.sshHostKey(url, error: $0) }) }
+    }
+
+    func setAppFamily(_ family: String, build: String) throws { try client.setAppFamily(family, build: build) }
+
+    func fetchReleaseData(channel: String) async throws -> ReleaseDataResult {
+        try await run { c in try Self.decode(ReleaseDataResult.self, Self.string { c.fetchReleaseData(channel, error: $0) }) }
+    }
+
+    func takeSSHNotices() throws -> [String] {
+        try Self.decode([String].self, Self.string { client.takeSSHNotices($0) })
+    }
+
+    func acceptChangedSSHHostKey(_ url: String, key: String) async throws {
+        try await run { c in try c.acceptChangedSSHHostKey(url, key: key) }
+    }
+
+    func listDownloadableIconPacks() async throws -> [DownloadablePack] {
+        try await run { c in try Self.decode([DownloadablePack].self, Self.string { c.listDownloadableIconPacks($0) }) }
+    }
+
+    func downloadIconPack(uuid: String) async throws -> IconPackInfo {
+        try await run { c in try Self.decode(IconPackInfo.self, Self.string { c.downloadIconPack(uuid, error: $0) }) }
+    }
+
+    func acceptSSHHostKey(_ url: String, key: String) async throws {
+        try await run { c in try c.acceptSSHHostKey(url, key: key) }
+    }
+
+    func switchBranch(_ repoID: String, branch: String) async throws {
+        try await run { c in try c.switchBranch(repoID, branch: branch) }
+    }
 }
 
 /// Moves a value the compiler cannot prove Sendable across one hop. Used for

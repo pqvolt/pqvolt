@@ -164,44 +164,33 @@ func TestRotateKeepsAccessList(t *testing.T) {
 
 // Review Focus 3: one secret that does not decrypt aborts the rotation
 // before any write; the old master key and its wraps stay valid.
-func TestRotateAbortsOnBadSecret(t *testing.T) {
+// R-L15: a corrupt *.enc.json no longer blocks a rotation (it also blocked
+// `machine rm`): it is skipped with a warning and left byte for byte as it was,
+// the good secrets are re-encrypted.
+func TestRotateSkipsBadSecretWithWarning(t *testing.T) {
 	f := newLocalUpgradeFixture(t)
 	enc, _ := vault.EncryptSecret(f.mk["prod"], "baz")
 	enc.Data = enc.Data[:len(enc.Data)-4] + "AAAA" // breaks the GCM tag
 	if err := vault.SaveEncryptedSecret(f.paths, "prod", "BAR", enc); err != nil {
 		t.Fatal(err)
 	}
-	before := snapshot(t, f.vaultPath)
-
-	for _, all := range []bool{false, true} { // --all-envs: default is fine, prod is not
-		env := "prod"
-		if all {
-			env = ""
-		}
-		out, err := rotate(t, "", env, all)
-		if err == nil {
-			t.Fatalf("rotate (all=%v) must fail on a corrupt secret\n%s", all, out)
-		}
-		if !strings.Contains(err.Error(), "BAR") {
-			t.Errorf("error %q should name the bad secret", err)
-		}
-		after := snapshot(t, f.vaultPath)
-		if len(after) != len(before) {
-			t.Fatalf("file set changed (all=%v): %d -> %d files", all, len(before), len(after))
-		}
-		for p, b := range before {
-			if after[p] != b {
-				t.Fatalf("failed rotate (all=%v) changed %s", all, p)
-			}
-		}
+	badPath := f.paths.GetSecretFilePath("prod", "BAR")
+	badBefore, err := os.ReadFile(badPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, env := range upgradeEnvs {
-		if !bytes.Equal(selfKey(t, f, env), f.mk[env]) {
-			t.Fatalf("%s master key changed", env)
-		}
+	out, err := rotate(t, "", "prod", false)
+	if err != nil {
+		t.Fatalf("rotate must not be blocked by a corrupt secret: %v\n%s", err, out)
 	}
-	if got, err := decryptFile(t, f, "prod", "FOO", f.mk["prod"]); err != nil || got != "bar-prod" {
-		t.Fatalf("old key no longer opens FOO: %q, %v", got, err)
+	if !strings.Contains(out, "skipped BAR.enc.json") {
+		t.Fatalf("no warning naming the skipped file:\n%s", out)
+	}
+	if badAfter, _ := os.ReadFile(badPath); !bytes.Equal(badBefore, badAfter) {
+		t.Fatal("the skipped file was changed")
+	}
+	if bytes.Equal(selfKey(t, f, "prod"), f.mk["prod"]) {
+		t.Fatal("prod master key was not rotated")
 	}
 }
 

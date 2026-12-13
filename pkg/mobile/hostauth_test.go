@@ -72,7 +72,12 @@ func TestAuthPerHost(t *testing.T) {
 		{"https://evil.example/a/b", ""},
 		{"https://user@gitlab.com/a/b", ""},
 		{"file:///x", ""},
-		{"ssh://git@gitlab.com/a/b", ""},
+	}
+	// an SSH URL gets the repo's SSH auth (deploy key), never a token
+	if a, ok := c.auth("ssh://git@gitlab.com/a/b").(*sshAuth); !ok {
+		t.Errorf("auth(ssh://git@gitlab.com/a/b) = %T, want *sshAuth", c.auth("ssh://git@gitlab.com/a/b"))
+	} else if _, err := a.ClientConfig(); err == nil {
+		t.Error("SSH auth without a key set gave a config")
 	}
 	for _, tc := range cases {
 		if got := authHeader(t, c, tc.url, tc.url); got != tc.want {

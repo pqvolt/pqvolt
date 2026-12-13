@@ -228,3 +228,39 @@ func TestProjectRewriteStatusNotRewritten(t *testing.T) {
 		t.Fatalf("not a repo: found %v err %v", found, err)
 	}
 }
+
+// R-I2: a caller's GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE (a git hook) must not
+// redirect the project check to the hook's repository.
+func TestProjectGitIgnoresCallersGitEnv(t *testing.T) {
+	newRaceFixture(t, false)
+	other := t.TempDir()
+	run(t, other, "init", "-q")
+	mine := t.TempDir()
+	run(t, mine, "init", "-q")
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
+	top, err := projectGit(mine, "rev-parse", "--show-toplevel")
+	if err != nil {
+		t.Fatal(err, top)
+	}
+	want, _ := filepath.EvalSymlinks(mine)
+	got, _ := filepath.EvalSymlinks(top)
+	if got != want {
+		t.Fatalf("projectGit inspected %q, want %q", got, want)
+	}
+}
+
+func TestGetRepoPathRefusesDangerousParts(t *testing.T) {
+	for _, s := range []string{"../x", "org/..", "./repo", "-o/repo", "org/-r", "org/.hid", "a b/repo", "org/re:po", "org/repo/x"} {
+		if _, _, err := GetRepoPath(s); err == nil {
+			t.Errorf("GetRepoPath(%q) accepted", s)
+		}
+		if u, err := ParseRepoURL(s); err == nil && !strings.HasPrefix(s, "git@") {
+			t.Errorf("ParseRepoURL(%q) accepted: %s", s, u)
+		}
+	}
+	if org, repo, err := GetRepoPath("my-org/my_repo.v2"); err != nil || org != "my-org" || repo != "my_repo.v2" {
+		t.Fatalf("%q %q %v", org, repo, err)
+	}
+}

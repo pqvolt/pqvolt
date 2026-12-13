@@ -37,6 +37,9 @@ func linkError(rel string) error {
 // before a pull or a rewrite moves the work tree to rev, so a refused commit
 // never reaches the files the other commands read.
 func CheckTreeNoLinks(repoPath, rev string) error {
+	if err := notOption("revision", rev); err != nil {
+		return err
+	}
 	out, err := gitCmd("-C", repoPath, "ls-tree", "-r", "-z", "--full-tree", rev).Output()
 	if err != nil {
 		return fmt.Errorf("git ls-tree %s failed: %w", rev, err)

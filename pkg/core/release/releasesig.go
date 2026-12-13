@@ -61,13 +61,18 @@ func sigMessage(label string, data []byte) []byte {
 // SignReleaseJSON signs data (the exact release.json bytes) and returns the
 // release.json.sig file.
 func SignReleaseJSON(k *sign.PrivateKey, data []byte) ([]byte, error) {
-	s, err := k.Sign(sigMessage(ReleaseJSONSig, data))
+	return signLabeled(k, ReleaseJSONSig, data)
+}
+
+// signLabeled signs label || 0x00 || data and returns the .sig file.
+func signLabeled(k *sign.PrivateKey, label string, data []byte) ([]byte, error) {
+	s, err := k.Sign(sigMessage(label, data))
 	if err != nil {
 		return nil, err
 	}
 	b, err := json.Marshal(sigJSON{
 		Format:  SigFormat,
-		Label:   ReleaseJSONSig,
+		Label:   label,
 		Key:     k.Public().Fingerprint(),
 		Ed25519: base64.StdEncoding.EncodeToString(s.Ed25519),
 		MLDSA65: base64.StdEncoding.EncodeToString(s.MLDSA65),
@@ -78,36 +83,43 @@ func SignReleaseJSON(k *sign.PrivateKey, data []byte) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-func sigErrf(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrBadReleaseSig, fmt.Sprintf(format, a...))
-}
-
 // VerifyReleaseJSON checks sigFile (release.json.sig) over data (the exact
 // release.json bytes) against trusted. It returns the fingerprint of the key
 // that signed. Fail closed: no trusted key, a malformed or unknown-format
 // file, another label, a key not in trusted, or either half failing is an
 // error wrapping ErrBadReleaseSig.
 func VerifyReleaseJSON(trusted []sign.PublicKey, data, sigFile []byte) (string, error) {
+	return verifyLabeled(trusted, ReleaseJSONSig, SigName, ErrBadReleaseSig, data, sigFile)
+}
+
+// verifyLabeled checks sigFile (named sigName in errors) over label ||
+// 0x00 || data; every failure wraps errBad. The label must be exactly label
+// both in the file and in the signed message, so a signature made for one
+// label never verifies for another.
+func verifyLabeled(trusted []sign.PublicKey, label, sigName string, errBad error, data, sigFile []byte) (string, error) {
+	fail := func(format string, a ...any) (string, error) {
+		return "", fmt.Errorf("%w: %s", errBad, fmt.Sprintf(format, a...))
+	}
 	if len(trusted) == 0 {
-		return "", sigErrf("this pqvolt trusts no signing key for its family")
+		return fail("this pqvolt trusts no signing key for its family")
 	}
 	if len(sigFile) == 0 || len(sigFile) > MaxSigSize {
-		return "", sigErrf("%s is empty or larger than %d bytes", SigName, MaxSigSize)
+		return fail("%s is empty or larger than %d bytes", sigName, MaxSigSize)
 	}
 	dec := json.NewDecoder(bytes.NewReader(sigFile))
 	dec.DisallowUnknownFields()
 	var j sigJSON
 	if err := dec.Decode(&j); err != nil {
-		return "", sigErrf("%s: %v", SigName, err)
+		return fail("%s: %v", sigName, err)
 	}
 	if dec.More() {
-		return "", sigErrf("%s: trailing data", SigName)
+		return fail("%s: trailing data", sigName)
 	}
 	if j.Format != SigFormat {
-		return "", sigErrf("%s: format %q is not %s", SigName, j.Format, SigFormat)
+		return fail("%s: format %q is not %s", sigName, j.Format, SigFormat)
 	}
-	if j.Label != ReleaseJSONSig {
-		return "", sigErrf("%s: label %q is not %s", SigName, j.Label, ReleaseJSONSig)
+	if j.Label != label {
+		return fail("%s: label %q is not %s", sigName, j.Label, label)
 	}
 	var pub *sign.PublicKey
 	for i := range trusted {
@@ -117,15 +129,15 @@ func VerifyReleaseJSON(trusted []sign.PublicKey, data, sigFile []byte) (string, 
 		}
 	}
 	if pub == nil {
-		return "", sigErrf("signed by key %q, which this pqvolt does not trust", j.Key)
+		return fail("signed by key %q, which this pqvolt does not trust", j.Key)
 	}
 	ed, err1 := base64.StdEncoding.Strict().DecodeString(j.Ed25519)
 	ml, err2 := base64.StdEncoding.Strict().DecodeString(j.MLDSA65)
 	if err1 != nil || err2 != nil {
-		return "", sigErrf("%s: signature is not base64", SigName)
+		return fail("%s: signature is not base64", sigName)
 	}
-	if err := sign.Verify(*pub, sigMessage(ReleaseJSONSig, data), sign.Signature{Ed25519: ed, MLDSA65: ml}); err != nil {
-		return "", sigErrf("%v", err)
+	if err := sign.Verify(*pub, sigMessage(label, data), sign.Signature{Ed25519: ed, MLDSA65: ml}); err != nil {
+		return fail("%v", err)
 	}
 	return j.Key, nil
 }

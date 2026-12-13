@@ -5,7 +5,11 @@ name: Track wolf + upstream nvolt releases
 # move independently of this repo:
 #
 #   Job A (wolf-track):     detects new wolfSSL/wolfTPM/wolfPKCS11 releases
-#                            and opens a PR into `develop` bumping
+#                            and, ONLY for a release whose notes carry the
+#                            security flag AND that is 7+ days old
+#                            (.github/scripts/wolf-bump-gate.sh; supply-chain
+#                            rule, no version-bump noise), opens a PR into
+#                            `develop` bumping
 #                            build/pkcs11/versions.env (25.3: "rc on develop,
 #                            stable on dist"; the pins are read from develop).
 #                            When a new release's notes list vulnerabilities
@@ -98,9 +102,10 @@ jobs:
             echo "wolfpkcs11_latest=$wolfpkcs11_latest"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Compare against pinned versions.env
+      - name: Compare against pinned versions.env, gate on security flag + age
         id: compare
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WOLFSSL_LATEST: ${{ steps.fetch.outputs.wolfssl_latest }}
           WOLFTPM_LATEST: ${{ steps.fetch.outputs.wolftpm_latest }}
           WOLFPKCS11_LATEST: ${{ steps.fetch.outputs.wolfpkcs11_latest }}
@@ -111,35 +116,60 @@ jobs:
           echo "Pinned:  wolfssl=$WOLFSSL_TAG wolftpm=$WOLFTPM_TAG wolfpkcs11=$WOLFPKCS11_TAG"
           echo "Latest:  wolfssl=$WOLFSSL_LATEST wolftpm=$WOLFTPM_LATEST wolfpkcs11=$WOLFPKCS11_LATEST"
 
-          changed=false
-          if [[ -n "$WOLFSSL_LATEST" && "$WOLFSSL_LATEST" != "null" && "$WOLFSSL_LATEST" != "$WOLFSSL_TAG" ]]; then
-            changed=true
-          fi
-          if [[ -n "$WOLFTPM_LATEST" && "$WOLFTPM_LATEST" != "null" && "$WOLFTPM_LATEST" != "$WOLFTPM_TAG" ]]; then
-            changed=true
-          fi
-          if [[ -n "$WOLFPKCS11_LATEST" && "$WOLFPKCS11_LATEST" != "null" && "$WOLFPKCS11_LATEST" != "$WOLFPKCS11_TAG" ]]; then
-            changed=true
-          fi
+          # Supply chain (ledger, 2026-12-12): a component is only bumped when its
+          # release notes carry the security flag AND the release is 7+ days old
+          # (.github/scripts/wolf-bump-gate.sh). Any other newer release is only
+          # reported here; bump it by hand if wanted. A gated-out component keeps
+          # its pin, so the PR never moves more than the eligible components.
+          gate() { # NAME REPO PINNED LATEST -> prints the tag to use
+            local name="$1" repo="$2" pinned="$3" latest="$4" notes meta published
+            if [[ -z "$latest" || "$latest" == "null" || "$latest" == "$pinned" ]]; then printf '%s' "$pinned"; return 0; fi
+            notes=$(mktemp)
+            meta=$(gh release view "$latest" -R "$repo" --json publishedAt,body 2>/dev/null) || meta=""
+            published=$(jq -r '.publishedAt // empty' <<<"$meta" 2>/dev/null || true)
+            if [[ -z "$published" ]]; then
+              echo "$name $latest: no GitHub release data (tag only?); not bumped" >&2
+              printf '%s' "$pinned"; return 0
+            fi
+            jq -r '.body // ""' <<<"$meta" > "$notes"
+            if verdict=$(.github/scripts/wolf-bump-gate.sh "$notes" "$published"); then
+              echo "$name $latest: $verdict" >&2
+              printf '%s' "$latest"
+            else
+              echo "$name $latest: $verdict" >&2
+              printf '%s' "$pinned"
+            fi
+          }
+          new_ssl=$(gate wolfSSL wolfSSL/wolfssl "$WOLFSSL_TAG" "$WOLFSSL_LATEST")
+          new_tpm=$(gate wolfTPM wolfSSL/wolfTPM "$WOLFTPM_TAG" "$WOLFTPM_LATEST")
+          new_p11=$(gate wolfPKCS11 wolfSSL/wolfPKCS11 "$WOLFPKCS11_TAG" "$WOLFPKCS11_LATEST")
 
-          if [[ "$changed" == "true" ]]; then
-            echo "Pins are stale — a bump PR is needed."
+          changed=false
+          if [[ "$new_ssl" != "$WOLFSSL_TAG" || "$new_tpm" != "$WOLFTPM_TAG" || "$new_p11" != "$WOLFPKCS11_TAG" ]]; then
+            changed=true
+            echo "A security release is old enough - a bump PR is needed."
           else
-            echo "Pins already match the latest upstream releases — no-op."
+            echo "No security release old enough - no-op."
           fi
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          {
+            echo "changed=$changed"
+            echo "wolfssl_new=$new_ssl"
+            echo "wolftpm_new=$new_tpm"
+            echo "wolfpkcs11_new=$new_p11"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Open PR bumping versions.env
         if: steps.compare.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          WOLFSSL_LATEST: ${{ steps.fetch.outputs.wolfssl_latest }}
-          WOLFTPM_LATEST: ${{ steps.fetch.outputs.wolftpm_latest }}
-          WOLFPKCS11_LATEST: ${{ steps.fetch.outputs.wolfpkcs11_latest }}
+          WOLFSSL_LATEST: ${{ steps.compare.outputs.wolfssl_new }}
+          WOLFTPM_LATEST: ${{ steps.compare.outputs.wolftpm_new }}
+          WOLFPKCS11_LATEST: ${{ steps.compare.outputs.wolfpkcs11_new }}
         run: |
           set -euo pipefail
           source build/pkcs11/versions.env
 
+          # (The *_LATEST values here are the gated ones: security flag + 7 days.)
           # Only accept tag-shaped strings (defense in depth: the API result
           # is untrusted input and this file feeds a checked-out build
           # script). Anything unexpected falls back to the current pin
@@ -250,6 +280,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false # only fetches the public upstream and opens an issue (gh); nothing pushes
           fetch-depth: 0
 
       - name: Fetch upstream tags

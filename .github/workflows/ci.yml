@@ -4,7 +4,9 @@ name: CI
 # docs/superpowers/notes/2026-12-rulings-and-ledger.md, "rc2 item 27"):
 #   push            main, dist and v* tags only (feature branches run through
 #                   their pull request, never twice)
-#   pull_request    every PR; ready_for_review re-runs a PR that left draft
+#   pull_request    every READY PR (a draft runs nothing: user 2026-12-12 "Only
+#                   when ready"); ready_for_review starts the run when a PR
+#                   leaves draft
 #   workflow_dispatch  manual run of everything by default (how the heavy jobs
 #                   are validated while PR #5 is a draft), or of selected job
 #                   groups: input `only`, see "Manual runs" below
@@ -113,12 +115,17 @@ permissions:
 # The Go version of every job here: ./.github/actions/go-setup reads it (and
 # .github/scripts/eol-watch.sh finds it on this line).
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 jobs:
   # The single heavy/light decision (rc2 item 27 H). Seconds on ubuntu.
   gate:
     name: Heavy jobs gate
+    # A draft PR runs nothing (user ruling 2026-12-12, "Only when ready"): the
+    # gate is skipped and every job that needs it is skipped with it. The run
+    # starts when the PR is marked ready (ready_for_review) or on a new push
+    # to a ready PR.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
       heavy: ${{ steps.decide.outputs.heavy }}
@@ -148,6 +155,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Decide
@@ -221,6 +229,8 @@ jobs:
     runs-on: ${{ needs.gate.outputs.linux_runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -237,17 +247,23 @@ jobs:
 
       # Fixture tests of the workflow helper scripts (rc2 item 25 F: eol-watch's
       # only ran inside its weekly workflow; no network needed).
-      - name: Workflow script tests (eol-watch, wolf-vulns, wolf-bump-pr, wolf-pins, clone-pinned, release-files, release-json, signed-apk, retry)
+      - name: Workflow script tests (eol-watch, wolf-vulns, wolf-bump-pr, wolf-bump-gate, check-go-bump-age, wolf-pins, clone-pinned, release-files, release-json, signed-apk, retry)
         run: |
           .github/scripts/test-eol-watch.sh
           .github/scripts/test-release-files.sh
           .github/scripts/test-release-json.sh
+          scripts/test-release-data.sh
           .github/scripts/test-signed-apk.sh
           .github/scripts/test-promote-fetch.sh
           .github/scripts/test-refuse-run-binaries.sh
+          .github/scripts/test-refuse-undeclared-artifacts.sh
+          .github/scripts/test-check-gradle-wrapper.sh
+          .github/scripts/check-gradle-wrapper.sh
           .github/scripts/test-rerun-not-acquired.sh
           .github/scripts/test-wolf-bump-pr.sh
+          .github/scripts/test-wolf-bump-gate.sh
           .github/scripts/test-wolf-pins.sh
+          scripts/test-check-go-bump-age.sh
           build/pkcs11/test-wolf-vulns.sh
           build/pkcs11/test-clone-pinned.sh
 
@@ -342,6 +358,8 @@ jobs:
         part: [rest, 1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # softhsm2 provides the test token; opensc provides pkcs11-tool. The
       # integration tests provision their own isolated SoftHSM token in-code
@@ -403,6 +421,8 @@ jobs:
     runs-on: ${{ needs.gate.outputs.linux_runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -444,6 +464,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # The module and the package versions (go-setup key-extra: a new
       # SoftHSM2/OpenSC starts from an empty Go test cache).
@@ -527,6 +549,8 @@ jobs:
         runner: ${{ fromJSON(needs.gate.outputs.swtpm_runners) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # The swtpm tests run with -count=1 (never from the test cache); the
       # cache still saves compiling the test binaries and the smoke build.
@@ -673,6 +697,8 @@ jobs:
         os: ${{ fromJSON(needs.gate.outputs.probe_os) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -687,10 +713,18 @@ jobs:
           case "$RUNNER_ARCH" in ARM64) arch=arm64 ;; *) arch=amd64 ;; esac
           mkdir -p "$RUNNER_TEMP/probe"
           CGO_ENABLED=0 go build -trimpath -tags "pkcs11 nethttpomithttp2" -o "$RUNNER_TEMP/probe/pqvolt.exe" ./cmd/pqvolt
-          if gh release download dev -R "$GITHUB_REPOSITORY" -p "wolfpkcs11-tpm-windows-$arch.dll" -D "$RUNNER_TEMP/probe"; then
-            echo "MODULE=$RUNNER_TEMP/probe/wolfpkcs11-tpm-windows-$arch.dll" >> "$GITHUB_ENV"
+          dll="$RUNNER_TEMP/probe/wolfpkcs11-tpm-windows-$arch.dll"
+          # A6 (Aikido): the downloaded module is only used when its build attestation
+          # verifies (built by release.yml on develop, hosted runner); otherwise it is
+          # dropped and the probe checks the OS only. Never loads an unverified binary.
+          if gh release download dev -R "$GITHUB_REPOSITORY" -p "wolfpkcs11-tpm-windows-$arch.dll" -D "$RUNNER_TEMP/probe" &&
+             gh attestation verify "$dll" -R "$GITHUB_REPOSITORY" \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+               --source-ref refs/heads/develop --deny-self-hosted-runners >/dev/null; then
+            echo "MODULE=$dll" >> "$GITHUB_ENV"
           else
-            echo "::notice::no wolfpkcs11-tpm-windows-$arch.dll in the dev release; probing the OS only"
+            rm -f "$dll"
+            echo "::notice::no attested wolfpkcs11-tpm-windows-$arch.dll in the dev release; probing the OS only"
             echo "MODULE=" >> "$GITHUB_ENV"
           fi
 
@@ -729,6 +763,8 @@ jobs:
     runs-on: ${{ needs.gate.outputs.linux_runner }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -775,6 +811,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -818,6 +856,8 @@ jobs:
 
       - if: steps.secrets.outputs.have == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - if: steps.secrets.outputs.have == 'true'
         uses: ./.github/actions/go-setup
@@ -853,6 +893,8 @@ jobs:
       NDK_VERSION: "28.2.13676358"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # Source guard of the secret text fields, Android and iOS (seconds; the
       # checks job runs it too, but not on a mobile-only change).
@@ -871,6 +913,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          # Keyed on the dependency lockfiles + verification metadata (+ the wrapper and
+          # build files): the cache turns over exactly when the resolved dependencies do;
+          # setup-java's built-in prefix fallback restores the previous cache on a miss, so
+          # a bump only downloads what changed (Maven Central answered HTTP 429 on cold runs).
+          cache-dependency-path: |
+            mobile/android/**/*.gradle*
+            mobile/android/**/*gradle.lockfile
+            mobile/android/gradle/verification-metadata.xml
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Android SDK location
         run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
@@ -905,13 +956,18 @@ jobs:
           path: ${{ steps.sdk-check.outputs.paths }}
           key: android-sdk-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk-check.outputs.key }}-${{ hashFiles('scripts/android-env.sh') }}
 
-      # Robolectric downloads its android-all runtime jars into ~/.m2 at test
-      # time (not covered by the gradle cache).
+      # Robolectric downloads its android-all runtime jars (and nativeruntime-dist-compat,
+      # which hit Maven Central HTTP 429 on two PRs) into ~/.m2 at test time; the gradle
+      # cache does not cover them. Keyed on the lockfile hash (the Robolectric version is in
+      # it); on a miss the previous cache is restored (restore-keys), so a dependency bump
+      # re-downloads only what is new.
       - name: Cache Robolectric runtime jars
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ hashFiles('mobile/android/app/build.gradle.kts') }}
+          key: robolectric-${{ hashFiles('mobile/android/**/*gradle.lockfile', 'mobile/android/app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-
 
       # The .aar is a pure function of what it is built from: the Go sources
       # pkg/mobile imports, go.mod/go.sum (gomobile itself), Go, the NDK, the
@@ -988,6 +1044,8 @@ jobs:
       SIM_NAME: iPhone 17
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       # scripts/ios-build.sh test boots it again (no-op) and waits for
       # `simctl bootstatus` before it builds; SIM_UDID makes it use this one.
@@ -1092,6 +1150,8 @@ jobs:
       NDK_VERSION: "28.2.13676358"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/go-setup
         with:
@@ -1102,6 +1162,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          # Keyed on the dependency lockfiles + verification metadata (+ the wrapper and
+          # build files): the cache turns over exactly when the resolved dependencies do;
+          # setup-java's built-in prefix fallback restores the previous cache on a miss, so
+          # a bump only downloads what changed (Maven Central answered HTTP 429 on cold runs).
+          cache-dependency-path: |
+            mobile/android/**/*.gradle*
+            mobile/android/**/*gradle.lockfile
+            mobile/android/gradle/verification-metadata.xml
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
 
       # As in the android job: restore only the packages the image lacks.
       - name: Android SDK packages missing from the image
@@ -1169,6 +1238,12 @@ jobs:
       # (repairs the launcher/SystemUI if not), then runs the tests; a failed
       # first attempt is retried once with a ::warning:: and its reports and
       # device focus state kept (uploaded below).
+      # R-R10 (AVD snapshot cache) was tried in rc2 CI run 3 and REVERTED: the
+      # first run that restored the cache (hit) failed two heavy real-core
+      # tests (RealCoreTest signedNewEnvironmentImportRotateOnRealCore, then
+      # signedVouchAndGrantWithTheCodeOnRealCore on the retry: Compose waits
+      # of 20 s), while every run without the cache passes. It only saves boot
+      # time, so the job boots a fresh AVD with -no-snapshot as before.
       - name: connectedDebugAndroidTest (emulator API 34, x86_64)
         id: emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -1226,6 +1301,8 @@ jobs:
       SIM_NAME: ${{ matrix.sim }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Boot the simulator (background)
         # Only this job's simulator: any other booted one is shut down first.

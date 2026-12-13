@@ -23,7 +23,11 @@ on:
     tags: ["v*"]
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
-    branches: [feat/hybrid-mobile, dist, main]
+    # develop is a PR target too (it was missing, so a PR to develop was never
+    # scanned). A draft PR runs nothing (user 2026-12-12, "Only when ready");
+    # ready_for_review starts the run.
+    branches: [develop, dist, main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ["docs/**", "**/*.md"]
   schedule:
     # Mondays 05:43 UTC, off the hour.
@@ -41,13 +45,16 @@ env:
 
 jobs:
   scan:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
 
       - name: Install govulncheck
         run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
@@ -90,6 +97,8 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

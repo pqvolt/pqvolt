@@ -158,3 +158,15 @@ func TestLibfido2LoadsAndResolves(t *testing.T) {
 		}()
 	}
 }
+
+// A searched candidate that fails the ownership check is not loaded (review L21).
+func TestOpenLibfido2VetRefusal(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "libfido2.so.1")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := openLibfido2Vetted([]string{f}, func(string) error { return errors.New("owned by another account") })
+	if err == nil || !strings.Contains(err.Error(), "not loaded: owned by another account") {
+		t.Fatalf("err = %v, want the vet refusal named", err)
+	}
+}

@@ -43,6 +43,9 @@ class NvoltApplication : Application() {
             tokens = StrongBoxTokenStore(File(filesDir, "github-token.enc")),
             ids = FileMachineIdStore(File(filesDir, "machine-ids")),
             hostTokens = StrongBoxHostTokenStore(File(filesDir, "host-tokens")),
+            appFamily = AppIdentity.fromBuildConfig().family,
+            appBuild = AppIdentity.fromBuildConfig().build,
+            sshKeys = dev.vanlid.pqvolt.hw.StrongBoxSshKeyStore(File(filesDir, "ssh-keys")),
             updates = UpdateState(
                 updater = GoAppUpdater(cacheDir.path),
                 installer = PackageInstallerApkInstaller(this),
@@ -53,7 +56,7 @@ class NvoltApplication : Application() {
             ),
             appLock = AppLock(
                 store = PrefsAppLockStore(this),
-                auth = { title -> Biometric({ host?.get() }).confirmDeviceOwner(title) },
+                auth = { title -> Biometric({ host?.get() }).confirm(title) },
                 main = Dispatchers.Main.immediate,
                 io = Dispatchers.IO,
             ),

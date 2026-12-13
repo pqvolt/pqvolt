@@ -17,7 +17,7 @@ func TestPullRefusesV1WrapUnderHybridPolicyUntilUpgrade(t *testing.T) {
 	if err := model.SavePolicy(policyDir(f), model.Policy{MinScheme: "hybrid"}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := captureStdout(func() error { return runPull("prod", nil, false) })
+	out, err := captureStdout(func() error { return runPull("prod", nil, false, "", "", false) })
 	if !errors.Is(err, vaultops.ErrNonHybridWrap) {
 		t.Fatalf("pull of a v1 wrap under hybrid policy: %v\n%s", err, out)
 	}
@@ -32,7 +32,7 @@ func TestPullRefusesV1WrapUnderHybridPolicyUntilUpgrade(t *testing.T) {
 	if out, err := upgrade(t, "auto", false); err != nil {
 		t.Fatalf("upgrade: %v\n%s", err, out)
 	}
-	out, err = captureStdout(func() error { return runPull("prod", nil, false) })
+	out, err = captureStdout(func() error { return runPull("prod", nil, false, "", "", false) })
 	if err != nil || !strings.Contains(out, "FOO=bar-prod") {
 		t.Fatalf("pull after upgrade: %v\n%s", err, out)
 	}

@@ -106,7 +106,7 @@ func TestVaultShowSigned(t *testing.T) {
 
 func TestPullUnsignedUnchanged(t *testing.T) {
 	newLocalUpgradeFixture(t)
-	out, err := captureStdout(func() error { return runPull("prod", nil, false) })
+	out, err := captureStdout(func() error { return runPull("prod", nil, false, "", "", false) })
 	if err != nil || !strings.Contains(out, "FOO=bar-prod") {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}
@@ -130,7 +130,7 @@ func TestPullSignedComposesProjects(t *testing.T) {
 	}
 	_ = os.Remove(f.trustFile())
 	f.pin()
-	out, err := captureStdout(func() error { return runPull("prod", []string{"app", "web"}, false) })
+	out, err := captureStdout(func() error { return runPull("prod", []string{"app", "web"}, false, "", "", false) })
 	if err != nil || !strings.Contains(out, "A=1") || !strings.Contains(out, "W=2") {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}

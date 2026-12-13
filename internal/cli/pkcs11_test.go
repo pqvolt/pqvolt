@@ -442,7 +442,16 @@ func TestPKCS11ImportKeyVisiblePreLogin(t *testing.T) {
 // stdin happens to be a terminal — the non-interactive contract scripts/CI
 // depend on.
 func TestResolveEnrollTargetExplicitFlagsWin(t *testing.T) {
-	const wantModule = "/some/explicit/module.so"
+	// rc2 (R-L20): an explicit module is resolved to an absolute path and must
+	// exist, so the test makes a real (empty) file; the resolved path is what
+	// "wins outright".
+	wantModule := filepath.Join(t.TempDir(), "module.so")
+	if err := os.WriteFile(wantModule, []byte("not a real module"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := filepath.EvalSymlinks(wantModule); err == nil {
+		wantModule = resolved
+	}
 
 	gotModule, gotURI, err := resolveEnrollTarget(wantModule, wantURI, nil)
 	if err != nil {

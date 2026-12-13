@@ -37,7 +37,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** What the camera is scanning for: a repo link (Add repo > Scan QR) or a machine QR (Approve by scan). */
-enum class ScanPurpose { REPO, MACHINE }
+enum class ScanPurpose { REPO, MACHINE, OTP }
 
 val LocalScanPurpose = staticCompositionLocalOf { ScanPurpose.REPO }
 
@@ -59,10 +59,16 @@ fun CameraQrScanner(onResult: (String) -> Unit, onCancel: () -> Unit) {
         granted = ok
         denied = !ok
     }
-    val machine = LocalScanPurpose.current == ScanPurpose.MACHINE
-    val source = if (machine) "the device's machine QR (its pqvolt app, or `pqvolt machine show --qr`)" else "`pqvolt mobile link`"
+    val purpose = LocalScanPurpose.current
+    val machine = purpose == ScanPurpose.MACHINE
+    val otp = purpose == ScanPurpose.OTP
+    val source = when {
+        machine -> "the device's machine QR (its pqvolt app, or `pqvolt machine show --qr`)"
+        otp -> "the service or the authenticator app you export from (an otpauth:// or otpauth-migration:// code)"
+        else -> "`pqvolt mobile link`"
+    }
     Column {
-        Text(if (machine) "Scan machine QR" else "Scan QR", style = MaterialTheme.typography.titleLarge)
+        Text(if (machine) "Scan machine QR" else if (otp) "Scan OTP QR" else "Scan QR", style = MaterialTheme.typography.titleLarge)
         when {
             cameraError != null -> Text("The camera could not start: $cameraError", Modifier.padding(vertical = 8.dp))
             granted -> {
@@ -71,7 +77,9 @@ fun CameraQrScanner(onResult: (String) -> Unit, onCancel: () -> Unit) {
             }
             denied -> Text(
                 "Camera access was denied, so pqvolt cannot scan. Allow it in Settings > Apps > pqvolt > Permissions, " +
-                    if (machine) "or compare the machine code by eye instead." else "or type the repo URL and the token instead.",
+                    if (machine) "or compare the machine code by eye instead."
+                    else if (otp) "or paste the link instead."
+                    else "or type the repo URL and the token instead.",
                 Modifier.padding(vertical = 8.dp),
             )
             else -> {

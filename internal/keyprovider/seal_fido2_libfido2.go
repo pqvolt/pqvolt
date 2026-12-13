@@ -25,6 +25,7 @@ import (
 	"github.com/ebitengine/purego"
 	"golang.org/x/term"
 
+	"github.com/iluxav/nvolt/internal/libtrust"
 	"github.com/iluxav/nvolt/internal/pinentry"
 	"github.com/iluxav/nvolt/internal/testguard"
 	"github.com/iluxav/nvolt/pkg/core/seal"
@@ -93,18 +94,38 @@ func loadLibfido2() (*libfido2, error) {
 			libfido2Err = libfido2Missing(err.Error())
 			return
 		}
-		libfido2Lib, libfido2Err = openLibfido2(c)
+		// A library found by searching the usual directories must sit in
+		// locations only root or this user control (review L21). An explicit
+		// LIBFIDO2_PATH is the user's own choice and is not vetted.
+		var vet func(string) error
+		if os.Getenv(libfido2EnvPath) == "" {
+			vet = libtrust.Check
+		}
+		libfido2Lib, libfido2Err = openLibfido2Vetted(c, vet)
 	})
 	return libfido2Lib, libfido2Err
 }
 
 func openLibfido2(candidates []string) (*libfido2, error) {
+	return openLibfido2Vetted(candidates, nil)
+}
+
+// openLibfido2Vetted is openLibfido2 with an optional check run on every
+// existing absolute candidate before it is loaded; a candidate that fails is
+// skipped and named in the error.
+func openLibfido2Vetted(candidates []string, vet func(string) error) (*libfido2, error) {
 	var tried []string
 	for _, c := range candidates {
 		if filepath.IsAbs(c) {
 			if _, err := os.Stat(c); err != nil {
 				tried = append(tried, c+": not found")
 				continue
+			}
+			if vet != nil {
+				if err := vet(c); err != nil {
+					tried = append(tried, c+": not loaded: "+err.Error())
+					continue
+				}
 			}
 		}
 		h, err := libfido2Dlopen(c)
@@ -122,7 +143,7 @@ func openLibfido2(candidates []string) (*libfido2, error) {
 		return l, nil
 	}
 	detail := "searched " + strings.Join(candidates, ", ")
-	if len(candidates) == 1 {
+	if len(candidates) == 1 || vet != nil && hasNotLoaded(tried) {
 		detail = strings.Join(tried, "; ")
 	}
 	return nil, libfido2Missing(detail)
@@ -398,4 +419,13 @@ func newLibfido2Sealer(machineID string, credID []byte) (seal.Sealer, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+func hasNotLoaded(tried []string) bool {
+	for _, t := range tried {
+		if strings.Contains(t, ": not loaded: ") {
+			return true
+		}
+	}
+	return false
 }

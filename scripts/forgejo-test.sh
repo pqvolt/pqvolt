@@ -7,7 +7,10 @@
 # through its admin CLI a test user, through the API three private repos and
 # two access tokens limited to the test repos (write:repository and
 # read:repository), runs pkg/mobile's TestForgejo* against it, removes
-# everything again and prints the results.
+# everything again and prints the results. SSH (rc2 package K): Forgejo's
+# built-in SSH server is on too, with a fourth private repo (sshvault, no
+# commits) and an Ed25519 deploy key with write access on it made here
+# (ssh-keygen, in the run's temp dir only), for TestForgejoSSH.
 #
 #   scripts/forgejo-test.sh            # go test -count=1 -run '^TestForgejo' ./pkg/mobile/
 #   scripts/forgejo-test.sh -v         # extra go test args
@@ -66,6 +69,7 @@ die() {
 command -v "$DOCKER" >/dev/null 2>&1 || die "docker not found"
 command -v openssl >/dev/null 2>&1 || die "openssl not found"
 command -v curl >/dev/null 2>&1 || die "curl not found"
+command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen not found"
 
 t0=$(date +%s)
 
@@ -85,7 +89,7 @@ rm -f "$tls/ca.key" # nothing else is ever signed with it
 chmod 0644 "$tls/server.key" "$tls/server.crt" # read by the container's uid 1000 (test-only key)
 
 # --- Forgejo -----------------------------------------------------------------
-"$DOCKER" create --name "$NAME" -p 127.0.0.1::3000 \
+"$DOCKER" create --name "$NAME" -p 127.0.0.1::3000 -p 127.0.0.1::2222 \
 	-e FORGEJO__security__INSTALL_LOCK=true \
 	-e FORGEJO__database__DB_TYPE=sqlite3 \
 	-e FORGEJO__server__PROTOCOL=https \
@@ -94,7 +98,11 @@ chmod 0644 "$tls/server.key" "$tls/server.crt" # read by the container's uid 100
 	-e FORGEJO__server__ROOT_URL="https://$HOST/" \
 	-e FORGEJO__server__CERT_FILE=/var/lib/gitea/tls/server.crt \
 	-e FORGEJO__server__KEY_FILE=/var/lib/gitea/tls/server.key \
-	-e FORGEJO__server__DISABLE_SSH=true \
+	-e FORGEJO__server__DISABLE_SSH=false \
+	-e FORGEJO__server__START_SSH_SERVER=true \
+	-e FORGEJO__server__SSH_DOMAIN="$HOST" \
+	-e FORGEJO__server__SSH_PORT=2222 \
+	-e FORGEJO__server__SSH_LISTEN_PORT=2222 \
 	-e FORGEJO__service__DISABLE_REGISTRATION=true \
 	-e FORGEJO__repository__DEFAULT_PRIVATE=private \
 	-e FORGEJO__log__LEVEL=Warn \
@@ -105,6 +113,8 @@ started=1
 port=$("$DOCKER" port "$NAME" 3000/tcp | sed -n 's/^127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -n 1)
 [ -n "$port" ] || die "no published port"
 addr=127.0.0.1:$port
+sshport=$("$DOCKER" port "$NAME" 2222/tcp | sed -n 's/^127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -n 1)
+[ -n "$sshport" ] || die "no published SSH port"
 base=https://$HOST:$port
 
 api() { # api METHOD PATH [curl args...]: the Forgejo API, trusting only the test CA
@@ -143,6 +153,12 @@ mkrepo() {
 mkrepo "$REPO_NAME" false
 mkrepo empty false
 mkrepo other true
+mkrepo sshvault false
+# the deploy key: Ed25519, no passphrase, only in this run's temp dir
+ssh-keygen -q -t ed25519 -N '' -C pqvolt-forgejo-test -f "$WORK/deploy" >/dev/null || die "ssh-keygen"
+api POST "/repos/$USER_NAME/sshvault/keys" -u "$USER_NAME:$pass" -H 'Content-Type: application/json' \
+	-d "{\"title\":\"pqvolt-test\",\"key\":\"$(cat "$WORK/deploy.pub")\",\"read_only\":false}" >/dev/null ||
+	die "add deploy key"
 mktoken() { # mktoken NAME SCOPE REPO...: a token limited to SCOPE on exactly REPO...
 	n=$1 sc=$2
 	shift 2
@@ -155,7 +171,7 @@ mktoken() { # mktoken NAME SCOPE REPO...: a token limited to SCOPE on exactly RE
 rw=$(mktoken pqvolt-rw write:repository "$REPO_NAME" empty)
 ro=$(mktoken pqvolt-ro read:repository "$REPO_NAME")
 [ -n "$rw" ] && [ -n "$ro" ] || die "token creation"
-say "user $USER_NAME; private repos $REPO_NAME and empty (no commits), other; tokens write:repository ($REPO_NAME, empty) and read:repository ($REPO_NAME)"
+say "user $USER_NAME; private repos $REPO_NAME, empty and sshvault (no commits), other; tokens write:repository ($REPO_NAME, empty) and read:repository ($REPO_NAME); a write deploy key on sshvault"
 
 # --- the Go test ---------------------------------------------------------------
 say "go test -run '^TestForgejo' ./pkg/mobile/ $*"
@@ -169,6 +185,9 @@ set +e
 		PQVOLT_FORGEJO_TEST_TOKEN="$rw" \
 		PQVOLT_FORGEJO_TEST_RO_TOKEN="$ro" \
 		PQVOLT_TEST_CA_FILE="$tls/ca.crt" \
+		PQVOLT_FORGEJO_TEST_SSH_URL="ssh://git@$HOST:2222/$USER_NAME/sshvault.git" \
+		PQVOLT_FORGEJO_TEST_SSH_ADDR="127.0.0.1:$sshport" \
+		PQVOLT_FORGEJO_TEST_SSH_KEY_FILE="$WORK/deploy" \
 		"$GO" test -count=1 -run '^TestForgejo' "$@" ./pkg/mobile/
 )
 rc=$?

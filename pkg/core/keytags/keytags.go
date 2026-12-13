@@ -56,6 +56,8 @@ const (
 	ModuleTPM   = "tpm"
 	ModulePIV   = "piv"
 	ModuleToken = "token"
+	// ModuleSoftware is a software token (SoftHSM); only KindOfKeySource returns it.
+	ModuleSoftware = "software"
 )
 
 // sealerTags shortens a pq sealer name for PQTag.
@@ -105,17 +107,37 @@ func KeySourceTags(ks *types.KeySource) []string {
 	default:
 		return []string{SW}
 	}
-	token, _, _ := ParsePKCS11URI(ks.URI)
-	switch ModuleKind(ks.Module, token) {
+	switch KindOfKeySource(ks) {
 	case ModuleTPM:
 		return []string{TPM}
 	case ModulePIV:
 		return []string{HW}
-	}
-	if SoftwareModule(ks.Module) {
+	case ModuleSoftware:
 		return []string{SW}
 	}
 	return []string{PKCS11}
+}
+
+// KindOfKeySource classifies a PKCS#11 key source: ModuleTPM, ModulePIV,
+// ModuleSoftware (SoftHSM and the like) or ModuleToken. A vault record carries
+// only key_source.module_kind (the module path stays on its computer); a
+// local config has the module and is classified from it.
+func KindOfKeySource(ks *types.KeySource) string {
+	if ks.Module == "" {
+		switch ks.ModuleKind {
+		case ModuleTPM, ModulePIV, ModuleSoftware:
+			return ks.ModuleKind
+		}
+		return ModuleToken
+	}
+	token, _, _ := ParsePKCS11URI(ks.URI)
+	if k := ModuleKind(ks.Module, token); k != ModuleToken {
+		return k
+	}
+	if SoftwareModule(ks.Module) {
+		return ModuleSoftware
+	}
+	return ModuleToken
 }
 
 // ClassicalTags is KeySourceTags plus the apps' records: the apps write no

@@ -3,6 +3,7 @@ package mobile
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,12 +27,77 @@ const remoteName = "origin"
 // nothing is force-pushed.
 var errSyncConflict = errors.New("sync conflict")
 
-func (c *Client) clone(repoURL, dir string) error {
-	_, err := git.PlainClone(dir, false, &git.CloneOptions{URL: repoURL, Auth: c.auth(repoURL)})
-	if err != nil {
-		return fmt.Errorf("clone %s: %w", repoURL, gitErr(err, false, c.tokenLabel(repoURL)))
+// maxBlobBytes caps one file of the vault area that the apps read from git
+// (R-L17): a secret holds at most a 10 MB file (pqvalue.MaxFileBytes), which
+// is about 13.4 MB encrypted and base64-encoded in its JSON file. A var for
+// the tests.
+var maxBlobBytes int64 = 32 << 20
+
+// clone clones branch of repoURL ("" = the remote's default branch) into
+// dir: that branch only, no tags (R-L17); the full history of commits and
+// trees of the branch (S0 checks ancestry: never shallow), blob:none when the
+// server offers it (partialClone, rc2 PC1). A remote without any commit gives
+// errEmptyRemote (see startEmpty).
+func (c *Client) clone(repoURL, dir, branch string) error {
+	if err := c.partialClone(repoURL, dir, branch); err != nil {
+		return err
 	}
-	return checkVaultArea(dir)
+	if err := checkVaultArea(dir); err != nil {
+		return err
+	}
+	g, err := c.open(dir)
+	if err != nil {
+		return err
+	}
+	return checkBlobSizes(g)
+}
+
+// checkBlobSizes refuses a file over maxBlobBytes in the vault area of HEAD
+// (sizes read from the object headers, nothing is loaded).
+func checkBlobSizes(g *gitRepo) error {
+	head, err := g.r.Head()
+	if err != nil {
+		return err
+	}
+	cm, err := g.r.CommitObject(head.Hash())
+	if err != nil {
+		return err
+	}
+	tree, err := cm.Tree()
+	if err != nil {
+		return err
+	}
+	sizer, ok := g.r.Storer.(interface {
+		EncodedObjectSize(plumbing.Hash) (int64, error)
+	})
+	if !ok {
+		return nil
+	}
+	w := object.NewTreeWalker(tree, true, nil)
+	defer w.Close()
+	for {
+		name, e, err := w.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !e.Mode.IsFile() || !g.inScope(name) {
+			continue
+		}
+		n, err := sizer.EncodedObjectSize(e.Hash)
+		if err != nil {
+			return err
+		}
+		if n > maxBlobBytes {
+			return blobTooLarge(name, n)
+		}
+	}
+}
+
+func blobTooLarge(p string, n int64) error {
+	return fmt.Errorf("%s is %d bytes, over the limit of %d bytes for a vault file: refused", p, n, maxBlobBytes)
 }
 
 // Sync fetches the remote and fast-forwards the clone. Local edits not yet
@@ -71,6 +137,9 @@ func (c *Client) DiscardLocal(repoID string) error {
 			return err
 		}
 		target = head.Hash()
+	}
+	if err := c.ensureCommitBlobs(g, target); err != nil {
+		return err
 	}
 	if err := g.wt.Reset(&git.ResetOptions{Commit: target, Mode: git.HardReset}); err != nil {
 		return err
@@ -112,6 +181,20 @@ type gitRepo struct {
 	wt     *git.Worktree
 	url    string
 	branch plumbing.ReferenceName
+	dir    string
+	// c fetches missing blobs (partial clone: gitRepo.blob)
+	c *Client
+	// project: a project vault (a code repo with .nvolt/): only paths in
+	// .nvolt/ are synced, compared and pushed (R-L16, inScope).
+	project bool
+}
+
+// inScope reports whether the repo path p belongs to the vault area: every
+// path of an org vault; .nvolt itself and everything below it in a project
+// vault. The rest of a code repo (its own symlinks, submodules, files) is
+// never written, compared or pushed by the app (R-L16).
+func (g *gitRepo) inScope(p string) bool {
+	return !g.project || p == ".nvolt" || strings.HasPrefix(p, ".nvolt/")
 }
 
 func (c *Client) open(dir string) (*gitRepo, error) {
@@ -138,23 +221,39 @@ func (c *Client) open(dir string) (*gitRepo, error) {
 	if us := rem.Config().URLs; len(us) > 0 {
 		url = us[0]
 	}
-	return &gitRepo{r: r, wt: wt, url: url, branch: head.Name()}, nil
+	project := detectKind(dir) == kindProject
+	if !project {
+		// recorded as a project vault (the remote may have dropped .nvolt/):
+		// still never touch the code repo's other files
+		if e, err := c.findRepo(filepath.Base(dir)); err == nil && filepath.Clean(c.repoDir(e.ID)) == filepath.Clean(dir) {
+			project = e.Kind == kindProject
+		}
+	}
+	return &gitRepo{r: r, wt: wt, url: url, branch: head.Name(), dir: dir, c: c, project: project}, nil
 }
 
 func (g *gitRepo) remoteRef() plumbing.ReferenceName {
 	return plumbing.NewRemoteReferenceName(remoteName, g.branch.Short())
 }
 
-func (c *Client) fetch(g *gitRepo) error {
-	err := g.r.Fetch(&git.FetchOptions{RemoteName: remoteName, Auth: c.auth(g.url)})
-	if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
-		return fmt.Errorf("fetch: %w", gitErr(err, false, c.tokenLabel(g.url)))
-	}
-	return nil
+// branchRefSpec maps the remote branch to its remote-tracking ref (forced:
+// S0 compares the moved ref with the mark).
+func branchRefSpec(branch string) gitconfig.RefSpec {
+	return gitconfig.RefSpec("+" + plumbing.NewBranchReferenceName(branch).String() + ":" +
+		plumbing.NewRemoteReferenceName(remoteName, branch).String())
 }
 
-// dirtyPaths lists files (repo-relative, slash form) changed in the worktree
-// or index relative to HEAD, untracked files included.
+// fetch fetches the clone's branch only, without tags (R-L17), whatever
+// refspec an older clone has in its config (fetchBranch: blob:none when the
+// server offers it). A branch missing on the remote is not an error (the
+// remote-tracking ref stays as it was).
+func (c *Client) fetch(g *gitRepo) error {
+	return c.fetchBranch(g, g.branch.Short())
+}
+
+// dirtyPaths lists files (repo-relative, slash form) of the vault area
+// (inScope) changed in the worktree or index relative to HEAD, untracked
+// files included.
 func dirtyPaths(g *gitRepo) (map[string]bool, error) {
 	st, err := g.wt.Status()
 	if err != nil {
@@ -162,7 +261,7 @@ func dirtyPaths(g *gitRepo) (map[string]bool, error) {
 	}
 	out := map[string]bool{}
 	for p, s := range st {
-		if s.Worktree != git.Unmodified || s.Staging != git.Unmodified {
+		if (s.Worktree != git.Unmodified || s.Staging != git.Unmodified) && g.inScope(p) {
 			out[p] = true
 		}
 	}
@@ -202,40 +301,43 @@ func changedPaths(a, b *object.Commit) (all, existed map[string]bool, err error)
 	return all, existed, nil
 }
 
-// fileAt returns the content of p in commit c (ok=false if absent).
-func fileAt(c *object.Commit, p string) (data []byte, mode os.FileMode, ok bool, err error) {
-	if err := checkRepoPath(p); err != nil {
+// fileAt returns the content of p in commit c (ok=false if p is not a file
+// in c). The tree decides absence; the content comes from gitRepo.blob
+// (fetched when a partial clone lacks it): a blob that cannot be had is an
+// error, never "absent" (go-git's Commit.File would report it as
+// ErrFileNotFound, and a sync would delete the file).
+func (g *gitRepo) fileAt(c *object.Commit, p string) (data []byte, mode os.FileMode, ok bool, err error) {
+	e, ok, err := entryAt(g.r.Storer, c, p)
+	if err != nil || !ok {
 		return nil, 0, false, err
 	}
-	f, err := c.File(p)
-	if errors.Is(err, object.ErrFileNotFound) {
-		return nil, 0, false, nil
-	}
-	if err != nil {
-		return nil, 0, false, err
-	}
-	if f.Mode == filemode.Symlink || f.Mode == filemode.Submodule {
+	if e.Mode == filemode.Symlink || e.Mode == filemode.Submodule {
 		return nil, 0, false, linkErr(p)
 	}
-	s, err := f.Contents()
-	if err != nil {
+	if data, err = g.blob(e.Hash, p); err != nil {
 		return nil, 0, false, err
 	}
-	m, err := f.Mode.ToOSFileMode()
+	m, err := e.Mode.ToOSFileMode()
 	if err != nil {
 		m = 0o644
 	}
-	return []byte(s), m.Perm(), true, nil
+	return data, m.Perm(), true, nil
 }
 
 // sameAsCommit reports whether the worktree file p equals p in c (both
-// absent counts as equal).
-func sameAsCommit(dir, p string, c *object.Commit) (bool, error) {
-	want, _, ok, err := fileAt(c, p)
+// absent counts as equal). The worktree file is read through safeRepoPath,
+// like every write: a link in the clone is refused, never followed
+// (Aikido A8).
+func (g *gitRepo) sameAsCommit(dir, p string, c *object.Commit) (bool, error) {
+	want, _, ok, err := g.fileAt(c, p)
 	if err != nil {
 		return false, err
 	}
-	got, rerr := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+	full, err := safeRepoPath(dir, p)
+	if err != nil {
+		return false, err
+	}
+	got, rerr := os.ReadFile(full)
 	if errors.Is(rerr, os.ErrNotExist) {
 		return !ok, nil
 	}
@@ -458,6 +560,7 @@ func (c *Client) syncPullGit(repoID string) (pulledOut []*object.Commit, err err
 	if err != nil {
 		return nil, err
 	}
+	keepInScope(g, local)
 	dirty, err := dirtyPaths(g)
 	if err != nil {
 		return nil, err
@@ -469,6 +572,10 @@ func (c *Client) syncPullGit(repoID string) (pulledOut []*object.Commit, err err
 	if err != nil {
 		return nil, err
 	}
+	// a project vault's code outside .nvolt/ (links, submodules, any file)
+	// is neither written nor compared (R-L16)
+	keepInScope(g, remote)
+	keepInScope(g, remoteExisted)
 
 	// master key rotation on the remote: an existing wrap file rewritten in
 	// place (grants add files, revocations delete them), or a signed vault's
@@ -483,6 +590,13 @@ func (c *Client) syncPullGit(repoID string) (pulledOut []*object.Commit, err err
 	for k := range rotated {
 		c.dropKey(repoID, k.project, k.env)
 	}
+	// the remote's versions of the changed paths: one request for the blobs
+	// a partial clone lacks (fileAt would fetch them one by one)
+	if headC.Hash != remC.Hash {
+		if err := c.ensurePathBlobs(g, remC, remote); err != nil {
+			return nil, err
+		}
+	}
 	var conflicts []string
 	for p := range local {
 		if proj, _, env, ok := vaultPath(p); ok && rotated[envKey{proj, env}] && !remote[p] {
@@ -493,7 +607,7 @@ func (c *Client) syncPullGit(repoID string) (pulledOut []*object.Commit, err err
 		if !remote[p] {
 			continue
 		}
-		same, err := sameAsCommit(dir, p, remC)
+		same, err := g.sameAsCommit(dir, p, remC)
 		if err != nil {
 			return nil, err
 		}
@@ -523,7 +637,7 @@ func (c *Client) syncPullGit(repoID string) (pulledOut []*object.Commit, err err
 		if err != nil {
 			return nil, err
 		}
-		data, mode, ok, err := fileAt(remC, p)
+		data, mode, ok, err := g.fileAt(remC, p)
 		if err != nil {
 			return nil, err
 		}
@@ -551,6 +665,20 @@ func (c *Client) syncPullGit(repoID string) (pulledOut []*object.Commit, err err
 	return pulled, nil
 }
 
+// mobileAuthor is the author of the apps' commits.
+func mobileAuthor() *object.Signature {
+	return &object.Signature{Name: "nvolt-mobile", Email: "nvolt-mobile@users.noreply.github.com", When: time.Now()}
+}
+
+// keepInScope drops the paths outside the vault area (gitRepo.inScope).
+func keepInScope(g *gitRepo, ps map[string]bool) {
+	for p := range ps {
+		if !g.inScope(p) {
+			delete(ps, p)
+		}
+	}
+}
+
 // push syncs, commits (only paths when non-nil, else every change) and
 // pushes. After sync HEAD equals the remote head, so the commit holds exactly
 // the staged paths. On a failed push the commit is undone (changes stay in
@@ -570,8 +698,8 @@ func (c *Client) push(repoID, message string, paths []string) error {
 			return err
 		}
 		for p, fs := range st {
-			if strings.HasSuffix(p, ".tmp") || (fs.Worktree == git.Unmodified && fs.Staging == git.Unmodified) {
-				continue
+			if strings.HasSuffix(p, ".tmp") || (fs.Worktree == git.Unmodified && fs.Staging == git.Unmodified) || !g.inScope(p) {
+				continue // outside a project vault's .nvolt/: the code repo's files are never pushed (R-L16)
 			}
 			if fs.Worktree == git.Deleted {
 				if _, err := g.wt.Remove(p); err != nil {
@@ -608,9 +736,7 @@ func (c *Client) push(repoID, message string, paths []string) error {
 	if !staged {
 		return nil // sync left HEAD at the remote head: nothing to push
 	}
-	if _, err := g.wt.Commit(message, &git.CommitOptions{Author: &object.Signature{
-		Name: "nvolt-mobile", Email: "nvolt-mobile@users.noreply.github.com", When: time.Now(),
-	}}); err != nil {
+	if _, err := g.wt.Commit(message, &git.CommitOptions{Author: mobileAuthor()}); err != nil {
 		return err
 	}
 	err = g.r.Push(&git.PushOptions{
@@ -636,6 +762,19 @@ func (c *Client) push(repoID, message string, paths []string) error {
 // the GitHub texts are the ones the apps match (VaultErrorText.token).
 func gitErr(err error, writing bool, label string) error {
 	msg := err.Error()
+	if strings.HasPrefix(label, sshKeyLabel) {
+		switch {
+		case errors.Is(err, errHostKeyChanged), strings.Contains(msg, errHostKeyChanged.Error()):
+			return err
+		case strings.Contains(msg, "no common algorithm for host key"):
+			// the server no longer has a key of the pinned type
+			return fmt.Errorf("%w: the server does not offer the pinned host key (type) any more; refused (if the host really replaced its key, check the new fingerprint with the host, then remove the repo and add it again): %v", errHostKeyChanged, err)
+		case strings.Contains(msg, "unable to authenticate"):
+			return fmt.Errorf("the host refused the %s: add its public key as a deploy key of this repo (with write access to push): %w", label, err)
+		case writing && (strings.Contains(msg, "read only") || strings.Contains(msg, "read-only")):
+			return fmt.Errorf("the %s is read-only on this repo: give the deploy key write access: %w", label, err)
+		}
+	}
 	github := label == "GitHub token"
 	switch {
 	case errors.Is(err, transport.ErrAuthenticationRequired) && !writing:

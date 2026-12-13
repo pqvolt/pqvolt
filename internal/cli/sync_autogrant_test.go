@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/iluxav/nvolt/internal/vault"
@@ -84,5 +85,45 @@ func TestSyncAutoGrantGrantsNewMachine(t *testing.T) {
 	}
 	if gitRun(t, bare, "rev-parse", "HEAD") != gitRun(t, f.vaultPath, "rev-parse", "HEAD") {
 		t.Fatal("sync commit not pushed")
+	}
+}
+
+// R-L14: `sync` says which machines were skipped instead of "All machines now
+// have access", and `machine grant` without access of its own exits non-zero.
+func TestSyncReportsSkippedMachines(t *testing.T) {
+	syncAutoGrantFixture(t)
+	out, err := withStdin(t, "n\n", func() error { return runSync(false, "prod", false) })
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "All machines now have access") {
+		t.Fatalf("claims all machines have access:\n%s", out)
+	}
+	for _, want := range []string{"skipped", "newbie-1", "of"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestMachineGrantWithoutAccessFails(t *testing.T) {
+	f, _ := syncAutoGrantFixture(t)
+	self, err := vault.GetCurrentMachineID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(f.paths.GetWrappedKeyPath("prod", self)); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, f, "drop self wrap")
+	out, err := withStdin(t, "y\n", func() error { return runMachineGrantWith("newbie-1", "prod", "", false, false) })
+	if err == nil {
+		t.Fatalf("grant without access exited 0:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "nothing was granted") {
+		t.Fatalf("err = %v", err)
+	}
+	if vault.FileExists(f.paths.GetWrappedKeyPath("prod", "newbie-1")) {
+		t.Fatal("a wrap was written")
 	}
 }

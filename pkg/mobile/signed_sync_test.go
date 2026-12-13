@@ -278,7 +278,7 @@ func TestSyncUnsignedUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := e.phone.SyncWithSummary(e.phID)
-	if err != nil || s != `{"pulled":1,"head":"add K","local_unpushed":0}` {
+	if err != nil || s != `{"pulled":1,"head":"add K","local_unpushed":0,"full_fetch":true}` {
 		t.Fatalf("%s %v", s, err)
 	}
 	if _, err := os.Stat(filepath.Join(e.phone.dataDir, "trust")); !os.IsNotExist(err) {
