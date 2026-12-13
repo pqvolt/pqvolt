@@ -146,6 +146,13 @@
                 </div>
                 <p>It downloads the release asset for your OS and architecture from GitHub Releases, checks it against the release's <code>SHA256SUMS</code>, installs <code>pqvolt</code> in <code>/usr/local/bin</code> and adds <code>nvolt</code> as an alias (a symlink; a copy on Windows); on macOS it also installs <code>pqvolt-se</code>, the Secure Enclave helper, next to <code>pqvolt</code> (same checksum check; releases before 1.0.25.3-rc1 have none). It then prints the installed binary's version and warns when another <code>pqvolt</code> comes first in your <code>PATH</code>. Release assets carry GitHub build attestations (<a href="https://github.com/pqvolt/pqvolt/blob/dist/SECURITY.md#verifying-a-release">verifying a release</a>). <code>PQVOLT_TAG=dev</code> installs the dev build as <code>pqvolt-dev</code> (no <code>nvolt</code> alias), <code>PQVOLT_TAG=&lt;tag&gt;</code> picks another release, <code>PQVOLT_INSTALL_DIR</code> another directory (<code>NVOLT_TAG</code>/<code>NVOLT_INSTALL_DIR</code> work too).</p>
 
+                <h3>Install script (Windows PowerShell, no Git Bash needed)</h3>
+                <div class="code-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+                    <code>irm https://raw.githubusercontent.com/pqvolt/pqvolt/dist/install.ps1 | iex</code>
+                </div>
+                <p>The same checks as <code>install.sh</code> (the asset for your architecture, also on Windows on Arm, checked against <code>SHA256SUMS</code>). It installs <code>pqvolt.exe</code> and the <code>nvolt.exe</code> copy in <code>%LOCALAPPDATA%\Programs\pqvolt</code> (per user, no administrator rights, so <code>pqvolt self-update</code> can replace it later) and adds that folder to your user <code>PATH</code>. Set <code>$env:PQVOLT_TAG = 'dev'</code> (installs <code>pqvolt-dev.exe</code>, no <code>nvolt.exe</code>) or <code>$env:PQVOLT_INSTALL_DIR</code> first. Works in Windows PowerShell 5.1 and PowerShell 7.</p>
+
                 <h3>Release candidates and dev builds</h3>
                 <p>Every release carries its own <code>install.sh</code>:</p>
                 <div class="code-block">

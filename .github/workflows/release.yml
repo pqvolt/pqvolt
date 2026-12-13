@@ -1330,7 +1330,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --title "dev: $VERSION_STRING" \
               --prerelease \
-              --notes "Rolling development build \`${VERSION_STRING}\` (commit \`${GITHUB_SHA}\`), not a stable release. The \`dev\` tag always points at the newest dev build. Install it as \`pqvolt-dev\`: \`curl -fsSL https://github.com/pqvolt/pqvolt/releases/download/dev/install.sh | PQVOLT_TAG=dev sh\`."
+              --notes "Rolling development build \`${VERSION_STRING}\` (commit \`${GITHUB_SHA}\`), not a stable release. The \`dev\` tag always points at the newest dev build. Install it as \`pqvolt-dev\`: \`curl -fsSL https://github.com/pqvolt/pqvolt/releases/download/dev/install.sh | PQVOLT_TAG=dev sh\`, or in PowerShell: \`\$env:PQVOLT_TAG = 'dev'; irm https://github.com/pqvolt/pqvolt/releases/download/dev/install.ps1 | iex\`."
           fi
 
   # Wakes the pqvolt-signer on the Mac (deploy/signer) once a v* release or the

@@ -111,12 +111,29 @@ carry GitHub build attestations; see [Verifying a release](SECURITY.md#verifying
 - `PQVOLT_INSTALL_DIR=<dir>` installs somewhere else.
 - `NVOLT_TAG` / `NVOLT_INSTALL_DIR` are accepted too; `PQVOLT_*` wins.
 
+On Windows without Git Bash, use `install.ps1` in PowerShell (Windows PowerShell 5.1 or PowerShell 7):
+
+```powershell
+irm https://raw.githubusercontent.com/pqvolt/pqvolt/dist/install.ps1 | iex
+```
+
+It does the same checks as `install.sh` (the asset for your architecture, also on Windows on Arm, checked against
+`SHA256SUMS`), installs `pqvolt.exe` and the `nvolt.exe` copy in `%LOCALAPPDATA%\Programs\pqvolt` (per user, no
+administrator rights, so `pqvolt self-update` can replace it later) and adds that folder to your user `PATH`. Set
+`$env:PQVOLT_TAG = 'dev'` (installs `pqvolt-dev.exe`, no `nvolt.exe`) or `$env:PQVOLT_INSTALL_DIR` before running it.
+
 Every release also carries its own `install.sh`. To install a release candidate or dev build with the installer from that
 release:
 
 ```bash
 curl -fsSL https://github.com/pqvolt/pqvolt/releases/download/dev/install.sh | PQVOLT_TAG=dev sh
 ```
+
+```powershell
+$env:PQVOLT_TAG = 'dev'; irm https://github.com/pqvolt/pqvolt/releases/download/dev/install.ps1 | iex
+```
+
+(Releases and dev builds made before `install.ps1` was added do not carry it: use `install.sh` from Git Bash there.)
 
 ### Updating
 

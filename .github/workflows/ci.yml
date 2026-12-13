@@ -512,6 +512,14 @@ jobs:
         if: runner.os == 'Windows' && matrix.part == 'rest'
         run: CGO_ENABLED=0 go test -count=1 -tags pkcs11 -run 'Pack|MechPacked|CKULong|DetectHeaderOffset' -v ./internal/pkcs11/
 
+      # install.ps1 under both shells a Windows user may run it in
+      # (stubbed downloads; never touches the runner's user PATH).
+      - name: install.ps1 tests (Windows PowerShell 5.1 and PowerShell 7)
+        if: runner.os == 'Windows' && matrix.part == 'rest'
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install.ps1
+          pwsh -NoProfile -File scripts/test-install.ps1
+
       - name: Smoke test of a release-flag build
         if: matrix.part == 'rest'
         run: |
