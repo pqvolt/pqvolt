@@ -50,7 +50,19 @@ type Plan struct {
 	AssetURL string        // its download URL
 	// Newer releases that could not be used, with why.
 	Skipped []string
+	// HopFrom: the newest release is signed by a key this build does not
+	// trust (a key rotation it predates), so Release is the newest release
+	// it does trust, one step on the way (see Check). "" = a normal update.
+	HopFrom string
 }
+
+// MaxHopReleases bounds how many releases below an untrusted newest one
+// Check reads looking for a trusted one.
+const MaxHopReleases = 10
+
+// ErrNoTrustedHop: the newest release is signed by a key this build does
+// not trust and no newer-than-installed release is signed by one it does.
+var ErrNoTrustedHop = errors.New("no release newer than yours is signed by a trusted key; reinstall with install.sh")
 
 // UpdateAvailable reports whether the plan has a release to pull.
 func (p *Plan) UpdateAvailable() bool { return p != nil && p.Manifest != nil }
@@ -73,6 +85,18 @@ func (p *Plan) UpdateAvailable() bool { return p != nil && p.Manifest != nil }
 // rc1 review). A release without release.json (not signed yet: the signer
 // uploads release.json.sig first; or published before self-update existed)
 // or without this platform/variant is listed in Plan.Skipped too.
+//
+// The one exception (key rotation, user ruling 2026-12-13: "suport minor
+// upgrade paths ... not just straight to latest if it doesnt trust it"):
+// when the newest release's release.json.sig is well formed but names a key
+// this build does not trust (release.UntrustedKeyError; release family
+// only, dev never hops), Check goes on to the older releases, at most
+// MaxHopReleases of them, and takes the newest one that fully verifies and
+// is strictly newer than this build, exactly as a normal update
+// (Plan.HopFrom says so). Releases in between signed by another untrusted
+// key are skipped too; any other failure is still an error for the whole
+// check. No such release: ErrNoTrustedHop. One hop per run; the next run
+// starts again from the newest release.
 func (u *Updater) Check(ctx context.Context) (*Plan, error) {
 	if len(u.Keys) == 0 {
 		return nil, errors.New("self-update: no trusted release-signing key")
@@ -104,13 +128,28 @@ func (u *Updater) Check(ctx context.Context) (*Plan, error) {
 		pick = func(m *release.Manifest) (release.Asset, error) { return m.CLIAsset(u.Platform, u.Variant) }
 	}
 	newestVerified := ""
+	examined := 0 // releases read below plan.HopFrom
 	for _, r := range todo {
+		if plan.HopFrom != "" {
+			if examined == MaxHopReleases {
+				return nil, u.noHop(plan.HopFrom, fmt.Sprintf(" among the %d releases below it", MaxHopReleases))
+			}
+			examined++
+		}
 		if _, ok := r.Asset(release.ManifestName); !ok {
 			plan.Skipped = append(plan.Skipped, r.Tag+": no release.json (not signed yet, or published before self-update existed)")
 			continue
 		}
 		m, err := u.manifest(ctx, r)
 		if err != nil {
+			var ue *release.UntrustedKeyError
+			if newestVerified == "" && u.Family == release.FamilyRelease && errors.As(err, &ue) {
+				if plan.HopFrom == "" {
+					plan.HopFrom = r.Tag
+				}
+				plan.Skipped = append(plan.Skipped, fmt.Sprintf("%s: %v", r.Tag, err))
+				continue
+			}
 			if newestVerified == "" {
 				return nil, fmt.Errorf("release %s: %w; not updating", r.Tag, err)
 			}
@@ -136,7 +175,16 @@ func (u *Updater) Check(ctx context.Context) (*Plan, error) {
 		plan.Release, plan.Manifest, plan.Asset, plan.AssetURL = r, m, a, ra.URL
 		return plan, nil
 	}
+	if plan.HopFrom != "" {
+		return nil, u.noHop(plan.HopFrom, "")
+	}
 	return plan, nil
+}
+
+// noHop is the refusal when no trusted release can be stepped through.
+func (u *Updater) noHop(latest, where string) error {
+	return fmt.Errorf("latest release %s is signed by a key this build (%s) does not trust, and%s %w",
+		latest, u.Current, where, ErrNoTrustedHop)
 }
 
 // manifest downloads r's release.json and release.json.sig and verifies

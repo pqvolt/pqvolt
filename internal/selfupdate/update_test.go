@@ -307,8 +307,7 @@ func TestCheckRefusesABadSignature(t *testing.T) {
 		want string
 	}{
 		{"no signature", rel{noSig: true}, nil, "no release.json.sig"},
-		{"unknown key", rel{signer: testOtherKey}, nil, "does not trust"},
-		{"dev key on a release", rel{signer: testDevKey}, nil, "does not trust"},
+		// A key this build does not trust: TestCheckHopsThroughATrustedRelease.
 		{"tampered release.json", rel{}, func(src *fakeSource) {
 			b := bytes.Clone(src.files[url])
 			b[len(b)/2] ^= 1
@@ -603,12 +602,26 @@ func TestCheckNewestFirstAndKeyRotation(t *testing.T) {
 	})
 	t.Run("the newest does not verify: the whole check fails, whatever the listing order", func(t *testing.T) {
 		src := &fakeSource{}
-		src.addRelease(rel{tag: "v1.0.25.3-rc3", base: "1.0.25.3", n: 30, bins: bins(30), signer: oldKey})
+		src.addRelease(rel{tag: "v1.0.25.3-rc3", base: "1.0.25.3", n: 30, bins: bins(30)})
 		src.addRelease(rel{tag: "v1.0.25.3-rc2", base: "1.0.25.3", n: 25, bins: bins(25), signer: newKey})
+		const url = "https://dl/v1.0.25.3-rc3/release.json"
+		b := bytes.Clone(src.files[url])
+		b[len(b)/2] ^= 1 // a trusted key's signature that does not verify: no hop
+		src.files[url] = b
 		src.releases[0], src.releases[1] = src.releases[1], src.releases[0]
 		_, err := newUpdater(t, src, "1.0.25.3", 20, release.FamilyRelease, release.RC, release.VariantPlain).Check(ctx)
 		if !errors.Is(err, release.ErrBadReleaseSig) || !strings.Contains(err.Error(), "release v1.0.25.3-rc3") {
 			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("the newest is signed by a key it does not trust: hop to the newest trusted one, whatever the listing order", func(t *testing.T) {
+		src := &fakeSource{}
+		src.addRelease(rel{tag: "v1.0.25.3-rc3", base: "1.0.25.3", n: 30, bins: bins(30), signer: oldKey})
+		src.addRelease(rel{tag: "v1.0.25.3-rc2", base: "1.0.25.3", n: 25, bins: bins(25), signer: newKey})
+		src.releases[0], src.releases[1] = src.releases[1], src.releases[0]
+		p, err := newUpdater(t, src, "1.0.25.3", 20, release.FamilyRelease, release.RC, release.VariantPlain).Check(ctx)
+		if err != nil || p.Release.Tag != "v1.0.25.3-rc2" || p.HopFrom != "v1.0.25.3-rc3" {
+			t.Fatalf("%+v %v", p, err)
 		}
 	})
 	t.Run("signature uploaded, release.json not yet: skipped, the older one is used", func(t *testing.T) {
@@ -626,6 +639,165 @@ func TestCheckNewestFirstAndKeyRotation(t *testing.T) {
 		p, err := newUpdater(t, src, "1.0.25.3", 10, release.FamilyRelease, release.RC, release.VariantPlain).Check(ctx)
 		if err != nil || p.Release.Tag != "v1.0.25.3-rc1" || len(p.Skipped) != 1 || !strings.Contains(p.Skipped[0], "v1.0.25.3-rc2: no release.json") {
 			t.Fatalf("%+v %v", p, err)
+		}
+	})
+}
+
+// Key rotation (user ruling 2026-12-13): the newest release is signed by a
+// key this build does not trust, so it steps through the newest older
+// release it does trust that is newer than itself, with every normal check.
+func TestCheckHopsThroughATrustedRelease(t *testing.T) {
+	ctx := context.Background()
+	newKey := testOtherKey // this build trusts only testReleaseKey (the old key)
+	stable := func(t *testing.T, src *fakeSource, base string, n int) (*Plan, error) {
+		return newUpdater(t, src, base, n, release.FamilyRelease, release.Stable, release.VariantPlain).Check(ctx)
+	}
+	t.Run("hops to the newest trusted release newer than this build", func(t *testing.T) {
+		src := &fakeSource{}
+		src.addRelease(rel{tag: "v1.0.25.2", base: "1.0.25.2", n: 10, bins: bins(10)})
+		src.addRelease(rel{tag: "v1.0.25.3", base: "1.0.25.3", n: 30, bins: bins(30)})
+		src.addRelease(rel{tag: "v1.0.25.4", base: "1.0.25.4", n: 40, bins: bins(40), signer: newKey})
+		src.addRelease(rel{tag: "v1.0.25.5", base: "1.0.25.5", n: 50, bins: bins(50), signer: newKey})
+		p, err := stable(t, src, "1.0.25.2", 5)
+		if err != nil || p.Release.Tag != "v1.0.25.3" || p.HopFrom != "v1.0.25.5" || p.Manifest.Build.N != 30 {
+			t.Fatalf("%+v %v", p, err)
+		}
+		if len(p.Skipped) != 2 || !strings.HasPrefix(p.Skipped[0], "v1.0.25.5: ") || !strings.HasPrefix(p.Skipped[1], "v1.0.25.4: ") ||
+			!strings.Contains(p.Skipped[0], "does not trust") {
+			t.Fatalf("skipped = %q", p.Skipped)
+		}
+		// It is a normal update: Apply checks the sha256 from the signed release.json.
+		exe := filepath.Join(t.TempDir(), "pqvolt")
+		if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := apply(ctx, src, p, exe, "linux"); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(exe); string(b) != "plain build 30" {
+			t.Fatalf("exe = %q", b)
+		}
+	})
+	t.Run("nothing trusted is newer: refuses, never installs an older or the same build", func(t *testing.T) {
+		for _, n := range []int{30, 35} { // the same build, a newer one
+			src := &fakeSource{}
+			src.addRelease(rel{tag: "v1.0.25.2", base: "1.0.25.2", n: 10, bins: bins(10)})
+			src.addRelease(rel{tag: "v1.0.25.3", base: "1.0.25.3", n: 30, bins: bins(30)})
+			src.addRelease(rel{tag: "v1.0.25.4", base: "1.0.25.4", n: 40, bins: bins(40), signer: newKey})
+			p, err := stable(t, src, "1.0.25.3", n)
+			if !errors.Is(err, ErrNoTrustedHop) || !strings.Contains(err.Error(), "latest release v1.0.25.4 is signed by a key") ||
+				!strings.Contains(err.Error(), "reinstall with install.sh") {
+				t.Fatalf("build %d: %+v %v", n, p, err)
+			}
+		}
+	})
+	t.Run("every older release untrusted too: refuses", func(t *testing.T) {
+		src := &fakeSource{}
+		src.addRelease(rel{tag: "v1.0.25.3", base: "1.0.25.3", n: 30, bins: bins(30), signer: testDevKey})
+		src.addRelease(rel{tag: "v1.0.25.4", base: "1.0.25.4", n: 40, bins: bins(40), signer: newKey})
+		if p, err := stable(t, src, "1.0.25.2", 5); !errors.Is(err, ErrNoTrustedHop) {
+			t.Fatalf("%+v %v", p, err)
+		}
+	})
+	t.Run("the newest is trusted: unchanged, no hop", func(t *testing.T) {
+		src := &fakeSource{}
+		src.addRelease(rel{tag: "v1.0.25.3", base: "1.0.25.3", n: 30, bins: bins(30)})
+		src.addRelease(rel{tag: "v1.0.25.4", base: "1.0.25.4", n: 40, bins: bins(40)})
+		p, err := stable(t, src, "1.0.25.2", 5)
+		if err != nil || p.Release.Tag != "v1.0.25.4" || p.HopFrom != "" || len(p.Skipped) != 0 {
+			t.Fatalf("%+v %v", p, err)
+		}
+	})
+	t.Run("a bad signature of a trusted key is a hard refusal, no hop", func(t *testing.T) {
+		for _, edit := range []func(src *fakeSource, url string){
+			func(src *fakeSource, url string) { // tampered release.json
+				b := bytes.Clone(src.files[url])
+				b[len(b)/2] ^= 1
+				src.files[url] = b
+			},
+			func(src *fakeSource, url string) { // another release's valid signature
+				src.files[url+".sig"] = src.files["https://dl/v1.0.25.3/release.json.sig"]
+			},
+		} {
+			src := &fakeSource{}
+			src.addRelease(rel{tag: "v1.0.25.3", base: "1.0.25.3", n: 30, bins: bins(30)})
+			src.addRelease(rel{tag: "v1.0.25.4", base: "1.0.25.4", n: 40, bins: bins(40)})
+			edit(src, "https://dl/v1.0.25.4/release.json")
+			p, err := stable(t, src, "1.0.25.2", 5)
+			if !errors.Is(err, release.ErrBadReleaseSig) || errors.Is(err, ErrNoTrustedHop) || !strings.Contains(err.Error(), "release v1.0.25.4") {
+				t.Fatalf("%+v %v", p, err)
+			}
+			for _, u := range src.fetched {
+				if strings.Contains(u, "/v1.0.25.3/") {
+					t.Fatalf("read %s", u)
+				}
+			}
+		}
+	})
+	t.Run("a bad release below the untrusted newest is a hard refusal too", func(t *testing.T) {
+		src := &fakeSource{}
+		src.addRelease(rel{tag: "v1.0.25.2", base: "1.0.25.2", n: 10, bins: bins(10)})
+		src.addRelease(rel{tag: "v1.0.25.3", base: "1.0.25.3", n: 30, bins: bins(30)})
+		src.addRelease(rel{tag: "v1.0.25.4", base: "1.0.25.4", n: 40, bins: bins(40), signer: newKey})
+		const url = "https://dl/v1.0.25.3/release.json"
+		b := bytes.Clone(src.files[url])
+		b[len(b)/2] ^= 1
+		src.files[url] = b
+		p, err := stable(t, src, "1.0.25.2", 5)
+		if !errors.Is(err, release.ErrBadReleaseSig) || errors.Is(err, ErrNoTrustedHop) || !strings.Contains(err.Error(), "release v1.0.25.3") {
+			t.Fatalf("%+v %v", p, err)
+		}
+	})
+	t.Run("a stable build never hops to a release candidate", func(t *testing.T) {
+		src := &fakeSource{}
+		src.addRelease(rel{tag: "v1.0.25.3", base: "1.0.25.3", n: 30, bins: bins(30)})
+		src.addRelease(rel{tag: "v1.0.25.4-rc1", base: "1.0.25.4", n: 35, bins: bins(35)})
+		src.addRelease(rel{tag: "v1.0.25.4", base: "1.0.25.4", n: 40, bins: bins(40), signer: newKey})
+		p, err := stable(t, src, "1.0.25.2", 5)
+		if err != nil || p.Release.Tag != "v1.0.25.3" || p.HopFrom != "v1.0.25.4" {
+			t.Fatalf("%+v %v", p, err)
+		}
+		// The rc setting takes the rc.
+		p, err = newUpdater(t, src, "1.0.25.2", 5, release.FamilyRelease, release.RC, release.VariantPlain).Check(ctx)
+		if err != nil || p.Release.Tag != "v1.0.25.4-rc1" || p.HopFrom != "v1.0.25.4" {
+			t.Fatalf("%+v %v", p, err)
+		}
+		// Only the rc is newer: a stable build refuses.
+		if p, err := stable(t, src, "1.0.25.3", 30); !errors.Is(err, ErrNoTrustedHop) {
+			t.Fatalf("%+v %v", p, err)
+		}
+	})
+	t.Run("at most MaxHopReleases releases below the newest are read", func(t *testing.T) {
+		for _, between := range []int{MaxHopReleases - 1, MaxHopReleases} {
+			src := &fakeSource{}
+			src.addRelease(rel{tag: "v1.0.25.3-rc1", base: "1.0.25.3", n: 10, bins: bins(10)}) // trusted
+			for i := 0; i <= between; i++ {                                                    // untrusted: between of them, plus the newest
+				rc := 2 + i
+				src.addRelease(rel{tag: fmt.Sprintf("v1.0.25.3-rc%d", rc), base: "1.0.25.3", n: 10 * rc, bins: bins(10 * rc), signer: newKey})
+			}
+			p, err := newUpdater(t, src, "1.0.25.3", 5, release.FamilyRelease, release.RC, release.VariantPlain).Check(ctx)
+			if between < MaxHopReleases {
+				if err != nil || p.Release.Tag != "v1.0.25.3-rc1" {
+					t.Fatalf("%d between: %+v %v", between, p, err)
+				}
+				continue
+			}
+			if !errors.Is(err, ErrNoTrustedHop) || !strings.Contains(err.Error(), fmt.Sprintf("among the %d releases below it", MaxHopReleases)) {
+				t.Fatalf("%d between: %+v %v", between, p, err)
+			}
+			for _, u := range src.fetched {
+				if strings.Contains(u, "/v1.0.25.3-rc1/") {
+					t.Fatalf("read %s past the cap", u)
+				}
+			}
+		}
+	})
+	t.Run("pqvolt-dev never hops", func(t *testing.T) {
+		src := &fakeSource{}
+		src.addRelease(rel{tag: "dev", base: "1.0.25.3", n: 30, bins: bins(30), signer: newKey})
+		_, err := newUpdater(t, src, "1.0.25.3", 5, release.FamilyDev, release.Stable, release.VariantPlain).Check(ctx)
+		if !errors.Is(err, release.ErrBadReleaseSig) || errors.Is(err, ErrNoTrustedHop) {
+			t.Fatalf("err = %v", err)
 		}
 	})
 }

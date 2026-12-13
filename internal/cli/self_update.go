@@ -72,7 +72,12 @@ is for that release, then the downloaded binary's sha256, and replaces the
 binary in place. Releases are read newest first: a bad signature on the
 newest release stops the update (nothing older is tried); an older release
 with a bad signature, below one that verified, is only listed as skipped. A
-release without release.json yet (not signed yet) is skipped. It only runs
+release without release.json yet (not signed yet) is skipped. One exception,
+for a release-key rotation: when the newest release is signed by a key this
+build does not trust, self-update takes the newest older release (of up to
+10 below it) that is signed by a key it does trust and is newer than this
+build, with the same checks, and says so; run it again to go on from there.
+If there is none, it refuses: reinstall with install.sh. It only runs
 when you run it: there is no background check.
 
 --check prints what would be pulled and exits 0 when up to date, 10 when an
@@ -239,6 +244,10 @@ func runSelfUpdate(ctx context.Context, out io.Writer, o selfUpdateOptions) (int
 		return 0, nil
 	}
 	m := plan.Manifest
+	if plan.HopFrom != "" {
+		fmt.Fprintf(out, "Latest %s is signed by a key this build does not trust; the newest trusted release is %s, updating to that first (one step per run: run self-update again afterwards).\n",
+			plan.HopFrom, plan.Release.Tag)
+	}
 	fmt.Fprintf(out, "Update available: %s, release %s (%s; release.json signature verified)\n", m.Build, m.Release, m.Channel)
 	fmt.Fprintf(out, "  file    %s\n  sha256  %s\n", plan.Asset.Name, plan.Asset.SHA256)
 	if plan.Release.HTMLURL != "" {
@@ -264,6 +273,9 @@ func runSelfUpdate(ctx context.Context, out io.Writer, o selfUpdateOptions) (int
 		fmt.Fprintf(out, "Note: %s.\n", n)
 	}
 	fmt.Fprintf(out, "Updated pqvolt %s -> %s (%s; signature and sha256 checked).\n", cur, m.Build, exe)
+	if plan.HopFrom != "" {
+		fmt.Fprintf(out, "Run %s self-update again to continue towards %s.\n", filepath.Base(exe), plan.HopFrom)
+	}
 	return 0, nil
 }
 

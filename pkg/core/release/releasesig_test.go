@@ -191,6 +191,24 @@ func TestReleaseSigFormat(t *testing.T) {
 	}
 }
 
+// UntrustedKeyError marks exactly "a key this build does not trust" (the
+// self-update hop case), never a bad signature of a trusted key.
+func TestUntrustedKeyError(t *testing.T) {
+	data := []byte("x")
+	other, err := SignReleaseJSON(testOtherKey, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ue *UntrustedKeyError
+	_, err = VerifyReleaseJSON(trust(testReleaseKey), data, other)
+	if !errors.Is(err, ErrBadReleaseSig) || !errors.As(err, &ue) || ue.Key != testOtherKey.Public().Fingerprint() {
+		t.Fatalf("untrusted key: err = %v", err)
+	}
+	if _, err = VerifyReleaseJSON(trust(testReleaseKey, testOtherKey), []byte("y"), other); !errors.Is(err, ErrBadReleaseSig) || errors.As(err, &ue) {
+		t.Fatalf("bad signature of a trusted key: err = %v", err)
+	}
+}
+
 func TestSigningKeyFile(t *testing.T) {
 	seed := bytes.Repeat([]byte{0x11}, sign.SeedSize)
 	b := EncodeSigningKey(seed)
