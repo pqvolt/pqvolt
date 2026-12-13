@@ -21,10 +21,12 @@ import (
 )
 
 // testRelease is one release for releaseServer: tag, base and build number
-// (the commit is derived from the build number).
+// (the commit is derived from the build number), and the key that signs its
+// release.json (nil: the test key of its family).
 type testRelease struct {
 	tag, base string
 	n         int
+	signer    *sign.PrivateKey
 }
 
 func testCommit(n int) string { return fmt.Sprintf("%040x", n) }
@@ -68,6 +70,9 @@ func releaseServer(t *testing.T, rels ...testRelease) *selfupdate.GitHub {
 		if ch == release.Dev {
 			k = suDevKey
 		}
+		if r.signer != nil {
+			k = r.signer
+		}
 		sig, err := release.SignReleaseJSON(k, []byte(rj))
 		if err != nil {
 			t.Fatal(err)
@@ -94,9 +99,9 @@ func releaseServer(t *testing.T, rels ...testRelease) *selfupdate.GitHub {
 }
 
 var testReleases = []testRelease{
-	{"v1.0.25.2-p11", "1.0.25.2", 10},
-	{"v1.0.25.3-rc1", "1.0.25.3", 20},
-	{"dev", "1.0.25.3", 30},
+	{"v1.0.25.2-p11", "1.0.25.2", 10, nil},
+	{"v1.0.25.3-rc1", "1.0.25.3", 20, nil},
+	{"dev", "1.0.25.3", 30, nil},
 }
 
 func fakeExe(t *testing.T, name string) string {
@@ -215,6 +220,52 @@ func TestSelfUpdateApply(t *testing.T) {
 	if !strings.Contains(out.String(), "Updated pqvolt v1.0.25.1 (build 5, g0000000) -> v1.0.25.2 (build 10, g0000000)") ||
 		!strings.Contains(out.String(), "signature and sha256 checked") {
 		t.Errorf("output:\n%s", out.String())
+	}
+}
+
+// Key rotation: the newest release is signed by a key this build does not
+// trust, so self-update steps through the newest one it trusts, says so, and
+// the next run goes on from there; with none newer it refuses.
+func TestSelfUpdateHopsThroughATrustedRelease(t *testing.T) {
+	newKey := suTestKey(0x33)
+	gh := releaseServer(t,
+		testRelease{"v1.0.25.2", "1.0.25.2", 10, nil},
+		testRelease{"v1.0.25.3", "1.0.25.3", 20, nil},
+		testRelease{"v1.0.25.4-rc1", "1.0.25.4", 25, nil}, // a stable build never takes it
+		testRelease{"v1.0.25.4", "1.0.25.4", 30, newKey})
+	o := suOpts(t, gh, "pqvolt")
+	var out bytes.Buffer
+	o.check = true
+	if code, err := runSelfUpdate(context.Background(), &out, o); err != nil || code != selfUpdateExitAvailable {
+		t.Fatalf("check: code %d, err %v; output:\n%s", code, err, out.String())
+	}
+	o.check = false
+	out.Reset()
+	code, err := runSelfUpdate(context.Background(), &out, o)
+	if err != nil || code != 0 {
+		t.Fatalf("code %d, err %v; output:\n%s", code, err, out.String())
+	}
+	if b, _ := os.ReadFile(o.exe); string(b) != "binary build 20" {
+		t.Fatalf("exe = %q", b)
+	}
+	for _, want := range []string{
+		"Latest v1.0.25.4 is signed by a key this build does not trust; the newest trusted release is v1.0.25.3, updating to that first",
+		"Updated pqvolt v1.0.25.1 (build 5, g0000000) -> v1.0.25.3 (build 20, g0000000)",
+		"Run pqvolt self-update again to continue towards v1.0.25.4.",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in output:\n%s", want, out.String())
+		}
+	}
+	// The next run (now on build 20): nothing trusted is newer, so it refuses.
+	o.base, o.build, o.commit = "v1.0.25.3", "20", testCommit(20)
+	out.Reset()
+	code, err = runSelfUpdate(context.Background(), &out, o)
+	if !errors.Is(err, selfupdate.ErrNoTrustedHop) || code != 1 || !strings.Contains(err.Error(), "reinstall with install.sh") {
+		t.Fatalf("code %d, err %v; output:\n%s", code, err, out.String())
+	}
+	if b, _ := os.ReadFile(o.exe); string(b) != "binary build 20" {
+		t.Fatalf("exe = %q", b)
 	}
 }
 

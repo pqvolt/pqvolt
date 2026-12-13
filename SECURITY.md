@@ -113,7 +113,11 @@ file with its kind, sha256 and size. `pqvolt self-update` (and, next, the apps) 
   the old and the new key and is signed with the old one; the release after it is signed with the new
   key and may drop the old one. A lost or compromised release key means: publish a release signed
   with the old key that trusts only a new one if the old key is still yours, otherwise users reinstall
-  with `install.sh` (self-update refuses everything not signed by a key it trusts).
+  with `install.sh` (self-update refuses everything not signed by a key it trusts). A build that predates a rotation
+  steps through it: when the newest release names a key it does not trust, self-update takes the newest older release
+  (of up to 10) that fully verifies under a key it does trust and is newer than itself, and goes on from there on the
+  next run; nothing newer and trusted means reinstall with `install.sh`. Only a well-formed signature naming an
+  untrusted key does this; a bad signature of a trusted key still stops the update.
 
 self-update verifies the signature **before** it reads `release.json`, then that it is for the
 release it was downloaded from and of a channel the binary follows, takes only a strictly higher
@@ -122,7 +126,8 @@ release installed next to the binary: on macOS `pqvolt-se` (when it is there as 
 `pqvolt-se-darwin-<arch>`, size and sha256 from the same signed `release.json`), on Windows the
 `nvolt.exe` copy (only when it is byte-identical to the binary being replaced; it gets the same
 verified bytes). All files are verified before any is replaced, and replaced all or nothing. Releases are read newest first:
-a missing or bad signature on the newest release stops the update (nothing older is tried); an older
+a missing or bad signature on the newest release stops the update (nothing older is tried, except the rotation step
+above); an older
 release that does not verify, below one that did (a rotated-out key), is only listed as skipped. A
 release without `release.json` yet is skipped (the signer uploads `release.json.sig` first). Check a signature yourself with a pqvolt binary:
 

@@ -701,7 +701,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      # No gradle cache on the release path: a release build starts clean.
+      # No gradle cache on the release path: a release build starts clean (a tag run cannot read develop caches anyway; assembleRelease retries instead).
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -734,8 +734,23 @@ jobs:
           # Never let a keystore from the environment reach this build.
           unset NVOLT_KEYSTORE_FILE ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS
           # The build identity self-update compares (same N and commit as the CLI of this tag/develop commit).
-          ./gradlew --no-daemon -Pnvolt.aar="$RUNNER_TEMP/nvoltcore.aar" -Pnvolt.unsigned=true \
-            -Ppqvolt.buildNumber="${{ needs.version.outputs.build }}" -Ppqvolt.buildCommit="$GITHUB_SHA" assembleRelease
+          # The release path has no Gradle cache by design (a release build starts clean), so
+          # every dependency and plugin is fetched fresh from Google / Maven Central / the Gradle
+          # plugin portal. Shared runner IPs get HTTP 429 or "not found" from those repositories
+          # now and then (the rc2 tag run failed twice on the Kotlin plugin). Retry with a growing
+          # pause: integrity is unchanged, the strict lockfiles and verification-metadata.xml
+          # check every artifact on every attempt.
+          attempt=1
+          until ./gradlew --no-daemon -Pnvolt.aar="$RUNNER_TEMP/nvoltcore.aar" -Pnvolt.unsigned=true \
+              -Ppqvolt.buildNumber="${{ needs.version.outputs.build }}" -Ppqvolt.buildCommit="$GITHUB_SHA" assembleRelease; do
+            if [ "$attempt" -ge 4 ]; then
+              echo "::error::assembleRelease failed $attempt times"
+              exit 1
+            fi
+            echo "::warning::assembleRelease attempt $attempt failed; retrying in $((attempt * 60))s"
+            sleep $((attempt * 60))
+            attempt=$((attempt + 1))
+          done
 
       # Refuse to publish anything that carries a signature: apksigner verify
       # MUST fail on the unsigned APK.
@@ -1317,8 +1332,22 @@ jobs:
               *-*)   PRERELEASE="--prerelease" ;;
               *)     PRERELEASE="" ;;
             esac
-            gh release create "$VERSION" ./upload/* \
-              --title "$VERSION" --generate-notes $PRERELEASE
+            if gh release view "$VERSION" >/dev/null 2>&1; then
+              # A re-run of a tag whose first run already published (an app asset that failed
+              # the first time is "added by a later re-run"): add what is missing, never
+              # replace a published asset (no --clobber): the signer may already have signed.
+              have=$(gh release view "$VERSION" --json assets --jq '.assets[].name')
+              for f in ./upload/*; do
+                if grep -Fxq "$(basename "$f")" <<<"$have"; then
+                  echo "keeping published asset $(basename "$f")"
+                else
+                  gh release upload "$VERSION" "$f"
+                fi
+              done
+            else
+              gh release create "$VERSION" ./upload/* \
+                --title "$VERSION" --generate-notes $PRERELEASE
+            fi
           else
             # develop: a single rolling "dev" pre-release. The TAG stays "dev"
             # (stable URL, re-pointed at the built commit each run); the TITLE

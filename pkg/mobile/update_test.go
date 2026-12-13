@@ -283,6 +283,10 @@ func TestCheckUpdateRefusesTamperedReleaseJSON(t *testing.T) {
 	}
 }
 
+// A key the app does not trust on the newest release: the app steps through
+// the newest release it trusts (hop_from says so, the selfupdate rule);
+// with build 10 (rc1) installed there is none and it refuses. No
+// signature at all is always a refusal.
 func TestCheckUpdateRefusesWrongKeyAndMissingSig(t *testing.T) {
 	for name, edit := range map[string]func(*fakeRelease){
 		"other key": func(r *fakeRelease) { r.signer = updOtherKey },
@@ -295,7 +299,17 @@ func TestCheckUpdateRefusesWrongKeyAndMissingSig(t *testing.T) {
 					edit(r)
 				}
 			})
-			if _, err := CheckUpdate(UpdatePlatformAndroid, "release", "rc", "1.0.25.3", "5", commitHex(5)); err == nil {
+			if name != "no sig" {
+				m := checkJSON(t, UpdatePlatformAndroid, "release", "rc", 5)
+				if m["available"] != true || m["release"] != "v1.0.25.3-rc1" || m["hop_from"] != "v1.0.25.3-rc2" {
+					t.Fatalf("check = %v", m)
+				}
+			}
+			n := 5
+			if name != "no sig" {
+				n = 10
+			}
+			if _, err := CheckUpdate(UpdatePlatformAndroid, "release", "rc", "1.0.25.3", fmt.Sprint(n), commitHex(n)); err == nil {
 				t.Fatal("accepted")
 			}
 		})

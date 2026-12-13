@@ -61,6 +61,9 @@ type updateInfo struct {
 	Size       int64  `json:"size,omitempty"`
 	URL        string `json:"url,omitempty"`         // its download URL (github.com/pqvolt/pqvolt/releases/download/...)
 	ReleaseURL string `json:"release_url,omitempty"` // the release page
+	// HopFrom: the newest release, signed by a key this app does not trust;
+	// Release is the newest one it trusts, a step on the way (Plan.HopFrom).
+	HopFrom string `json:"hop_from,omitempty"`
 	// Newer releases that could not be used, with why.
 	Skipped []string `json:"skipped"`
 }
@@ -117,7 +120,8 @@ func appUpdater(platform, family, channel, base, build, commit string) (*selfupd
 // family); base, build, commit: the app's build identity (e.g. "1.0.25.3",
 // "812", the commit hex). Returns JSON {"current","family","channel",
 // "available", and when available "release","version","asset","sha256",
-// "size","url","release_url"; "skipped":[...]}.
+// "size","url","release_url" and, when stepping through an older trusted
+// release after a key rotation, "hop_from"; "skipped":[...]}.
 func CheckUpdate(platform, family, channel, base, build, commit string) (string, error) {
 	u, err := appUpdater(platform, family, channel, base, build, commit)
 	if err != nil {
@@ -142,6 +146,7 @@ func CheckUpdate(platform, family, channel, base, build, commit string) (string,
 		info.Size = plan.Asset.Size
 		info.URL = plan.AssetURL
 		info.ReleaseURL = plan.Release.HTMLURL
+		info.HopFrom = plan.HopFrom
 	}
 	b, err := json.Marshal(info)
 	return string(b), err

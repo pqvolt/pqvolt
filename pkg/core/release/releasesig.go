@@ -43,6 +43,18 @@ const (
 // ErrBadReleaseSig is wrapped by every release.json signature failure.
 var ErrBadReleaseSig = errors.New("release.json signature does not verify")
 
+// UntrustedKeyError is wrapped (next to ErrBadReleaseSig) when a well-formed
+// signature file names a key this build does not trust, before any
+// signature bytes are checked. self-update uses it, and only it, to step
+// through an older release after a key rotation: the signature is not
+// verified, so it says nothing about who signed; a bad signature of a
+// trusted key is never this error.
+type UntrustedKeyError struct{ Key string }
+
+func (e *UntrustedKeyError) Error() string {
+	return fmt.Sprintf("signed by key %q, which this pqvolt does not trust", e.Key)
+}
+
 type sigJSON struct {
 	Format  string `json:"format"`
 	Label   string `json:"label"`
@@ -129,7 +141,7 @@ func verifyLabeled(trusted []sign.PublicKey, label, sigName string, errBad error
 		}
 	}
 	if pub == nil {
-		return fail("signed by key %q, which this pqvolt does not trust", j.Key)
+		return "", fmt.Errorf("%w: %w", errBad, &UntrustedKeyError{Key: j.Key})
 	}
 	ed, err1 := base64.StdEncoding.Strict().DecodeString(j.Ed25519)
 	ml, err2 := base64.StdEncoding.Strict().DecodeString(j.MLDSA65)
