@@ -245,6 +245,11 @@ jobs:
       - name: Release smoke scripts (fixture test)
         run: scripts/test-smoke.sh
 
+      # install.sh with stubbed downloads (asset fallback, checksums, install
+      # names, default folder per OS). install.ps1's test runs in test-native.
+      - name: install.sh tests
+        run: sh scripts/test-install.sh
+
       # Fixture tests of the workflow helper scripts (rc2 item 25 F: eol-watch's
       # only ran inside its weekly workflow; no network needed).
       - name: Workflow script tests (eol-watch, wolf-vulns, wolf-bump-pr, wolf-bump-gate, check-go-bump-age, wolf-pins, clone-pinned, release-files, release-json, signed-apk, retry)

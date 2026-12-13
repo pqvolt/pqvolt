@@ -220,5 +220,33 @@ se_case 404 "asset="
 se_case 500 FAIL
 se_case 000 FAIL
 
+# dir_case NAME WANT CMD: the default folder (or INSTALL_DIR) CMD prints.
+dir_case() {
+    out=$(
+        PQVOLT_INSTALL_SOURCED=1
+        export PQVOLT_INSTALL_SOURCED
+        unset PQVOLT_INSTALL_DIR NVOLT_INSTALL_DIR
+        eval "$3"
+    )
+    if [ "$out" = "$2" ]; then
+        pass=$((pass + 1))
+    else
+        echo "FAIL install dir $1: want '$2', got '$out'"
+        fail=$((fail + 1))
+    fi
+}
+dir_case "linux default" /usr/local/bin '. ./install.sh; default_install_dir linux'
+dir_case "darwin default" /usr/local/bin '. ./install.sh; default_install_dir darwin'
+dir_case "windows: per-user folder (cygpath)" /c/Users/u/AppData/Local/Programs/pqvolt \
+    'LOCALAPPDATA="C:\Users\u\AppData\Local"; . ./install.sh; cygpath() { echo /c/Users/u/AppData/Local; }; default_install_dir windows'
+dir_case "windows: no LOCALAPPDATA prints nothing" "" \
+    'unset LOCALAPPDATA; . ./install.sh; default_install_dir windows'
+dir_case "PQVOLT_INSTALL_DIR wins" /opt/x \
+    'PQVOLT_INSTALL_DIR=/opt/x NVOLT_INSTALL_DIR=/opt/y; . ./install.sh; echo "$INSTALL_DIR"'
+dir_case "NVOLT_INSTALL_DIR accepted" /opt/y \
+    'NVOLT_INSTALL_DIR=/opt/y; . ./install.sh; echo "$INSTALL_DIR"'
+dir_case "no setting: empty until main picks the OS default" "" \
+    '. ./install.sh; echo "$INSTALL_DIR"'
+
 echo "install.sh tests: $pass passed, $fail failed"
 [ $fail -eq 0 ]

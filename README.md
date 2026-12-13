@@ -100,7 +100,9 @@ curl -fsSL https://raw.githubusercontent.com/pqvolt/pqvolt/dist/install.sh | sh
 ```
 
 The script picks the release asset for your OS and architecture, checks it against the release's `SHA256SUMS`,
-installs it as `pqvolt` in `/usr/local/bin` and adds `nvolt` as an alias (a symlink; a copy on Windows). On macOS it also
+installs it as `pqvolt` in `/usr/local/bin` and adds `nvolt` as an alias (a symlink). In Git Bash on Windows it installs
+`pqvolt.exe` and an `nvolt.exe` copy in `%LOCALAPPDATA%\Programs\pqvolt` instead, the folder `install.ps1` uses (per user,
+no administrator rights); add that folder to your `PATH`, or use `install.ps1`, which does it for you. On macOS it also
 installs `pqvolt-se`, the Secure Enclave helper, next to `pqvolt` (checked against the same `SHA256SUMS`; releases before
 1.0.25.3-rc1 have none, and the installer says so). It prints
 the version of the binary it just installed, and warns when another `pqvolt` comes first in your `PATH`. Release assets
