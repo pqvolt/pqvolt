@@ -201,6 +201,8 @@ final class AppModel {
     private(set) var hasToken = false
     /// Hosts with a stored token (Settings list), sorted; never the token.
     private(set) var hostTokens: [HostTokenEntry] = []
+    /// Repo URLs with a token of their own that the client holds (repo screen: "Set"); never the token.
+    private(set) var repoTokenURLs: Set<String> = []
     /// A typed repo URL on a git host without a stored token: the repo list
     /// asks for that host's token (or adds without one) before anything is
     /// cloned or stored.
@@ -317,12 +319,15 @@ final class AppModel {
     private let hostTokenStore: HostTokenStore
     private let identityStore: IdentityStore
     let sshKeys: SSHKeyStore
+    private let repoTokenStore: RepoTokenStore
     private let makeClient: (String) throws -> VaultClient
 
     init(tokens: TokenStore, hostTokens: HostTokenStore, identityStore: IdentityStore, device: DeviceInfo,
          biometry: BiometryCheck, sshKeys: SSHKeyStore = MemorySSHKeyStore(),
+         repoTokens: RepoTokenStore = MemoryRepoTokenStore(),
          makeClient: @escaping (String) throws -> VaultClient) {
         self.sshKeys = sshKeys
+        self.repoTokenStore = repoTokens
         self.device = device
         self.biometry = biometry
         self.tokens = tokens
@@ -350,15 +355,17 @@ final class AppModel {
         message = startMessage
     }
 
-    /// Sets every stored host token on a new client and refreshes
-    /// `hostTokens`. A token Go refuses (or a Keychain failure) is skipped
-    /// and reported; the GitHub token never depends on them.
+    /// Sets every stored host token (and repo token and SSH key) on a new
+    /// client and refreshes `hostTokens` / `repoTokenURLs`. A token Go refuses
+    /// (or a Keychain failure) is skipped and reported; the others still
+    /// apply and the GitHub token never depends on them.
     private func applyHostTokens(to client: VaultClient) -> UIMessage? {
         // K2: which signed data this build trusts (the family CheckUpdate gets).
         let identity = AppUpdateIdentity.fromBundle()
         try? client.setAppFamily(identity.family, build: identity.build)
         let sshProblem = applySSHKeys(to: client)
         defer { if let sshProblem, message == nil { message = sshProblem } }
+        let repoProblem = applyRepoTokens(to: client)
         let stored: [HostToken]
         do {
             stored = try hostTokenStore.all()
@@ -378,6 +385,30 @@ final class AppModel {
             }
         }
         hostTokens = applied
+        return problem ?? repoProblem
+    }
+
+    /// Every new client: the stored repo tokens go to Go again (memory only there).
+    private func applyRepoTokens(to client: VaultClient) -> UIMessage? {
+        let stored: [RepoToken]
+        do {
+            stored = try repoTokenStore.all()
+        } catch {
+            repoTokenURLs = []
+            return UIMessage(text: "The stored repo tokens could not be read: add them again on the repo screens.", kind: .error)
+        }
+        var problem: UIMessage?
+        var applied: Set<String> = []
+        for t in stored {
+            do {
+                try client.setRepoToken(repo: t.url, username: t.username, token: t.token)
+                applied.insert(t.url)
+            } catch {
+                problem = UIMessage(text: "The stored token for \(t.url) was not used: \(error.localizedDescription)",
+                                    kind: .error)
+            }
+        }
+        repoTokenURLs = applied
         return problem
     }
 
@@ -386,7 +417,8 @@ final class AppModel {
         let dir = dataDirectory()
         return AppModel(tokens: KeychainTokenStore(), hostTokens: KeychainHostTokenStore(),
                         identityStore: FileIdentityStore(directory: dir),
-                        device: .current, biometry: LiveBiometryCheck(), sshKeys: KeychainSSHKeyStore()) { token in
+                        device: .current, biometry: LiveBiometryCheck(), sshKeys: KeychainSSHKeyStore(),
+                        repoTokens: KeychainRepoTokenStore()) { token in
             try GoVaultClient(dataDir: dir, token: token)
         }
     }
@@ -725,6 +757,64 @@ final class AppModel {
         }
     }
 
+    // MARK: - Per-repo tokens (rc2)
+
+    /// The https URL of `repo`, or nil (unknown repo, or an SSH repo: it uses its deploy key).
+    private func httpsURL(of repo: String) -> String? {
+        guard let url = repos.first(where: { $0.id == repo })?.url, url.lowercased().hasPrefix("https://") else { return nil }
+        return url
+    }
+
+    /// The repo screen offers "Token for this repo" for https repos only.
+    func canHaveRepoToken(_ repo: String) -> Bool { httpsURL(of: repo) != nil }
+
+    /// Whether `repo` has a token of its own (never the token).
+    func hasRepoToken(_ repo: String) -> Bool { httpsURL(of: repo).map(repoTokenURLs.contains) ?? false }
+
+    /// Repo screen: Go checks the token first, then it is stored in the Keychain for this repo URL only.
+    /// `username` "" = the host's default.
+    func saveRepoToken(_ repo: String, username: String, token: String) async {
+        await perform(repo) {
+            guard let url = self.httpsURL(of: repo) else {
+                throw VaultError("Only an https repo can have a token of its own (an SSH repo uses its deploy key).")
+            }
+            let t = RepoToken(url: url, username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                              token: token.trimmingCharacters(in: .whitespacesAndNewlines))
+            guard !t.token.isEmpty else { throw VaultError("The token is empty.") }
+            try self.client.setRepoToken(repo: t.url, username: t.username, token: t.token)
+            do {
+                try self.repoTokenStore.save(t)
+            } catch {
+                // Not stored: the client goes back to what the Keychain holds (the old token or none).
+                let old = (try? self.repoTokenStore.all())?.first { $0.url == url }
+                try? self.client.setRepoToken(repo: url, username: old?.username ?? "", token: old?.token ?? "")
+                if old == nil { self.repoTokenURLs.remove(url) }
+                throw error
+            }
+            self.repoTokenURLs.insert(url)
+            self.message = UIMessage(text: "Token for this repo saved", kind: .info)
+        }
+    }
+
+    /// Repo screen: forget the repo's own token (Keychain and the running client); the host token is used again.
+    func removeRepoToken(_ repo: String) async {
+        await perform(repo) {
+            guard let url = self.httpsURL(of: repo) else { return }
+            try self.repoTokenStore.delete(url: url)
+            try self.client.setRepoToken(repo: url, username: "", token: "")
+            self.repoTokenURLs.remove(url)
+            self.message = UIMessage(text: "Token for this repo removed", kind: .info)
+        }
+    }
+
+    /// Remove repo: its token goes too (Keychain and Go).
+    private func dropRepoToken(ofRepo repo: String) {
+        guard let url = httpsURL(of: repo) else { return }
+        try? repoTokenStore.delete(url: url)
+        try? client.setRepoToken(repo: url, username: "", token: "")
+        repoTokenURLs.remove(url)
+    }
+
     func sync(_ repo: String) async {
         await perform(repo) {
             let summary: String
@@ -917,6 +1007,7 @@ final class AppModel {
                 try await self.client.forgetIdentity(machineID: identity.machineID)
             }
             self.dropSSHKey(ofRepo: repo)
+            self.dropRepoToken(ofRepo: repo)
             self.unlocked = self.unlocked.filter { $0.repo != repo }
             self.keys = self.keys.filter { $0.key.repo != repo }
             self.envs = self.envs.filter { !$0.key.hasPrefix(repo + "\u{0}") }
@@ -1719,6 +1810,7 @@ private struct UnavailableClient: VaultClient {
     private func fail() throws -> Never { throw VaultError("The vault client is not available: \(reason)") }
     func addRepo(_ url: String, vaultID: String?) async throws -> String { try fail() }
     func setHostToken(host: String, username: String, token: String) throws { try fail() }
+    func setRepoToken(repo: String, username: String, token: String) throws { try fail() }
     func listRepos() async throws -> [RepoInfo] { try fail() }
     func listProjects(_ repoID: String) async throws -> [String] { try fail() }
     func listEnvs(_ repoID: String, project: String) async throws -> [String] { try fail() }

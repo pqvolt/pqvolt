@@ -863,6 +863,9 @@ Face ID/Touch ID unlocks it.
   shows the host and asks once for a token for that host (user name optional; defaults: GitLab, Gitea and others
   `oauth2`, Bitbucket `x-token-auth`). Each token is stored on the phone for its host only and sent only to that host
   over https (never to GitHub, never through a redirect to another host). Settings lists the hosts and removes a token.
+  An https repo can also have a token of its own (repo screen > Token for this repo; shows only set / not set): it is
+  used for that repo before the host token (on GitHub, before the app's GitHub token), and Remove repo deletes it. A
+  fine-grained token limited to that one repo is the safest. SSH repos use their deploy key instead.
   QR codes stay GitHub-only. A repo without any commit is started by the app: one empty commit is pushed to its branch
   `main` (or the branch picked), so the token needs write access; then Join adds the phone. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
   gitlab.com has a CI check of its own that runs once its test account is set up; Bitbucket is expected to work but is

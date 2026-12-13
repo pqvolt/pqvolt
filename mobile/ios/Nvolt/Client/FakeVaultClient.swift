@@ -185,6 +185,27 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
         }
     }
 
+    /// SetRepoToken calls ("url|user|token"); `refusedRepoToken` and SSH URLs are refused like Go does.
+    private var repoTokenLog: [String] = []
+    private var refusedRepoTok: String?
+    var repoTokenCalls: [String] { mu.withLock { repoTokenLog } }
+    var refusedRepoToken: String? {
+        get { mu.withLock { refusedRepoTok } }
+        set { mu.withLock { refusedRepoTok = newValue } }
+    }
+
+    func setRepoToken(repo: String, username: String, token: String) throws {
+        try mu.withLock {
+            guard repo.hasPrefix("https://") else {
+                throw VaultError("an SSH repo URL uses its deploy key (SetSSHKey), not a token")
+            }
+            if !token.isEmpty, token == refusedRepoTok {
+                throw VaultError("invalid token (no spaces or control characters)")
+            }
+            repoTokenLog.append("\(repo)|\(username)|\(token)")
+        }
+    }
+
     /// AddRepo fails with this Go error text (after the call is made).
     var addRepoError: String? {
         get { mu.withLock { addRepoErr } }

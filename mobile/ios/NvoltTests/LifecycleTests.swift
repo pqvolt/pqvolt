@@ -197,8 +197,9 @@ final class LifecycleTests: XCTestCase {
         let tokens = LockedTokenStore(token: "ghp_test", throwsWhenLocked: throwsWhenLocked)
         var clientTokens: [String] = []
         var fakes: [FakeVaultClient] = []
+        let repoTokens = MemoryRepoTokenStore([RepoToken(url: "https://github.com/vanlid/new-vault", username: "", token: "github_pat_repo")])
         let model = AppModel(tokens: tokens, hostTokens: MemoryHostTokenStore(), identityStore: MemoryIdentityStore(FakeVaultClient.seededIdentities),
-                             device: .current, biometry: AvailableBiometry()) { t in
+                             device: .current, biometry: AvailableBiometry(), repoTokens: repoTokens) { t in
             clientTokens.append(t)
             let fake = FakeVaultClient()
             fakes.append(fake)
@@ -218,6 +219,8 @@ final class LifecycleTests: XCTestCase {
         XCTAssertNil(model.message, "the stale 'could not be read' banner goes")
         XCTAssertEqual(fakes.map(\.appFamily), ["release", "release"],
                        "every client, also the one made on the foreground reload, gets the app family (release data)")
+        XCTAssertEqual(fakes.map(\.repoTokenCalls), Array(repeating: ["https://github.com/vanlid/new-vault||github_pat_repo"], count: 2),
+                       "every client, also the one made on the foreground reload, gets the stored repo tokens")
 
         model.scenePhaseChanged(.active) // token in place: no new client
         XCTAssertEqual(clientTokens, ["", "ghp_test"])

@@ -600,6 +600,10 @@ protocol VaultClient: Sendable {
     /// `token` "" removes it. In memory only: set again for every new client.
     /// Quick (no network, no repo lock).
     func setHostToken(host: String, username: String, token: String) throws
+    /// The token Go sends for exactly this https repo (`repo` = the URL ListRepos returns), before the
+    /// host token; `username` "" = the host's default, `token` "" removes it. SSH URLs are refused (they use
+    /// their deploy key). In memory only: set again for every new client. Quick (no network).
+    func setRepoToken(repo: String, username: String, token: String) throws
     func listRepos() async throws -> [RepoInfo]
     func listProjects(_ repoID: String) async throws -> [String]
     func listEnvs(_ repoID: String, project: String) async throws -> [String]
@@ -844,6 +848,7 @@ extension VaultClient {
     func listBranches(_ repoID: String) async throws -> RepoBranches { RepoBranches(default: "", branches: [], current: "") }
     func switchBranch(_ repoID: String, branch: String) async throws { throw missing() }
     func setSSHKey(url: String, pem: Data?) throws { throw missing() }
+    func setRepoToken(repo: String, username: String, token: String) throws { throw missing() }
     func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo { throw missing() }
     func acceptSSHHostKey(_ url: String, key: String) async throws { throw missing() }
     func setAppFamily(_ family: String, build: String) throws {}
