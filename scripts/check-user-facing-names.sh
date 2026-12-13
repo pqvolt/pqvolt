@@ -16,7 +16,7 @@
 #   - Go/Swift sources outside tests: cmd/, internal/, pkg/, tools/ (help,
 #     prompts, errors, hints); not *_test.go, testdata/, internal/hsmtest,
 #     internal/tools (developer fixtures), internal/compat (pins only)
-#   - README.md, install.sh, Makefile, SECURITY.md, docs/*.md, docs/*.html,
+#   - README.md, install.sh, install.ps1, Makefile, SECURITY.md, docs/*.md, docs/*.html,
 #     build/pkcs11/README.md, deploy/signer/ (not its tests),
 #     .github/workflows/*.yml
 # Comment-only lines and trailing comments ("// ..." in Go/Swift, "# ..." in
@@ -85,7 +85,7 @@ list_files() {
 			-o -path internal/compat \) -prune -o \
 			-type f \( -name '*.go' -o -name '*.swift' \) ! -name '*_test.go' -print
 	done
-	for f in README.md install.sh Makefile SECURITY.md build/pkcs11/README.md; do
+	for f in README.md install.sh install.ps1 Makefile SECURITY.md build/pkcs11/README.md; do
 		[ -f "$f" ] && echo "$f"
 	done
 	if [ -d docs ]; then

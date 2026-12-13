@@ -13,8 +13,11 @@ set -e
 #                       `pqvolt-dev self-update` follows the dev builds, while
 #                       pqvolt (and nvolt) follow releases. The install name is
 #                       what self-update goes by.
-#   PQVOLT_INSTALL_DIR=<dir>  ->  install somewhere other than /usr/local/bin
-#                       (NVOLT_INSTALL_DIR is accepted too).
+#   PQVOLT_INSTALL_DIR=<dir>  ->  install somewhere other than the default
+#                       (NVOLT_INSTALL_DIR is accepted too). Default:
+#                       /usr/local/bin; on Windows (Git Bash)
+#                       %LOCALAPPDATA%\Programs\pqvolt, the folder install.ps1
+#                       uses (per user, no admin, created when missing).
 # macOS: also installs pqvolt-se, the Secure Enclave helper (release asset
 # pqvolt-se-darwin-<arch>, checksum-verified like pqvolt), next to pqvolt,
 # where pqvolt looks for it. `pqvolt self-update` replaces it there too. A
@@ -30,7 +33,8 @@ if [ "$TAG" = "latest" ]; then
 else
     BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 fi
-INSTALL_DIR="${PQVOLT_INSTALL_DIR:-${NVOLT_INSTALL_DIR:-/usr/local/bin}}"
+# Empty = the OS default (default_install_dir, set in main).
+INSTALL_DIR="${PQVOLT_INSTALL_DIR:-${NVOLT_INSTALL_DIR:-}}"
 BINARY_NAME="pqvolt"  # release asset base name
 SE_HELPER="pqvolt-se" # macOS Secure Enclave helper: install name; asset pqvolt-se-darwin-<arch>
 ALIAS_NAME="nvolt"    # alias install name, and the asset name before the rename
@@ -81,6 +85,23 @@ detect_arch() {
         *)              error "Unsupported architecture: $ARCH" ;;
     esac
     echo "$ARCH"
+}
+
+# default_install_dir OS: /usr/local/bin, or on Windows the per-user folder
+# install.ps1 uses (Git Bash's /usr/local/bin is under C:\Program Files\Git:
+# missing, not writable without admin, and there is no sudo). Prints nothing
+# when LOCALAPPDATA is not set.
+default_install_dir() {
+    if [ "$1" != "windows" ]; then
+        echo "/usr/local/bin"
+        return 0
+    fi
+    [ -n "${LOCALAPPDATA:-}" ] || return 0
+    if command -v cygpath > /dev/null 2>&1; then
+        echo "$(cygpath -u "$LOCALAPPDATA")/Programs/pqvolt"
+    else
+        echo "${LOCALAPPDATA}/Programs/pqvolt"
+    fi
 }
 
 # Release asset name: <base>-<os>-<arch>[.exe], base pqvolt or (older
@@ -275,6 +296,13 @@ main() {
     OS=$(detect_os)
     ARCH=$(detect_arch)
     info "Detected OS: ${OS}, Architecture: ${ARCH}"
+    if [ -z "$INSTALL_DIR" ]; then
+        INSTALL_DIR=$(default_install_dir "$OS")
+        [ -n "$INSTALL_DIR" ] || error "LOCALAPPDATA is not set: set PQVOLT_INSTALL_DIR"
+        if [ "$OS" = "windows" ] && [ ! -d "$INSTALL_DIR" ]; then
+            mkdir -p "$INSTALL_DIR" || error "Could not create ${INSTALL_DIR}"
+        fi
+    fi
 
     TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t pqvolt)
     trap 'rm -rf "$TMP_DIR"' EXIT
@@ -310,6 +338,9 @@ main() {
     on_path=$(command -v "$INSTALL_NAME" 2> /dev/null || true)
     if [ -z "$on_path" ]; then
         warn "${INSTALL_NAME} installed but not found in PATH. You may need to add ${INSTALL_DIR} to your PATH"
+        if [ "$OS" = "windows" ]; then
+            warn "For PowerShell and cmd too: add it to your user PATH (install.ps1 does that), or run install.ps1 instead"
+        fi
     elif [ "$(cd "$(dirname "$on_path")" && pwd -P)" != "$(cd "$INSTALL_DIR" && pwd -P)" ]; then
         warn "Another ${INSTALL_NAME} comes first in PATH: ${on_path}. Run ${installed}, or put ${INSTALL_DIR} before it in PATH"
     else

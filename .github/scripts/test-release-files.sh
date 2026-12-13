@@ -32,7 +32,7 @@ $BASH "$script" "$tmp/bin" "$tmp/up1" >/dev/null
 "$script" "$tmp/bin" "$tmp/up2" >/dev/null
 
 check "two runs give identical SHA256SUMS" cmp -s "$tmp/up1/SHA256SUMS" "$tmp/up2/SHA256SUMS"
-for a in "${assets[@]}" install.sh wolfpkcs11-NOTICE.txt nvolt-windows-amd64.exe nvolt-windows-arm64.exe; do
+for a in "${assets[@]}" install.sh install.ps1 wolfpkcs11-NOTICE.txt nvolt-windows-amd64.exe nvolt-windows-arm64.exe; do
   check "has $a" test -f "$tmp/up1/$a"
 done
 check "originals are copied, not moved" test -f "$tmp/bin/pqvolt-linux-amd64/pqvolt-linux-amd64"
@@ -40,6 +40,7 @@ check "windows alias is byte-identical" cmp -s "$tmp/up1/pqvolt-windows-arm64.ex
 check "no unix nvolt alias" test ! -e "$tmp/up1/nvolt-linux-amd64"
 check "install.sh is executable" test -x "$tmp/up1/install.sh"
 check "install.sh is this tree's" cmp -s install.sh "$tmp/up1/install.sh"
+check "install.ps1 is this tree's" cmp -s install.ps1 "$tmp/up1/install.ps1"
 # shellcheck source=build/pkcs11/versions.env
 source build/pkcs11/versions.env
 check "NOTICE names the pinned wolfSSL" grep -q "wolfSSL     ${WOLFSSL_TAG} " "$tmp/up1/wolfpkcs11-NOTICE.txt"

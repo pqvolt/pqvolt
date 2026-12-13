@@ -4,7 +4,7 @@
 # Builds the flat set of files a release publishes, plus its SHA256SUMS, from
 # what actions/download-artifact wrote (BINARIES_DIR/<name>/<name>; patterns
 # pqvolt-* and wolfpkcs11-*). Run from the repository root (it reads
-# install.sh and build/pkcs11/versions.env).
+# install.sh, install.ps1 and build/pkcs11/versions.env).
 #
 # Used by TWO jobs of release.yml, so their SHA256SUMS are byte-identical:
 #   attest          attests UPLOAD_DIR/SHA256SUMS (25.3: SHA256SUMS is attested)
@@ -14,7 +14,7 @@
 #
 # UPLOAD_DIR gets:
 #   - every file under BINARIES_DIR (flattened; a duplicate name is an error)
-#   - install.sh
+#   - install.sh and install.ps1 (the Windows PowerShell installer)
 #   - nvolt-windows-<arch>.exe: a byte-identical copy of each
 #     pqvolt-windows-<arch>.exe (the old download name keeps working)
 #   - wolfpkcs11-NOTICE.txt (GPLv2 notice for the standalone TPM modules)
@@ -47,6 +47,7 @@ done < <(find "$bin" -type f -print0)
 
 cp install.sh "$up/install.sh"
 chmod +x "$up/install.sh"
+cp install.ps1 "$up/install.ps1"
 
 # `nvolt` alias for Windows: install.sh symlinks nvolt -> pqvolt on unix, but a
 # Windows user downloads the .exe by hand, so publish an identical copy under

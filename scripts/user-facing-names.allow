@@ -22,6 +22,12 @@ install.sh :: ALIAS_NAME="nvolt" :: installs the nvolt alias next to pqvolt
 install.sh :: no pqvolt or nvolt asset :: pre-rename releases ship nvolt-<os>-<arch> assets
 install.sh :: the nvolt alias :: alias creation error
 install.sh :: \(nvolt works too\) :: tells the user the alias exists
+install.ps1 :: 'nvolt\.exe' :: installs the nvolt.exe alias copy next to pqvolt.exe (same as install.sh)
+install.ps1 :: nvolt-windows-\$Arch\.exe :: pre-rename releases ship nvolt-windows-<arch>.exe assets
+install.ps1 :: no pqvolt or nvolt asset :: pre-rename releases ship nvolt-<os>-<arch> assets
+install.ps1 :: the nvolt alias :: alias creation error
+install.ps1 :: \(nvolt works too\) :: tells the user the alias exists
+install.ps1 :: no nvolt alias :: KEEP: says that the dev install has no nvolt alias
 Makefile :: bin/nvolt :: the nvolt alias symlink of make build
 Makefile :: nvolt-alias :: make target for the alias symlink
 Makefile :: nvolt-se :: old make target name of the SE helper (alias target)

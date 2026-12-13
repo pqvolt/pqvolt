@@ -100,7 +100,9 @@ curl -fsSL https://raw.githubusercontent.com/pqvolt/pqvolt/dist/install.sh | sh
 ```
 
 The script picks the release asset for your OS and architecture, checks it against the release's `SHA256SUMS`,
-installs it as `pqvolt` in `/usr/local/bin` and adds `nvolt` as an alias (a symlink; a copy on Windows). On macOS it also
+installs it as `pqvolt` in `/usr/local/bin` and adds `nvolt` as an alias (a symlink). In Git Bash on Windows it installs
+`pqvolt.exe` and an `nvolt.exe` copy in `%LOCALAPPDATA%\Programs\pqvolt` instead, the folder `install.ps1` uses (per user,
+no administrator rights); add that folder to your `PATH`, or use `install.ps1`, which does it for you. On macOS it also
 installs `pqvolt-se`, the Secure Enclave helper, next to `pqvolt` (checked against the same `SHA256SUMS`; releases before
 1.0.25.3-rc1 have none, and the installer says so). It prints
 the version of the binary it just installed, and warns when another `pqvolt` comes first in your `PATH`. Release assets
@@ -111,12 +113,29 @@ carry GitHub build attestations; see [Verifying a release](SECURITY.md#verifying
 - `PQVOLT_INSTALL_DIR=<dir>` installs somewhere else.
 - `NVOLT_TAG` / `NVOLT_INSTALL_DIR` are accepted too; `PQVOLT_*` wins.
 
+On Windows without Git Bash, use `install.ps1` in PowerShell (Windows PowerShell 5.1 or PowerShell 7):
+
+```powershell
+irm https://raw.githubusercontent.com/pqvolt/pqvolt/dist/install.ps1 | iex
+```
+
+It does the same checks as `install.sh` (the asset for your architecture, also on Windows on Arm, checked against
+`SHA256SUMS`), installs `pqvolt.exe` and the `nvolt.exe` copy in `%LOCALAPPDATA%\Programs\pqvolt` (per user, no
+administrator rights, so `pqvolt self-update` can replace it later) and adds that folder to your user `PATH`. Set
+`$env:PQVOLT_TAG = 'dev'` (installs `pqvolt-dev.exe`, no `nvolt.exe`) or `$env:PQVOLT_INSTALL_DIR` before running it.
+
 Every release also carries its own `install.sh`. To install a release candidate or dev build with the installer from that
 release:
 
 ```bash
 curl -fsSL https://github.com/pqvolt/pqvolt/releases/download/dev/install.sh | PQVOLT_TAG=dev sh
 ```
+
+```powershell
+$env:PQVOLT_TAG = 'dev'; irm https://github.com/pqvolt/pqvolt/releases/download/dev/install.ps1 | iex
+```
+
+(Releases and dev builds made before `install.ps1` was added do not carry it: use `install.sh` from Git Bash there.)
 
 ### Updating
 
