@@ -338,7 +338,8 @@ func (c *Client) ListRepos() (string, error) {
 	return jsonString(out)
 }
 
-// RemoveRepo forgets repoID on this device: its unlocked keys, its trust
+// RemoveRepo forgets repoID on this device: its unlocked keys, its repo
+// token (SetRepoToken), its trust
 // store (both layouts and older location spellings: adding the repo again is
 // a first contact that asks for the vault ID again), its signing-seed copies,
 // the clone and the repos.json entry, in that order (the entry goes last, so
@@ -354,6 +355,7 @@ func (c *Client) RemoveRepo(repoID string) error {
 		return err
 	}
 	c.dropRepoKeys(r.ID)
+	c.dropRepoToken(r.URL)
 	dir := c.repoDir(r.ID)
 	for _, k := range []string{kindOrg, kindProject} {
 		sub := ""

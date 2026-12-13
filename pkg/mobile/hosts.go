@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
@@ -253,13 +254,9 @@ func (c *Client) SetHostToken(host, username, token string) error {
 	if isGitHub(h) {
 		return errors.New("the github.com token is the GitHub token setting, not a host token")
 	}
-	username = strings.TrimSpace(username)
-	token = strings.TrimSpace(token)
-	if strings.ContainsAny(username, ":") || hasControl(username) || len(username) > 256 {
-		return errors.New("invalid user name (no ':' or control characters)")
-	}
-	if hasControl(token) || strings.ContainsAny(token, " ") || len(token) > 4096 {
-		return errors.New("invalid token (no spaces or control characters)")
+	username, token, err = checkCred(username, token)
+	if err != nil {
+		return err
 	}
 	c.credMu.Lock()
 	defer c.credMu.Unlock()
@@ -272,6 +269,20 @@ func (c *Client) SetHostToken(host, username, token string) error {
 	}
 	c.hostCreds[h] = hostCred{username: username, token: token}
 	return nil
+}
+
+// checkCred trims and checks a token user name and token (SetHostToken,
+// SetRepoToken). Errors never quote either value.
+func checkCred(username, token string) (string, string, error) {
+	username = strings.TrimSpace(username)
+	token = strings.TrimSpace(token)
+	if strings.ContainsAny(username, ":") || hasControl(username) || len(username) > 256 {
+		return "", "", errors.New("invalid user name (no ':' or control characters)")
+	}
+	if hasControl(token) || strings.IndexFunc(token, unicode.IsSpace) >= 0 || len(token) > 4096 {
+		return "", "", errors.New("invalid token (no spaces or control characters)")
+	}
+	return username, token, nil
 }
 
 func hasControl(s string) bool {
@@ -297,9 +308,10 @@ func urlHost(raw string) string {
 	return h
 }
 
-// auth returns the credentials for repo URL raw: the GitHub token for
-// https://github.com, a host token for exactly its host, the repo's own
-// deploy key and pinned host key for an SSH URL, else nothing. Never for
+// auth returns the credentials for repo URL raw: the repo's own token
+// (SetRepoToken) for exactly that https repo, else the GitHub token for
+// https://github.com or a host token for exactly its host; the repo's own
+// deploy key and pinned host key for an SSH URL; else nothing. Never for
 // http:// or another scheme.
 func (c *Client) auth(raw string) transport.AuthMethod {
 	if isSSHURL(raw) {
@@ -309,6 +321,9 @@ func (c *Client) auth(raw string) transport.AuthMethod {
 	h := urlHost(raw)
 	if h == "" {
 		return nil
+	}
+	if a := c.repoAuth(raw, h); a != nil {
+		return a
 	}
 	if h == githubHost {
 		if c.token == "" {
@@ -334,6 +349,9 @@ func (c *Client) tokenLabel(raw string) string {
 		return sshKeyLabel
 	}
 	h := urlHost(raw)
+	if h != "" && c.hasRepoTokenFor(raw) {
+		return "repo token for " + repoTokenKey(raw)
+	}
 	if h == "" || h == githubHost {
 		return "GitHub token"
 	}
@@ -342,9 +360,11 @@ func (c *Client) tokenLabel(raw string) string {
 
 // hostAuth is HTTP Basic auth bound to one host: SetAuth adds the header only
 // to https requests for that exact host, whatever URL go-git builds the
-// request for (a second line behind go-git's redirect stripping).
+// request for (a second line behind go-git's redirect stripping). A repo
+// token (path set) is also bound to that repo's path on the host.
 type hostAuth struct {
 	host     string
+	path     string // repo token only: the repo's path without ".git" ("" = any path)
 	username string
 	token    string
 }
@@ -354,6 +374,9 @@ func (a *hostAuth) SetAuth(r *http.Request) {
 		return
 	}
 	if h, err := NormalizeHost(r.URL.Host); err != nil || h != a.host {
+		return
+	}
+	if a.path != "" && !underRepoPath(r.URL.Path, a.path) {
 		return
 	}
 	r.SetBasicAuth(a.username, a.token)
