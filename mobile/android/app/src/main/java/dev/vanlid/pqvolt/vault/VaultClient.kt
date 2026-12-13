@@ -21,6 +21,14 @@ interface VaultClient {
      * removes it. In memory only: set again for every new Client.
      */
     fun setHostToken(host: String, username: String, token: String)
+    /**
+     * rc2: the token Go sends for ONE https repo ([repo] = the URL ListRepos returns), before the host token;
+     * [username] "" = the host's default, [token] "" removes it. Go refuses SSH URLs. In memory only: set again
+     * for every new Client.
+     */
+    fun setRepoToken(repo: String, username: String, token: String)
+    /** Whether [repo] has a token in this Client (never the value). */
+    fun hasRepoToken(repo: String): Boolean
     fun listRepos(): String
     fun listProjects(repoId: String): String
     fun listEnvs(repoId: String, project: String): String
@@ -423,6 +431,8 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
     override fun addRepo(url: String, vaultId: String?): String =
         if (vaultId.isNullOrEmpty()) c.addRepo(url) else c.addRepoWithVault(url, vaultId)
     override fun setHostToken(host: String, username: String, token: String) = c.setHostToken(host, username, token)
+    override fun setRepoToken(repo: String, username: String, token: String) = c.setRepoToken(repo, username, token)
+    override fun hasRepoToken(repo: String): Boolean = c.hasRepoToken(repo)
     override fun listRepos(): String = c.listRepos()
     override fun listProjects(repoId: String): String = c.listProjects(repoId)
     override fun listEnvs(repoId: String, project: String): String = c.listEnvs(repoId, project)

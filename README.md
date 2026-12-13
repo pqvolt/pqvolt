@@ -867,6 +867,9 @@ Face ID/Touch ID unlocks it.
   `main` (or the branch picked), so the token needs write access; then Join adds the phone. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
   gitlab.com has a CI check of its own that runs once its test account is set up; Bitbucket is expected to work but is
   not tested yet.
+- Per-repo tokens: Android Settings > "Token for one repo" lists the `https://` repos (set / not set, never the value).
+  That token is used for that repo only, before the host token (github.com: the GitHub token); without one the host
+  token is used. A fine-grained token limited to that one repo is the safest. Removing the repo removes its token.
 - SSH deploy keys (core in place; the app screens follow): add a repo by an SSH URL (`git@<host>:<owner>/<repo>.git`
   or `ssh://git@<host>[:port]/<owner>/<repo>.git`) instead of a token. The app makes an Ed25519 key for that one repo
   (one key per repo: GitHub refuses the same deploy key on two repos), shows its public key (comment
