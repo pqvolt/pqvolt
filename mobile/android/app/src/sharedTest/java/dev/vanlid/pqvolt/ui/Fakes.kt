@@ -19,6 +19,7 @@ import dev.vanlid.pqvolt.vault.OtpEntry
 import dev.vanlid.pqvolt.vault.OtpIcon
 import dev.vanlid.pqvolt.vault.SshKeyPair
 import dev.vanlid.pqvolt.vault.MemSshKeyStore
+import dev.vanlid.pqvolt.vault.MemRepoTokenStore
 import dev.vanlid.pqvolt.vault.VaultClient
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -123,6 +124,17 @@ class FakeVaultClient : VaultClient {
         if (token.isNotEmpty() && token == refuseHostToken) throw Exception("invalid token (no spaces or control characters)")
         hostTokenCalls += "$host|$username|$token"
     }
+    /** SetRepoToken calls in order ("repo|user|token"); Go refuses SSH URLs and [refuseRepoToken] like a bad token. */
+    val repoTokenCalls = mutableListOf<String>()
+    val repoTokensSet = mutableMapOf<String, String>()
+    var refuseRepoToken: String? = null
+    override fun setRepoToken(repo: String, username: String, token: String) {
+        if (!repo.startsWith("https://")) throw Exception("an SSH repo URL uses its deploy key (SetSSHKey), not a token")
+        if (token.isNotEmpty() && token == refuseRepoToken) throw Exception("invalid token (no spaces or control characters)")
+        repoTokenCalls += "$repo|$username|$token"
+        if (token.isEmpty()) repoTokensSet.remove(repo) else repoTokensSet[repo] = token
+    }
+    override fun hasRepoToken(repo: String) = repo in repoTokensSet
     override fun listRepos() = repos
     override fun listProjects(repoId: String): String { requireTrusted(repoId); return projects }
     override fun listEnvs(repoId: String, project: String): String { requireTrusted(repoId); return envs }
@@ -722,6 +734,7 @@ class FakeVaultClient : VaultClient {
         val list = org.json.JSONArray(repos)
         val kept = org.json.JSONArray()
         for (i in 0 until list.length()) if (list.getJSONObject(i).getString("id") != repoId) kept.put(list.getJSONObject(i))
+        for (i in 0 until list.length()) list.getJSONObject(i).takeIf { it.getString("id") == repoId }?.let { repoTokensSet.remove(it.getString("url")) }
         repos = kept.toString()
         signedRepos.remove(repoId)
         unlocked.removeAll { it.startsWith("$repoId/") }
@@ -898,6 +911,7 @@ class Harness(
     naming: Naming = FakeNaming(),
     val hostTokens: MemHostTokenStore = MemHostTokenStore(),
     val sshKeys: MemSshKeyStore = MemSshKeyStore(),
+    val repoTokens: MemRepoTokenStore = MemRepoTokenStore(),
     /** Settings > Check for updates; null = the unavailable default (UpdateFakes.kt has the fakes). */
     updates: UpdateState? = null,
     /** Settings > Lock app (rc1 A11); null = off (AppLock.disabled). */
@@ -914,6 +928,7 @@ class Harness(
         ids = ids,
         hostTokens = hostTokens,
         sshKeys = sshKeys,
+        repoTokens = repoTokens,
         naming = naming,
         main = Dispatchers.Unconfined,
         io = io,

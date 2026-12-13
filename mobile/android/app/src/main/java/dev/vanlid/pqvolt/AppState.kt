@@ -19,6 +19,9 @@ import dev.vanlid.pqvolt.vault.GoNaming
 import dev.vanlid.pqvolt.vault.GrantInfo
 import dev.vanlid.pqvolt.vault.HostToken
 import dev.vanlid.pqvolt.vault.HostTokenStore
+import dev.vanlid.pqvolt.vault.MemRepoTokenStore
+import dev.vanlid.pqvolt.vault.RepoToken
+import dev.vanlid.pqvolt.vault.RepoTokenStore
 import dev.vanlid.pqvolt.vault.KeyStatus
 import dev.vanlid.pqvolt.vault.MachineIdStore
 import dev.vanlid.pqvolt.vault.Naming
@@ -250,6 +253,8 @@ class AppState(
     val appLock: AppLock = AppLock.disabled(main, io),
     /** rc2 K: the deploy keys of the SSH repos (encrypted at rest). */
     private val sshKeys: SshKeyStore = MemSshKeyStore(),
+    /** rc2: per-repo https tokens (encrypted at rest), used before the host token for that repo only. */
+    private val repoTokens: RepoTokenStore = MemRepoTokenStore(),
     /** K2: "release" or "dev", the build's family (the same value the update check uses): which signed data Go trusts. */
     private val appFamily: String = "release",
     /** The app's build number (decimal, "" = unknown): kept release data is used only when newer. */
@@ -279,6 +284,9 @@ class AppState(
     /** Join screen: the name to prefill (Go SuggestMachineName). */
     var suggestedName by mutableStateOf<String?>(null); private set
     var hasToken by mutableStateOf(false); private set
+
+    /** rc2: https repos with their own token in the running Client: repo URL to user name ("" = host default); never the token. */
+    var repoTokenUsers by mutableStateOf<Map<String, String>>(emptyMap()); private set
 
     /** Hosts with a stored token (Settings list): host to user name; never the token. */
     var hosts by mutableStateOf<List<Pair<String, String>>>(emptyList()); private set
@@ -1029,6 +1037,22 @@ class AppState(
      */
     private suspend fun newClient(token: String): VaultClient {
         val c = withContext(io) { clientFactory(token) }
+        applyStored(c)
+        return c
+    }
+
+    /**
+     * What Go keeps in memory only, set again on EVERY new Client (start, a new GitHub token, the foreground token
+     * reload): host tokens, per-repo tokens, SSH deploy keys and the app family.
+     */
+    private suspend fun applyStored(c: VaultClient) {
+        applyHostTokens(c)
+        applyRepoTokens(c)
+        applySshKeys(c)
+        runCatching { withContext(io) { c.setAppFamily(appFamily, appBuild) } }
+    }
+
+    private suspend fun applyHostTokens(c: VaultClient) {
         val stored = try {
             withContext(io) { hostTokens.list() }
         } catch (e: HardwareUnavailable) {
@@ -1047,9 +1071,66 @@ class AppState(
             }
         }
         hosts = applied.map { it.host to it.username }
-        applySshKeys(c)
-        runCatching { withContext(io) { c.setAppFamily(appFamily, appBuild) } }
-        return c
+    }
+
+    /** Every stored repo token; one Go refuses (or that cannot be read) is skipped and reported, the others still apply. */
+    private suspend fun applyRepoTokens(c: VaultClient) {
+        val stored = try {
+            withContext(io) { repoTokens.list() }
+        } catch (e: HardwareUnavailable) {
+            throw e
+        } catch (e: Exception) {
+            message = UiMessage("The stored repo tokens could not be read: add them again", UiMessage.Kind.ERROR)
+            emptyList()
+        }
+        val applied = stored.filter { t ->
+            try {
+                withContext(io) { c.setRepoToken(t.url, t.username, t.token) }
+                true
+            } catch (e: Exception) {
+                message = UiMessage("The stored token for ${t.url} was not used: ${e.message}", UiMessage.Kind.ERROR)
+                false
+            }
+        }
+        repoTokenUsers = applied.associate { it.url to it.username }
+    }
+
+    /**
+     * Settings > Token for one repo (https repos only): Go checks the token first, then it is stored
+     * (StrongBox-encrypted) for [url] only. [username] "" = the host's default. Replaces an earlier token.
+     */
+    fun saveRepoToken(url: String, username: String, token: String) = launchOp {
+        val c = requireClient()
+        val t = RepoToken(url, username.trim(), token.trim())
+        withContext(io) {
+            c.setRepoToken(t.url, t.username, t.token)
+            try {
+                repoTokens.save(t)
+            } catch (e: Exception) {
+                // not stored: the running Client must not keep it either (it would be gone after a restart)
+                runCatching { c.setRepoToken(t.url, "", "") }
+                throw e
+            }
+        }
+        repoTokenUsers = repoTokenUsers + (t.url to t.username)
+        message = UiMessage("Token for ${t.url} saved. Sync uses it.", UiMessage.Kind.INFO)
+    }
+
+    /** Settings: forget [url]'s own token (on this phone and in the running Client); the host token is used again. */
+    fun removeRepoToken(url: String) = launchOp {
+        dropRepoToken(url)
+        message = UiMessage("Token for $url removed", UiMessage.Kind.INFO)
+    }
+
+    /** Only an https repo can have its own token (Go refuses SSH URLs): Settings lists these only. */
+    fun isHttpsRepo(url: String): Boolean = url.startsWith("https://")
+
+    private suspend fun dropRepoToken(url: String) {
+        withContext(io) {
+            repoTokens.remove(url)
+            client?.setRepoToken(url, "", "")
+        }
+        repoTokenUsers = repoTokenUsers - url
     }
 
     /** The repo screen's Sync, also offered in the header of the screens below it (no fingerprint). */
@@ -2300,15 +2381,17 @@ class AppState(
     fun removeRepo(repoId: String) = launchOp(repoId) {
         val c = requireClient()
         val mid = withContext(io) { ids.load(repoId) }
-        val sshUrl = repos.firstOrNull { it.id == repoId }?.url
+        val url = repos.firstOrNull { it.id == repoId }?.url
         withContext(io) { c.removeRepo(repoId) }
-        if (sshUrl != null) dropSshKey(sshUrl) // an SSH repo's deploy key goes with it
+        if (url != null) dropSshKey(url) // an SSH repo's deploy key goes with it
         val others = repos.map { it.id }.filter { it != repoId }
         withContext(io) {
             blobs.remove(repoId)
             ids.remove(repoId)
             if (mid != null && others.none { ids.load(it) == mid }) device.deleteSealer(mid)
         }
+        // rc2: and an https repo's own token (Go's RemoveRepo already cleared its copy); a failed delete is reported
+        if (url != null && isHttpsRepo(url)) dropRepoToken(url)
         leave()
         stack.clear()
         stack.add(Screen.Repos)
@@ -2357,8 +2440,7 @@ class AppState(
             }
             unlocked = emptySet()
             dropSecrets()
-            runCatching { applySshKeys(fresh) }
-            runCatching { withContext(io) { fresh.setAppFamily(appFamily, appBuild) } }
+            runCatching { applyStored(fresh) }
             client = fresh
             withContext(io) { old.lock() }
             hasToken = true

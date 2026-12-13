@@ -46,6 +46,7 @@ class NvoltApplication : Application() {
             appFamily = AppIdentity.fromBuildConfig().family,
             appBuild = AppIdentity.fromBuildConfig().build,
             sshKeys = dev.vanlid.pqvolt.hw.StrongBoxSshKeyStore(File(filesDir, "ssh-keys")),
+            repoTokens = dev.vanlid.pqvolt.hw.StrongBoxRepoTokenStore(File(filesDir, "repo-tokens")),
             updates = UpdateState(
                 updater = GoAppUpdater(cacheDir.path),
                 installer = PackageInstallerApkInstaller(this),

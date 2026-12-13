@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -117,6 +118,15 @@ class SecretFieldsTest {
         rule.onNodeWithText("Repo URL").performTextInput("https://GitLab.com/acme/vault.git")
         rule.onNodeWithText("Add repo").performClick()
         assertSecretField("Host token")
+    }
+
+    @Test
+    fun repoTokenFieldIsSecret() {
+        show(joined())
+        click("Settings")
+        rule.onNodeWithText("Add token").performScrollTo().performClick()
+        field("Repo token").performScrollTo()
+        assertSecretField("Repo token")
     }
 
     @Test

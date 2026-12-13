@@ -46,6 +46,32 @@ interface HostTokenStore {
     fun delete(host: String)
 }
 
+/**
+ * rc2: a token for ONE https repo, keyed by the repo URL as ListRepos returns it (Go's SetRepoToken key). Go uses it
+ * before the host token for that repo only. [username] "" = the host's default. [token] never appears in [toString].
+ */
+class RepoToken(val url: String, val username: String, val token: String) {
+    override fun toString(): String = "RepoToken(url=$url, username=$username, token=<hidden>)"
+}
+
+/** Per-repo tokens, one per repo URL, encrypted at rest. */
+interface RepoTokenStore {
+    /** Every readable token. */
+    fun list(): List<RepoToken>
+    /** Adds or replaces the token of [t].url. */
+    fun save(t: RepoToken)
+    /** Forgets [url]'s token (Remove token, Remove repo); a missing one is fine. */
+    fun remove(url: String)
+}
+
+/** Memory only (tests and the default of callers without per-repo tokens). */
+class MemRepoTokenStore(vararg initial: RepoToken) : RepoTokenStore {
+    val tokens = linkedMapOf<String, RepoToken>().apply { initial.forEach { put(it.url, it) } }
+    override fun list() = tokens.values.toList()
+    override fun save(t: RepoToken) { tokens[t.url] = t }
+    override fun remove(url: String) { tokens.remove(url) }
+}
+
 /** One file per repo in app-private storage, written atomically. */
 class FileBlobStore(private val dir: File) : BlobStore {
     private fun file(repoId: String): File = repoFile(dir, repoId, ".sealed")
