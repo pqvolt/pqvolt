@@ -166,7 +166,10 @@ on the maintainer's signing machine, not on GitHub; `pqvolt-dev` trusts only the
 The public keys are compiled into the binary. The signature is checked before `release.json` is read; then that it
 belongs to that release, then the downloaded binary's size and sha256. Releases are read newest first: a bad signature
 on the newest one stops the update (nothing older is tried); an older release with a bad signature, below one that
-verified, is only listed as skipped. See [Verifying a release](SECURITY.md#verifying-a-release).
+verified, is only listed as skipped. After a release-key rotation, when the newest release is signed by a key this
+binary does not trust, `self-update` takes the newest older release (of up to 10 below it) that is signed by a key it
+does trust and is newer than itself, with the same checks, and says so; run it again to go on from there. If there is
+none, it refuses: reinstall with `install.sh`. See [Verifying a release](SECURITY.md#verifying-a-release).
 
 It downloads the build of the same platform and variant as the running binary (`pqvolt-<os>-<arch>`, `-no-pkcs11-static`
 or `-tpm-static`) and replaces the binary in place (a symlink such as the `nvolt` alias is followed; on Windows the
