@@ -1238,69 +1238,12 @@ jobs:
       # (repairs the launcher/SystemUI if not), then runs the tests; a failed
       # first attempt is retried once with a ::warning:: and its reports and
       # device focus state kept (uploaded below).
-      # R-R10: AVD snapshot cache. A cached AVD with a quick-boot snapshot
-      # saves the cold boot. Key: AVD parameters + the runner image version +
-      # the preinstalled emulator revision (a newer emulator cannot load an
-      # older snapshot, and would cold boot anyway). Default-safe: the main
-      # step below boots from the snapshot only when the cache hit or the
-      # generation step succeeded; any other case (miss + failed generation)
-      # runs exactly the old way (new AVD, -no-snapshot). The window-focus
-      # probe in android-emulator-tests.sh runs either way.
-      - name: AVD cache key
-        id: avd-key
-        run: |
-          rev=$(sed -n 's/^Pkg.Revision=//p' "${ANDROID_HOME:-/nonexistent}/emulator/source.properties" 2>/dev/null | head -1 || true)
-          echo "key=avd-v1-api34-x86_64-google_apis-pixel_6-${ImageVersion:-unknown}-emu${rev:-unknown}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the AVD snapshot
-        id: avd-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: ${{ steps.avd-key.outputs.key }}
-
-      # Miss: boot once without -no-snapshot, so the emulator saves a
-      # quick-boot snapshot on exit. A failure here never fails the job.
-      - name: Create the AVD and its snapshot (cache miss)
-        id: avd-gen
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "AVD snapshot generated"
-
-      - name: Save the AVD snapshot
-        if: steps.avd-cache.outputs.cache-hit != 'true' && steps.avd-gen.outcome == 'success'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: ${{ steps.avd-key.outputs.key }}
-
-      - name: Boot mode
-        id: avd
-        env:
-          HIT: ${{ steps.avd-cache.outputs.cache-hit }}
-          GEN: ${{ steps.avd-gen.outcome }}
-        run: |
-          if [ "$HIT" = true ] || [ "$GEN" = success ]; then
-            echo "snapshot=true" >> "$GITHUB_OUTPUT"
-            echo "AVD: quick boot from the snapshot (cache hit=${HIT:-false}, generated=$GEN)"
-          else
-            echo "snapshot=false" >> "$GITHUB_OUTPUT"
-            echo "AVD: new AVD, no snapshot (as before the cache)"
-          fi
-
+      # R-R10 (AVD snapshot cache) was tried in rc2 CI run 3 and REVERTED: the
+      # first run that restored the cache (hit) failed two heavy real-core
+      # tests (RealCoreTest signedNewEnvironmentImportRotateOnRealCore, then
+      # signedVouchAndGrantWithTheCodeOnRealCore on the retry: Compose waits
+      # of 20 s), while every run without the cache passes. It only saves boot
+      # time, so the job boots a fresh AVD with -no-snapshot as before.
       - name: connectedDebugAndroidTest (emulator API 34, x86_64)
         id: emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -1309,8 +1252,8 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          force-avd-creation: ${{ steps.avd.outputs.snapshot != 'true' }}
-          emulator-options: -no-window ${{ steps.avd.outputs.snapshot == 'true' && '-no-snapshot-save' || '-no-snapshot' }} -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          force-avd-creation: true
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           working-directory: mobile/android
           script: ../../scripts/android-emulator-tests.sh --no-daemon -Pnvolt.aar="$RUNNER_TEMP/nvoltcore.aar"
