@@ -40,16 +40,16 @@ check() {
 	if [ "$got" = "$expect " ]; then echo "ok   $name"; else echo "FAIL $name: got '$got' want '$expect'"; fail=1; fi
 }
 
-T="go=true mobile=true ci=true"
-check go-only "cmd/main.go" pull_request "go=true mobile=false ci=false"
-check go-mod "go.mod" pull_request "go=true mobile=true ci=false"
-check wolf-build "build/pkcs11/build-module.sh" push "go=true mobile=false ci=false"
-check testdata "internal/cli/testdata/g.txt" pull_request "go=true mobile=false ci=false"
-check mobile-only "mobile/android/App.kt" pull_request "go=false mobile=true ci=false"
-check mobile-deps "pkg/core/a.go" pull_request "go=true mobile=true ci=false"
-check pkg-mobile "pkg/mobile/m.go" push "go=true mobile=true ci=false"
-check docs-only "docs/a.md README.md" pull_request "go=false mobile=false ci=false"
-check unknown-file "Makefile" pull_request "go=true mobile=false ci=false"
+T="go=true mobile=true ci=true install=true"
+check go-only "cmd/main.go" pull_request "go=true mobile=false ci=false install=false"
+check go-mod "go.mod" pull_request "go=true mobile=true ci=false install=false"
+check wolf-build "build/pkcs11/build-module.sh" push "go=true mobile=false ci=false install=false"
+check testdata "internal/cli/testdata/g.txt" pull_request "go=true mobile=false ci=false install=false"
+check mobile-only "mobile/android/App.kt" pull_request "go=false mobile=true ci=false install=false"
+check mobile-deps "pkg/core/a.go" pull_request "go=true mobile=true ci=false install=false"
+check pkg-mobile "pkg/mobile/m.go" push "go=true mobile=true ci=false install=false"
+check docs-only "docs/a.md README.md" pull_request "go=false mobile=false ci=false install=false"
+check unknown-file "Makefile" pull_request "go=true mobile=false ci=false install=false"
 check workflow "$(printf '.github/workflows/ci.yml')" pull_request "$T"
 check script "scripts/x.sh" push "$T"
 check ios-script "scripts/ios-build.sh" pull_request "$T"
@@ -58,7 +58,22 @@ check unknown-range-zero "mobile/android/App.kt" push "$T" false branch 00000000
 check bad-range "cmd/main.go" pull_request "$T" false branch deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 check dispatch "docs/a.md" workflow_dispatch "$T"
 check tag "docs/a.md" push "$T" true tag
-check ready-pr "docs/a.md" pull_request "$T" true
+# A ready PR (HEAVY=true) runs what its paths select (user ruling 2026-12-13).
+check ready-pr-docs "docs/a.md" pull_request "go=false mobile=false ci=false install=false" true
+check ready-pr-go "cmd/main.go" pull_request "go=true mobile=false ci=false install=false" true
+# Installers: checks + the installers job only.
+check install-ps1 "install.ps1" pull_request "go=false mobile=false ci=false install=true"
+check install-sh-and-tests "install.sh scripts/test-install.sh scripts/test-install.ps1" pull_request "go=false mobile=false ci=false install=true" true
+# Files only the checks job runs: checks alone.
+check release-workflow ".github/workflows/release.yml" pull_request "go=false mobile=false ci=true install=false" true
+check release-script ".github/scripts/release-files.sh .github/scripts/test-release-files.sh" pull_request "go=false mobile=false ci=true install=false"
+check names-check "scripts/check-user-facing-names.sh scripts/user-facing-names.allow" pull_request "go=false mobile=false ci=true install=false"
+check install-plus-release "install.ps1 .github/scripts/release-files.sh README.md" pull_request "go=false mobile=false ci=true install=true"
+# Fail open: ci.yml, the actions, the gate scripts, unlisted scripts.
+check go-setup-action ".github/actions/go-setup/action.yml" pull_request "$T"
+check gate-script ".github/scripts/ci-only.sh" pull_request "$T"
+check smoke-script "scripts/test-smoke.sh" pull_request "$T"
+check install-plus-ci-yml "install.ps1 .github/workflows/ci.yml" pull_request "$T"
 
 # pull_request synchronize: only the pushed range (BEFORE..AFTER) counts, not the
 # whole PR. PR = base -> code commit (cmd/main.go) -> pushed docs commit.
@@ -70,22 +85,53 @@ sync() {
 git checkout -q -B pr "$base"
 echo code >>cmd/main.go && git add -A && git commit -qm code && code=$(git rev-parse HEAD)
 echo doc >>docs/a.md && git add -A && git commit -qm doc && doc=$(git rev-parse HEAD)
-sync sync-docs-on-code-pr "$code" "$doc" "go=false mobile=false ci=false"
-sync sync-code-push "$base" "$code" "go=true mobile=false ci=false"
+sync sync-docs-on-code-pr "$code" "$doc" "go=false mobile=false ci=false install=false"
+sync sync-code-push "$base" "$code" "go=true mobile=false ci=false install=false"
 sync sync-forced-gone deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$doc" "$T"
-sync sync-zero-before 0000000000000000000000000000000000000000 "$doc" "go=true mobile=false ci=false"
+sync sync-zero-before 0000000000000000000000000000000000000000 "$doc" "go=true mobile=false ci=false install=false"
 # HEAD is GitHub's merge commit: a base-branch change in it must not count.
 echo merged >>mobile/android/App.kt && git add -A && git commit -qm fake-merge
-sync sync-ignores-merge-head "$code" "$doc" "go=false mobile=false ci=false"
+sync sync-ignores-merge-head "$code" "$doc" "go=false mobile=false ci=false install=false"
 # opened/reopened (no ACTION=synchronize) keep the whole PR diff.
 got=$(EVENT=pull_request ACTION=opened HEAVY=false BASE=$base BEFORE=$code AFTER=$doc GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
-if [ "$got" = "go=true mobile=true ci=false " ]; then echo "ok   opened-whole-pr"; else echo "FAIL opened-whole-pr: got '$got'"; fail=1; fi
+if [ "$got" = "go=true mobile=true ci=false install=false " ]; then echo "ok   opened-whole-pr"; else echo "FAIL opened-whole-pr: got '$got'"; fail=1; fi
 
 # GITHUB_OUTPUT is appended to when set.
 git checkout -q -B t "$base"
 echo x >>cmd/main.go && git add -A && git commit -qm out
 EVENT=pull_request BASE=$base HEAVY=false GITHUB_OUTPUT="$tmp/out" sh "$script" >/dev/null
-if [ "$(tr '\n' ' ' <"$tmp/out")" = "go=true mobile=false ci=false " ]; then echo "ok   github-output"; else echo "FAIL github-output"; fail=1; fi
+if [ "$(tr '\n' ' ' <"$tmp/out")" = "go=true mobile=false ci=false install=false " ]; then echo "ok   github-output"; else echo "FAIL github-output"; fail=1; fi
+
+# Drift guard on the real tree (user ruling 2026-12-13, "option 3"): a file
+# ci-changed.sh treats as CHECKS-ONLY must not be named by any job of ci.yml
+# except `checks`, by .github/actions/**, or by a fail-open script. Comment
+# lines do not count; testdata files are covered by their test-*.sh. Not
+# scanned: ci-changed.sh and this test (they name every class on purpose).
+# One exemption: `--signer-workflow .../release.yml` (windows-tpm-probe checks
+# the attestation of an artifact release.yml built earlier; it never runs it).
+repo=$(cd "$here/.." && pwd)
+nonchecks="$tmp/nonchecks.txt"
+{
+	awk '/^  [A-Za-z0-9_-]+:$/ { job = $1 } job != "checks:" { print }' "$repo/.github/workflows/ci.yml"
+	git -C "$repo" ls-files .github/actions | while IFS= read -r a; do cat "$repo/$a"; done
+} | grep -v '^[[:space:]]*#' | grep -v -- '--signer-workflow' >"$nonchecks"
+classes=$(cd "$repo" && git ls-files .github scripts | CI_CHANGED_CLASSIFY=1 xargs sh "$script")
+echo "$classes" | sed -n 's/: ci all$//p' | while IFS= read -r f; do
+	case "$f" in .github/workflows/ci.yml | .github/scripts/ci-changed.sh | scripts/test-ci-changed.sh) continue ;; esac
+	grep -v '^[[:space:]]*#' "$repo/$f" | grep -v -- '--signer-workflow' >>"$nonchecks" 2>/dev/null || true
+done
+n=0 drift=0
+for f in $(echo "$classes" | sed -n 's/: ci$//p'); do
+	case "$f" in */testdata/*) continue ;; esac
+	n=$((n + 1))
+	name=$(basename "$f")
+	if grep -qF "$name" "$nonchecks"; then
+		echo "FAIL drift: CHECKS-ONLY $f is named outside the checks job:"
+		grep -nF "$name" "$nonchecks" | head -3
+		drift=1 fail=1
+	fi
+done
+if [ "$drift" = 1 ]; then :; elif [ "$n" -gt 10 ]; then echo "ok   drift ($n CHECKS-ONLY files, none named outside checks)"; else echo "FAIL drift: only $n CHECKS-ONLY files found (classify broken?)"; fail=1; fi
 
 # .github/scripts/ci-only.sh (the `only` dispatch input): checkonly NAME "ENV..." EXPECTED-SUBSTRING
 only="$here/../.github/scripts/ci-only.sh"
@@ -177,6 +223,19 @@ checkonly mac-switched-off "$P MAC_RUNNER=off MAC_RUNNER_SEEN=999700" 'mac_runne
 checkonly mac-no-seen "$P MAC_RUNNER=on" 'mac_runner=macos-latest'
 checkonly mac-bad-seen "$P MAC_RUNNER=on MAC_RUNNER_SEEN=-5" 'mac_runner=macos-latest'
 checkonly mac-future-seen "$P MAC_RUNNER=on MAC_RUNNER_SEEN=9999999" 'mac_runner=macos-latest'
+# install / ci (user ruling 2026-12-13, "option 3"): checks alone, or checks + installers.
+checkonly ci-only-checks "EVENT=pull_request GO=false MOBILE=false CI=true INSTALL=false HEAVY=true" "run_checks=true run_unit=false run_softhsm=false run_build_tags=false run_native=false run_swtpm=false run_tpm2=false run_probe=false run_android=false run_ios=false run_emulator=false run_ios_ui=false"
+checkonly ci-only-no-installers "EVENT=pull_request GO=false MOBILE=false CI=true INSTALL=false HEAVY=true" "run_gitlab=false run_installers=false"
+checkonly install-only "EVENT=pull_request GO=false MOBILE=false CI=false INSTALL=true HEAVY=true" "run_checks=true run_unit=false run_softhsm=false run_build_tags=false run_native=false"
+checkonly install-only-runs "EVENT=pull_request GO=false MOBILE=false CI=false INSTALL=true HEAVY=true" 'run_forgejo=false run_gitlab=false run_installers=true install_os=["windows-latest","windows-11-arm"]'
+checkonly nothing "EVENT=pull_request GO=false MOBILE=false CI=false INSTALL=false HEAVY=true" "run_checks=false"
+checkonly go-no-installers "EVENT=pull_request GO=true MOBILE=false CI=false INSTALL=false HEAVY=true" "run_installers=false"
+checkonly install-unset-follows-go "EVENT=push GO=true MOBILE=true HEAVY=true" "run_installers=true"
+checkonly install-dispatch-all "$D INSTALL=true" "run_installers=true"
+checkonly install-group "$D ONLY=install" "run_checks=false run_unit=false"
+checkonly install-group-runs "$D ONLY=install" "run_installers=true"
+checkonly install-not-go "$D ONLY=go" "run_installers=false"
+checkonly install-pc "$P $PCON HEAD_REPO=pqvolt/pqvolt INSTALL=true" 'install_os=["vanlid-pc-windows","windows-11-arm"]'
 checkonly unknown "$D ONLY=fast,bogus" "unknown group 'bogus'"
 checkonly injection "$D ONLY=fast;id" "invalid group name"
 checkonly empty-item "$D ONLY=fast,,ios" "invalid group name"
