@@ -40,7 +40,7 @@ final class NvoltUITests: XCTestCase {
     /// Scrolls the list up until `element` is on screen (List rows below the
     /// fold are not created yet; the Grant list is longer than a phone screen).
     private func scrollTo(_ element: XCUIElement) {
-        for _ in 0..<4 where !(element.exists && element.isHittable) { app.swipeUp() }
+        app.scrollClear(element)
     }
 
     /// Repos -> repo -> project -> environment -> keys of the fake test vault.
@@ -233,7 +233,7 @@ final class NvoltUITests: XCTestCase {
         XCTAssertTrue(repo.waitForExistence(timeout: timeout))
         // Settings grew an "Other git hosts" section (25.3): License can be below the fold.
         let license = app.buttons["licenseLink"]
-        for _ in 0..<3 where !(license.exists && license.isHittable) { app.swipeUp() }
+        app.scrollClear(license)
         tap(license)
         let text = app.staticTexts["licenseText"]
         XCTAssertTrue(text.waitForExistence(timeout: timeout))

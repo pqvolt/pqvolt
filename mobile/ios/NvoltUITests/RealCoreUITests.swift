@@ -140,11 +140,11 @@ final class RealCoreUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Review rewrite"].waitForExistence(timeout: timeout))
         XCTAssertTrue(app.staticTexts[fixture.rewrite_branch].waitForExistence(timeout: timeout))
         let dropped = app.staticTexts[fixture.rewrite_dropped]
-        for _ in 0..<4 where !(dropped.exists && dropped.isHittable) { app.swipeUp() }
+        app.scrollClear(dropped)
         XCTAssertTrue(dropped.exists, "Go's dropped commit \(fixture.rewrite_dropped)")
         XCTAssertFalse(app.staticTexts["rewriteDiscardText"].exists, "nothing local to discard")
         let cancel = app.buttons["cancelRewriteButton"]
-        for _ in 0..<4 where !(cancel.exists && cancel.isHittable) { app.swipeUp() }
+        app.scrollClear(cancel)
         cancel.tap()
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                                object: app.buttons["acceptRewriteButton"])
@@ -154,7 +154,7 @@ final class RealCoreUITests: XCTestCase {
         tap(app.buttons["reviewRewriteButton"])
         let accept = app.buttons["acceptRewriteButton"]
         XCTAssertTrue(accept.waitForExistence(timeout: timeout))
-        for _ in 0..<4 where !(accept.exists && accept.isHittable) { app.swipeUp() }
+        app.scrollClear(accept)
         accept.tap()
         waitLabel(message, "Now following the rewritten history of \(fixture.rewrite_branch)")
         XCTAssertFalse(app.buttons["reviewRewriteButton"].exists)
@@ -191,7 +191,7 @@ final class RealCoreUITests: XCTestCase {
         XCTAssertTrue(message.label.hasSuffix("and pushed. Grant other machines on its Grant screen."), message.label)
 
         let link = app.buttons["importDotEnvLink"]
-        for _ in 0..<3 where !(link.exists && link.isHittable) { app.swipeUp() }
+        app.scrollClear(link)
         tap(link)
         let text = app.textFields["dotenvField"]
         XCTAssertTrue(text.waitForExistence(timeout: timeout))
@@ -232,7 +232,7 @@ final class RealCoreUITests: XCTestCase {
         XCTAssertEqual(short.label, fixture.signed_short)
         XCTAssertEqual(app.staticTexts["vaultFullID"].label, fixture.signed_vault_id)
         let trust = app.buttons["trustVaultButton"]
-        for _ in 0..<4 where !(trust.exists && trust.isHittable) { app.swipeUp() }
+        app.scrollClear(trust)
         trust.tap()
         waitLabel(message, "Trusted signed vault \(fixture.signed_short).")
 
@@ -272,17 +272,17 @@ final class RealCoreUITests: XCTestCase {
         tap(app.buttons["reviewVaultIDButton"])
         XCTAssertTrue(app.staticTexts["vaultShortID"].waitForExistence(timeout: timeout))
         let trust = app.buttons["trustVaultButton"]
-        for _ in 0..<4 where !(trust.exists && trust.isHittable) { app.swipeUp() }
+        app.scrollClear(trust)
         trust.tap()
         let message = app.staticTexts["messageText"]
         waitLabel(message, "Trusted signed vault \(fixture.signed_short).")
         tap(app.buttons["project-\(fixture.project)"])
         tap(app.buttons["env-\(fixture.environment)"])
         let grant = app.buttons["grantLink"]
-        for _ in 0..<3 where !(grant.exists && grant.isHittable) { app.swipeUp() }
+        app.scrollClear(grant)
         tap(grant)
         let row = app.buttons["machine-\(fixture.signed_joiner_id)"]
-        for _ in 0..<3 where !(row.exists && row.isHittable) { app.swipeUp() }
+        app.scrollClear(row)
         tap(row)
         XCTAssertEqual(app.staticTexts["approveCode"].label, fixture.signed_joiner_code, "ListAccess: the v2 code")
         tap(app.buttons["approveByEyeButton"])
@@ -290,7 +290,7 @@ final class RealCoreUITests: XCTestCase {
                       message.exists ? message.label : "no dialog")
         XCTAssertEqual(app.staticTexts["vouchCode"].label, fixture.signed_joiner_code, "GrantInfo: the v2 code")
         let vouch = app.buttons["vouchGrantButton"]
-        for _ in 0..<3 where !(vouch.exists && vouch.isHittable) { app.swipeUp() }
+        app.scrollClear(vouch)
         vouch.tap()
         waitLabel(message, "Granted \(fixture.signed_joiner_id) on \(fixture.project)/\(fixture.environment) locally. "
             + "Push to publish it.")
@@ -309,7 +309,7 @@ final class RealCoreUITests: XCTestCase {
         // The sheet opens at medium height: rows below the fold exist once scrolled to.
         XCTAssertTrue(app.staticTexts["vaultShortID"].waitForExistence(timeout: timeout))
         let trust = app.buttons["trustVaultButton"]
-        for _ in 0..<4 where !(trust.exists && trust.isHittable) { app.swipeUp() }
+        app.scrollClear(trust)
         trust.tap()
         let message = app.staticTexts["messageText"]
         waitLabel(message, "Trusted signed vault \(fixture.signed_short).")
@@ -325,7 +325,7 @@ final class RealCoreUITests: XCTestCase {
         XCTAssertTrue(message.label.hasSuffix("and pushed. Grant other machines on its Grant screen."), message.label)
 
         let link = app.buttons["importDotEnvLink"]
-        for _ in 0..<3 where !(link.exists && link.isHittable) { app.swipeUp() }
+        app.scrollClear(link)
         tap(link)
         let text = app.textFields["dotenvField"]
         XCTAssertTrue(text.waitForExistence(timeout: timeout))
@@ -338,11 +338,11 @@ final class RealCoreUITests: XCTestCase {
         waitLabel(message, "Pushed")
 
         let rotate = app.buttons["rotateKeyButton"]
-        for _ in 0..<3 where !(rotate.exists && rotate.isHittable) { app.swipeUp() }
+        app.scrollClear(rotate)
         tap(rotate)
         tap(app.buttons["rotateConfirmButton"].firstMatch)
         waitLabel(message, "Rotated the key of \(title) and pushed")
-        for _ in 0..<3 where !app.buttons["key-SIGNED_ONE"].isHittable { app.swipeDown() }
+        app.scrollClearOfTop(app.buttons["key-SIGNED_ONE"])
         tap(app.buttons["key-SIGNED_ONE"])
         tap(app.buttons["revealButton"])
         let value = app.staticTexts["secretValue"]
