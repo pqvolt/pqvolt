@@ -1702,6 +1702,10 @@ final class AppModel {
         client = fresh
         hasToken = !token.isEmpty
         if message?.kind == .token || unavailable { message = nil }
+        // The new client starts empty like any other: the app family (signed release data),
+        // the stored host tokens and the SSH keys go on it too, or "Update release data"
+        // says the family is not set after a launch before the first unlock.
+        if let problem = applyHostTokens(to: client) { message = problem }
     }
 
     func openSettings() {
