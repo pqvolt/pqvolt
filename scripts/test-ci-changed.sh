@@ -75,26 +75,25 @@ check gate-script ".github/scripts/ci-only.sh" pull_request "$T"
 check smoke-script "scripts/test-smoke.sh" pull_request "$T"
 check install-plus-ci-yml "install.ps1 .github/workflows/ci.yml" pull_request "$T"
 
-# pull_request synchronize: only the pushed range (BEFORE..AFTER) counts, not the
-# whole PR. PR = base -> code commit (cmd/main.go) -> pushed docs commit.
+# pull_request: every push compares the WHOLE PR (BASE...AFTER), so a docs-only
+# push on top of code still runs the code's jobs (develop's required checks;
+# a skipped job counts as passed). PR = base -> code commit -> docs commit.
 sync() {
-	name=$1 before=$2 after=$3 expect=$4
-	got=$(EVENT=pull_request ACTION=synchronize REF_TYPE=branch HEAVY=false BASE=$base BEFORE=$before AFTER=$after GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
+	name=$1 action=$2 after=$3 expect=$4
+	got=$(EVENT=pull_request ACTION=$action REF_TYPE=branch HEAVY=true BASE=$base BEFORE=$code AFTER=$after GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
 	if [ "$got" = "$expect " ]; then echo "ok   $name"; else echo "FAIL $name: got '$got' want '$expect'"; fail=1; fi
 }
 git checkout -q -B pr "$base"
 echo code >>cmd/main.go && git add -A && git commit -qm code && code=$(git rev-parse HEAD)
 echo doc >>docs/a.md && git add -A && git commit -qm doc && doc=$(git rev-parse HEAD)
-sync sync-docs-on-code-pr "$code" "$doc" "go=false mobile=false ci=false install=false"
-sync sync-code-push "$base" "$code" "go=true mobile=false ci=false install=false"
-sync sync-forced-gone deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$doc" "$T"
-sync sync-zero-before 0000000000000000000000000000000000000000 "$doc" "go=true mobile=false ci=false install=false"
+sync sync-docs-on-code-pr synchronize "$doc" "go=true mobile=false ci=false install=false"
+sync opened-whole-pr opened "$doc" "go=true mobile=false ci=false install=false"
+sync ready-for-review ready_for_review "$doc" "go=true mobile=false ci=false install=false"
 # HEAD is GitHub's merge commit: a base-branch change in it must not count.
 echo merged >>mobile/android/App.kt && git add -A && git commit -qm fake-merge
-sync sync-ignores-merge-head "$code" "$doc" "go=false mobile=false ci=false install=false"
-# opened/reopened (no ACTION=synchronize) keep the whole PR diff.
-got=$(EVENT=pull_request ACTION=opened HEAVY=false BASE=$base BEFORE=$code AFTER=$doc GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
-if [ "$got" = "go=true mobile=true ci=false install=false " ]; then echo "ok   opened-whole-pr"; else echo "FAIL opened-whole-pr: got '$got'"; fail=1; fi
+sync sync-ignores-merge-head synchronize "$doc" "go=true mobile=false ci=false install=false"
+got=$(EVENT=pull_request ACTION=synchronize HEAVY=true BASE= AFTER=$doc GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
+if [ "$got" = "$T " ]; then echo "ok   no-base-fails-open"; else echo "FAIL no-base-fails-open: got '$got'"; fail=1; fi
 
 # GITHUB_OUTPUT is appended to when set.
 git checkout -q -B t "$base"

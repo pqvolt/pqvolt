@@ -32,11 +32,11 @@
 # (non-draft) PR runs what its changed paths select, with the heavy jobs
 # allowed (HEAVY only decides that, in ci-only.sh; user ruling 2026-12-13).
 #
-# Range: push = BEFORE..HEAD. pull_request synchronize = BEFORE..AFTER, only
-# the commits of this push (the whole PR diff would make every push to a PR
-# with code changes run everything, also a docs-only push; AFTER, not HEAD,
-# because HEAD is GitHub's merge commit and would pull in base-branch changes).
-# Other pull_request actions (opened, reopened, ready_for_review) = BASE...HEAD.
+# Range: push = BEFORE..HEAD. pull_request (every action) = BASE...AFTER, the
+# whole PR (AFTER, not HEAD, because HEAD is GitHub's merge commit and would
+# pull in base-branch changes). Not only the pushed commits: develop requires
+# checks on the PR head and a skipped job counts as passed, so a docs-only
+# push on top of failing code must still run the code's jobs.
 #
 # Env: EVENT (github.event_name), ACTION (github.event.action), REF_TYPE
 #      (github.ref_type), BASE (pull_request.base.sha), BEFORE
@@ -52,10 +52,13 @@ zero=0000000000000000000000000000000000000000
 range=
 case "${EVENT:-}" in
 pull_request)
-	if [ "${ACTION:-}" = synchronize ] && [ -n "${BEFORE:-}" ] && [ "${BEFORE:-}" != "$zero" ] && [ -n "${AFTER:-}" ]; then
-		range="$BEFORE..$AFTER"
-	else
-		range="${BASE:-}...HEAD"
+	# The whole PR, every push: develop's ruleset requires checks on the PR
+	# head, and a skipped job counts as passed. Comparing only the pushed
+	# commits would let a docs-only push on top of failing code skip them.
+	if [ -n "${BASE:-}" ] && [ -n "${AFTER:-}" ]; then
+		range="$BASE...$AFTER"
+	elif [ -n "${BASE:-}" ]; then
+		range="$BASE...HEAD"
 	fi
 	;;
 push)
