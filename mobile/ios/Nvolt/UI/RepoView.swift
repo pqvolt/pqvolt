@@ -51,10 +51,6 @@ struct RepoView: View {
                          + "has local changes not pushed.")
                 }
             }
-            // https repos only: an SSH repo uses its deploy key.
-            if model.canHaveRepoToken(repo) {
-                RepoTokenSection(repo: repo)
-            }
             Section("Projects") {
                 let projects = model.projects[repo] ?? []
                 if projects.isEmpty {
@@ -81,6 +77,10 @@ struct RepoView: View {
                     .accessibilityIdentifier("removeRepoButton")
             } footer: {
                 Text("Forgets the repo on this \(model.device.noun) only; nothing is pushed.")
+            }
+            // Last, so the project list keeps its place on a small screen. https repos only: an SSH repo uses its deploy key.
+            if model.canHaveRepoToken(repo) {
+                RepoTokenSection(repo: repo)
             }
         }
         .navigationTitle(repo)
