@@ -39,7 +39,22 @@ enum SecretPasteboard {
         return 60
     }
 
+    #if DEBUG
+    /// Unit tests (NvoltTests): when set, copies are appended here instead of going to the system
+    /// pasteboard. In the simulator the test host's pasteboard reads intermittently never return
+    /// (a `sample` of a hung run, 2026-12-15: -[UIPasteboard string] waiting in
+    /// _coerceItemToClass; off the main thread too), which hung the bundle for 2 minutes. The
+    /// system pasteboard and its expiry stay covered by the XCUITest testCopyExpiresFromClipboard.
+    nonisolated(unsafe) static var testCopies: [String]?
+    #endif
+
     static func copy(_ value: String) {
+        #if DEBUG
+        if testCopies != nil {
+            testCopies?.append(value)
+            return
+        }
+        #endif
         UIPasteboard.general.setItems(
             [[UTType.plainText.identifier: value]],
             options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(seconds)])

@@ -24,8 +24,14 @@ final class AppGapsTests: XCTestCase {
     private let mac = "acme-mac-AbC12_x"
     private let srv = "acme-srv-X25k9q1"
 
+    // Copies are captured, never put on the simulator's pasteboard (SecretPasteboard.testCopies).
+    override func setUp() {
+        super.setUp()
+        SecretPasteboard.testCopies = []
+    }
+
     override func tearDown() {
-        UIPasteboard.general.items = []
+        SecretPasteboard.testCopies = nil
         super.tearDown()
     }
 
@@ -296,16 +302,18 @@ final class AppGapsTests: XCTestCase {
         await model.copyDotEnv(ref)
         XCTAssertEqual(model.message?.text, "Copied 2 secret(s) of demo/default as .env. The clipboard clears in 60 s.")
         XCTAssertTrue(model.isUnlocked(ref))
-        XCTAssertEqual(UIPasteboard.general.string, "API_KEY=s3cret-value-123\nDB_URL=postgres://fake\n")
+        let pasted = copiedText()
+        XCTAssertEqual(pasted, "API_KEY=s3cret-value-123\nDB_URL=postgres://fake\n")
         XCTAssertFalse(model.message?.text.contains("s3cret") ?? true, "the banner never shows a value")
         XCTAssertNil(model.revealed, "nothing is shown")
     }
 
     func testCopyDotEnvDroppedWhenBackgrounded() async {
         let model = makeModel()
-        UIPasteboard.general.items = []
+        SecretPasteboard.testCopies = []
         fake.unlockGate = { @MainActor in model.scenePhaseChanged(.background) }
         await model.copyDotEnv(ref)
-        XCTAssertNil(UIPasteboard.general.string)
+        let pasted = copiedText()
+        XCTAssertNil(pasted)
     }
 }
