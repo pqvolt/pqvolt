@@ -22,10 +22,8 @@ struct NvoltApp: App {
                                     signed: ProcessInfo.processInfo.arguments.contains(AppModel.fixtureSignedLaunchArgument))
         }
         if ProcessInfo.processInfo.arguments.contains(FakeVaultClient.launchArgument) {
-            // `-uiTestScanResult <text>` / `-uiTestGitHubToken <text>`
-            // land in the argument domain of UserDefaults.
+            // `-uiTestScanResult <text>` lands in the argument domain of UserDefaults.
             return AppModel.fake(scanResult: UserDefaults.standard.string(forKey: "uiTestScanResult"),
-                                 token: UserDefaults.standard.string(forKey: "uiTestGitHubToken"),
                                  confirmCancels: UserDefaults.standard.bool(forKey: "uiTestConfirmCancels"))
         }
         #endif

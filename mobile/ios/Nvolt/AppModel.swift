@@ -442,7 +442,7 @@ final class AppModel {
     /// `scanResult` replaces the camera (`-uiTestScanResult <text>`);
     /// `rewrittenRepo` has its remote history rewritten (FakeVaultClient.rewrite, the screen
     /// tests: NvoltTests RewriteScreenTests);
-    /// `token` pre-stores a GitHub token (`-uiTestGitHubToken <text>`);
+    /// `token` pre-stores a GitHub token (screen tests: ShowQRScreenTests);
     /// `confirmCancels` makes every Face ID confirmation cancel
     /// (`-uiTestConfirmCancels YES`).
     /// `signedRepo` ("pinned" / "unpinned"; NvoltTests SignedScreenTests): the fake's

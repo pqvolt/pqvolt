@@ -17,6 +17,8 @@ struct SecretView: View {
     /// F1: the bytes for Save to Files (only between the tap and the file dialog).
     @State private var saving: (name: String, data: Data)?
     @State private var sharing: URL?
+    /// Screen tests (Inspection.swift): the key name and value drafts are @State.
+    let inspection = Inspection<Self>()
 
     /// The revealed value hides itself after this long (ruling R14). Debug
     /// builds take `-uiTestRevealSeconds <n>` so the UI test of the auto-hide
@@ -134,6 +136,7 @@ struct SecretView: View {
         .onChange(of: model.editFill) { old, new in
             if old != nil && new == nil { draft = "" }
         }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         // Auto-hide the revealed value.
         .task(id: revealed) {
             guard revealed != nil else { return }
