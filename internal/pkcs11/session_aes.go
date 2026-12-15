@@ -165,17 +165,22 @@ func (s *Session) cryptOnce(idx int, name string, in []byte, outCap int) ([]byte
 		runtime.KeepAlive(out)
 		runtime.KeepAlive(n)
 		code := rvOf(rv)
-		if code == CKR_BUFFER_TOO_SMALL && attempt == 0 && int(n.get()) > len(out) {
-			outCap = int(n.get())
+		if code == CKR_BUFFER_TOO_SMALL && attempt == 0 && uint64(n.get()) > uint64(len(out)) {
+			need, err := tokenLen(name, uint64(n.get()), -1)
+			if err != nil {
+				return nil, err
+			}
+			outCap = need
 			continue
 		}
 		if code != CKR_OK {
 			return nil, gcmCallErr(name, code)
 		}
-		if int(n.get()) > len(out) {
-			return nil, fmt.Errorf("%s: token reported %d bytes for a %d-byte buffer", name, n.get(), len(out))
+		got, err := tokenLen(name, uint64(n.get()), len(out))
+		if err != nil {
+			return nil, err
 		}
-		return out[:n.get()], nil
+		return out[:got], nil
 	}
 	return nil, fmt.Errorf("%s: %s", name, CKR_BUFFER_TOO_SMALL)
 }

@@ -76,6 +76,9 @@ func boundHeader(name string, b Binding) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(bb) > 0xffff {
+		return nil, errors.New("seal: binding too long")
+	}
 	h := []byte(MagicBound)
 	h, _ = appendLen16(h, name)
 	h = binary.BigEndian.AppendUint16(h, uint16(len(bb)))

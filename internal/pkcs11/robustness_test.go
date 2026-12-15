@@ -43,3 +43,28 @@ func TestAlwaysAuthenticateValue(t *testing.T) {
 		t.Fatal("alwaysAuthenticate")
 	}
 }
+
+// Aikido "integer overflow": a length a module reports is bounded before it
+// becomes an allocation, a C.int or a slice end.
+func TestTokenLenBounds(t *testing.T) {
+	for _, c := range []struct {
+		n      uint64
+		bufLen int
+		ok     bool
+	}{
+		{0, -1, true},
+		{maxTokenBytes, -1, true},
+		{maxTokenBytes + 1, -1, false},
+		{1<<63 + 5, -1, false},  // negative as an int64
+		{1<<32 + 5, -1, false},  // 5 as a C.int
+		{^uint64(0), -1, false}, // CK_UNAVAILABLE_INFORMATION
+		{32, 32, true},
+		{33, 32, false},
+		{1<<63 + 5, 64, false},
+	} {
+		got, err := tokenLen("C_Test", c.n, c.bufLen)
+		if (err == nil) != c.ok || (c.ok && uint64(got) != c.n) {
+			t.Errorf("tokenLen(%d, %d) = %d, %v; want ok=%v", c.n, c.bufLen, got, err, c.ok)
+		}
+	}
+}

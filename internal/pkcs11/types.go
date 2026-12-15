@@ -367,6 +367,27 @@ func tokenGone(rv CKRV) bool {
 	return false
 }
 
+// maxTokenBytes bounds every length a PKCS#11 module reports back (attribute
+// values, decrypt output). pqvolt reads key IDs, labels, RSA moduli, EC
+// points and 32/64-byte seeds: all far below 1 MiB. A larger (or wrapped
+// around) value is a module bug: an error, never a huge allocation, a
+// truncated int or a read past the buffer.
+const maxTokenBytes = 1 << 20
+
+// tokenLen checks a length n that the module reported for op and returns it
+// as an int: at most maxTokenBytes, and at most bufLen when the module wrote
+// into a buffer of bufLen bytes (bufLen < 0: a size query, no buffer yet).
+func tokenLen(op string, n uint64, bufLen int) (int, error) {
+	limit := uint64(maxTokenBytes)
+	if bufLen >= 0 && uint64(bufLen) < limit {
+		limit = uint64(bufLen)
+	}
+	if n > limit {
+		return 0, fmt.Errorf("%s: token reported %d bytes, more than the %d-byte limit", op, n, limit)
+	}
+	return int(n), nil
+}
+
 // ckErr is the error for a failed Cryptoki call op: "op: CKR_NAME", wrapping
 // ErrTokenRemoved for the token-gone codes.
 func ckErr(op string, rv CKRV) error {

@@ -545,14 +545,17 @@ func (s *Session) getAttribute(obj Object, attrType uintptr) ([]byte, error) {
 	if rvOf(rv) != CKR_OK {
 		return nil, fmt.Errorf("C_GetAttributeValue(size 0x%x): %s", attrType, rvOf(rv))
 	}
-	n := tmpl.valueLen(0)
+	n, err := tokenLen("C_GetAttributeValue(size)", uint64(tmpl.valueLen(0)), -1)
+	if err != nil {
+		return nil, err
+	}
 	if n == 0 {
 		return nil, nil
 	}
 	// Second call: point pValue at buf and fetch. valueLen(0) reads the actual
 	// length the token wrote back (at the ABI's CK_ULONG width).
 	buf := make([]byte, n)
-	tmpl.setValue(0, unsafe.Pointer(&buf[0]), n)
+	tmpl.setValue(0, unsafe.Pointer(&buf[0]), uintptr(n))
 	rv = s.m.call(idxGetAttributeValue, s.handle, obj,
 		uintptr(tmpl.ptr()), 1)
 	runtime.KeepAlive(tmpl)
@@ -560,7 +563,11 @@ func (s *Session) getAttribute(obj Object, attrType uintptr) ([]byte, error) {
 	if rvOf(rv) != CKR_OK {
 		return nil, fmt.Errorf("C_GetAttributeValue(0x%x): %s", attrType, rvOf(rv))
 	}
-	return buf[:tmpl.valueLen(0)], nil
+	got, err := tokenLen("C_GetAttributeValue", uint64(tmpl.valueLen(0)), n)
+	if err != nil {
+		return nil, err
+	}
+	return buf[:got], nil
 }
 
 // GenerateRSAKeyPair generates an RSA keypair on the token via
@@ -821,10 +828,14 @@ func (s *Session) doDecrypt(ct []byte) ([]byte, error) {
 	if rvOf(rv) != CKR_OK {
 		return nil, ckErr("C_Decrypt(size)", rvOf(rv))
 	}
-	if outLen.get() == 0 {
+	size, err := tokenLen("C_Decrypt(size)", uint64(outLen.get()), -1)
+	if err != nil {
+		return nil, err
+	}
+	if size == 0 {
 		return nil, nil
 	}
-	out := make([]byte, outLen.get())
+	out := make([]byte, size)
 	rv = s.m.call(idxDecrypt, s.handle,
 		uintptr(unsafe.Pointer(&ct[0])), uintptr(len(ct)),
 		uintptr(unsafe.Pointer(&out[0])), uintptr(outLen.ptr()))
@@ -834,7 +845,11 @@ func (s *Session) doDecrypt(ct []byte) ([]byte, error) {
 	if rvOf(rv) != CKR_OK {
 		return nil, ckErr("C_Decrypt", rvOf(rv))
 	}
-	return out[:outLen.get()], nil
+	got, err := tokenLen("C_Decrypt", uint64(outLen.get()), size)
+	if err != nil {
+		return nil, err
+	}
+	return out[:got], nil
 }
 
 // abortDecrypt ends the decrypt operation that C_DecryptInit started when
