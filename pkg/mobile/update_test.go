@@ -409,3 +409,14 @@ func TestCheckUpdateUsesCompiledInKeys(t *testing.T) {
 		t.Fatalf("check = %v paths %v", m, f.paths)
 	}
 }
+
+func TestPlainFileNameRefusesPaths(t *testing.T) {
+	for _, bad := range []string{"", ".", "..", "../x.apk", "a/b.apk", `a\b.apk`, "/abs.apk"} {
+		if _, err := plainFileName(bad); err == nil {
+			t.Errorf("plainFileName(%q) accepted a path", bad)
+		}
+	}
+	if got, err := plainFileName("pqvolt-1.0.25.3-android-arm64.apk"); err != nil || got != "pqvolt-1.0.25.3-android-arm64.apk" {
+		t.Errorf("plainFileName refused a plain name: %q %v", got, err)
+	}
+}

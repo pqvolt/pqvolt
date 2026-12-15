@@ -215,11 +215,25 @@ func DownloadUpdate(family, channel, base, build, commit, expectSHA256, cacheDir
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	// The asset name is a plain file name (ParseManifest checked it).
-	final := filepath.Join(dir, plan.Asset.Name)
+	name, err := plainFileName(plan.Asset.Name)
+	if err != nil {
+		return "", err
+	}
+	final := filepath.Join(dir, name)
 	if err := os.Rename(tmpName, final); err != nil {
 		return "", err
 	}
 	ok = true
 	return final, nil
+}
+
+// plainFileName returns name when it is one plain file name: not empty, not
+// "." or "..", no path separator. ParseManifest already allows only
+// [A-Za-z0-9._+-] without a leading dot; this checks again at the write site
+// so the download can never land outside its folder.
+func plainFileName(name string) (string, error) {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) || filepath.Base(name) != name {
+		return "", fmt.Errorf("asset name %q is not a plain file name", name)
+	}
+	return name, nil
 }
