@@ -619,7 +619,10 @@ func (s *Session) getAttribute(obj C.CK_OBJECT_HANDLE, typ C.CK_ATTRIBUTE_TYPE) 
 	if rv := s.m.c(func() C.CK_RV { return C.C_GetAttributeValue(s.handle, obj, aptr(tmpl), 1) }); rv != C.CKR_OK {
 		return nil, fmt.Errorf("C_GetAttributeValue(size 0x%x): %s", uint(typ), rvStr(rv))
 	}
-	n := tmpl[0].ulValueLen
+	n, err := tokenLen("C_GetAttributeValue(size)", uint64(tmpl[0].ulValueLen), -1)
+	if err != nil {
+		return nil, err
+	}
 	if n == 0 {
 		return nil, nil
 	}
@@ -629,7 +632,11 @@ func (s *Session) getAttribute(obj C.CK_OBJECT_HANDLE, typ C.CK_ATTRIBUTE_TYPE) 
 	if rv := s.m.c(func() C.CK_RV { return C.C_GetAttributeValue(s.handle, obj, aptr(tmpl), 1) }); rv != C.CKR_OK {
 		return nil, fmt.Errorf("C_GetAttributeValue(0x%x): %s", uint(typ), rvStr(rv))
 	}
-	return C.GoBytes(buf, C.int(tmpl[0].ulValueLen)), nil
+	got, err := tokenLen("C_GetAttributeValue", uint64(tmpl[0].ulValueLen), n)
+	if err != nil {
+		return nil, err
+	}
+	return C.GoBytes(buf, C.int(got)), nil
 }
 
 // rsaKeyInfo reads CKA_ID, CKA_LABEL and CKA_MODULUS from an RSA object.
@@ -818,17 +825,25 @@ func (s *Session) doDecrypt(ct []byte) ([]byte, error) {
 	if rv != C.CKR_OK {
 		return nil, fmt.Errorf("C_Decrypt(size): %s", rvStr(rv))
 	}
-	if outLen == 0 {
+	size, err := tokenLen("C_Decrypt(size)", uint64(outLen), -1)
+	if err != nil {
+		return nil, err
+	}
+	if size == 0 {
 		return nil, nil
 	}
-	out := make([]byte, int(outLen))
+	out := make([]byte, size)
 	rv = s.m.c(func() C.CK_RV { return C.C_Decrypt(s.handle, bptr(ct), C.CK_ULONG(len(ct)), bptr(out), &outLen) })
 	runtime.KeepAlive(ct)
 	runtime.KeepAlive(out)
 	if rv != C.CKR_OK {
 		return nil, fmt.Errorf("C_Decrypt: %s", rvStr(rv))
 	}
-	return out[:int(outLen)], nil
+	got, err := tokenLen("C_Decrypt", uint64(outLen), size)
+	if err != nil {
+		return nil, err
+	}
+	return out[:got], nil
 }
 
 // GenerateRSAKeyPair generates an RSA keypair on the token via

@@ -191,20 +191,26 @@ func (s *Session) cryptOnce(encrypt bool, in []byte, outCap int) ([]byte, error)
 				return C.C_Decrypt(s.handle, C.CK_BYTE_PTR(cin), C.CK_ULONG(len(in)), C.CK_BYTE_PTR(out), &n)
 			})
 		}
-		if CKRV(rv) == CKR_BUFFER_TOO_SMALL && attempt == 0 && int(n) > outCap {
+		if CKRV(rv) == CKR_BUFFER_TOO_SMALL && attempt == 0 && uint64(n) > uint64(outCap) {
 			C.free(out)
-			outCap = int(n)
+			need, err := tokenLen(name, uint64(n), -1)
+			if err != nil {
+				return nil, err
+			}
+			outCap = need
 			continue
 		}
 		if rv != C.CKR_OK {
 			C.free(out)
 			return nil, gcmCallErr(name, CKRV(rv))
 		}
-		if int(n) > outCap {
+		got, err := tokenLen(name, uint64(n), outCap)
+		if err != nil {
+			C.memset(out, 0, C.size_t(outCap))
 			C.free(out)
-			return nil, fmt.Errorf("%s: token reported %d bytes for a %d-byte buffer", name, int(n), outCap)
+			return nil, err
 		}
-		res := C.GoBytes(out, C.int(n))
+		res := C.GoBytes(out, C.int(got))
 		// The plaintext seed passed through this buffer: wipe before freeing.
 		C.memset(out, 0, C.size_t(outCap))
 		C.free(out)
