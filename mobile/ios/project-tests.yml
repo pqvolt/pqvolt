@@ -1,0 +1,25 @@
+# The full spec: project.yml plus the test-only Swift packages, linked into NvoltTests only
+# (never the app target): ViewInspector for screen behaviour (texts, identifiers, button
+# actions) and swift-snapshot-testing for layout at iPhone and iPad sizes. scripts/ios-build.sh
+# generates from this file (`project`, `test`, `sim-build`, `device-build`); `ipa` uses
+# project.yml alone, so a shipped build never resolves or downloads these packages.
+#
+# Exact versions here; the revisions of these and their dependencies are pinned by
+# Package.resolved next to this file (scripts/ios-build.sh copies it into the generated project
+# and xcodebuild only uses those revisions: -onlyUsePackageVersionsFromResolvedFile).
+# A bump changes both, and only to a release at least two weeks old.
+include:
+  - project.yml
+packages:
+  ViewInspector:
+    url: https://github.com/nalexn/ViewInspector
+    exactVersion: 0.10.5
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    exactVersion: 1.19.7
+targets:
+  NvoltTests:
+    dependencies:
+      - package: ViewInspector
+      - package: SnapshotTesting
+        product: SnapshotTesting
