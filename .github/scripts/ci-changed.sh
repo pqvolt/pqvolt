@@ -6,7 +6,7 @@
 #
 #   go      Go jobs (test/SoftHSM, Go tests matrix, swtpm, tpm2-pkcs11, TPM probe):
 #           **/*.go, go.mod, go.sum, testdata/**, .gitattributes. A changed
-#           file that matches no rule at all (Makefile, deploy/**, ...) also
+#           file that matches no rule at all (Makefile, .githooks/**, ...) also
 #           sets go.
 #   mobile  Android/iOS jobs: mobile/**, pkg/mobile/**, internal/tools/iosfixture/**,
 #           scripts/ios-build.sh, scripts/android-emulator-tests.sh, go.mod/go.sum
@@ -15,7 +15,7 @@
 #           available: pkg/core/, pkg/types/, internal/crypto/, internal/vault/).
 #   install the installers and their tests (install.sh, install.ps1,
 #           scripts/test-install.{sh,ps1}): checks + the `installers` job only.
-#   ci      anything under .github/, scripts/ or build/: the checks job, plus
+#   ci      anything under .github/, scripts/, build/ or deploy/: the checks job, plus
 #           (user 2026-12-15, after PR #26 touched only wolf build scripts
 #           and ran all 43 jobs) exactly the ci.yml jobs that use the file,
 #           from .github/scripts/ci-jobmap.sh: derived from ci.yml and the
@@ -24,11 +24,15 @@
 #           - a file used by no ci.yml job, only by other workflows
 #             (release.yml, track-releases.yml, ...), and the other
 #             workflows themselves: checks only;
+#           - a tracked file nothing in CI uses (@none: local dev tools such
+#             as setup-hooks.sh, softhsm-test.sh; deploy/signer files, which
+#             are deployed by hand; user 2026-12-15 after PR #27 changed only
+#             deploy/signer/versions.env and ran 41 jobs): checks only;
 #           - fail open (every job): .github/workflows/ci.yml,
 #             .github/actions/**, any other file directly under .github/,
 #             a file the gate job uses (ci-changed.sh, ci-only.sh,
-#             ci-jobmap.sh), a file nothing uses (@none: local tools, or a
-#             name built at run time), a job id ci-only.sh does not know,
+#             ci-jobmap.sh), a file with no map line (deleted or not
+#             tracked), a job id ci-only.sh does not know,
 #             and any failure of the derivation.
 #           scripts/test-ci-changed.sh checks PR #26's files, the fail-open
 #             cases, and that no checks-only file is named by a non-checks
@@ -127,14 +131,14 @@ load_jobmap() {
 	fi
 }
 # helper_flags FILE: the flags of a file under scripts/, .github/scripts/,
-# build/ (from ci-jobmap.sh; any failure there = every job).
+# build/, deploy/ (from ci-jobmap.sh; any failure there = every job).
 helper_flags() {
 	load_jobmap
 	[ "$jobmap_state" = ok ] || { echo "ci all"; return 0; }
 	line=$(printf '%s\n' "$jobmap" | awk -F '\t' -v f="$1" '$1 == f { print $2; exit }')
 	case "$line" in
-	'' | @all | @none) echo "ci all"; return 0 ;;
-	@other) echo ci; return 0 ;;
+	'' | @all) echo "ci all"; return 0 ;;
+	@other | @none) echo ci; return 0 ;;
 	esac
 	hout=ci
 	for j in $line; do
@@ -163,7 +167,7 @@ classify() {
 		return 0
 		;;
 	.github/workflows/*) echo ci; return 0 ;;
-	scripts/* | .github/scripts/* | build/*) helper_flags "$f"; return 0 ;;
+	scripts/* | .github/scripts/* | build/* | deploy/*) helper_flags "$f"; return 0 ;;
 	.github/*) echo "ci all"; return 0 ;;
 	esac
 	# Test-only files (header, jobs). testdata keeps the rules below.

@@ -10,12 +10,13 @@
 #   @all    used by the gate job (it decides what runs), by ci.yml outside its
 #           jobs, or by a .github/actions action file
 #   @other  used by no ci.yml job, only by other workflows (release.yml, ...)
-#   @none   used by nothing found (ci-changed.sh then runs everything)
+#   @none   used by nothing found: local dev tools, deploy/ files deployed
+#           by hand (ci-changed.sh: checks only)
 # Exit status 1 (and no output) when ci.yml cannot be parsed (no jobs, no
 # gate job): ci-changed.sh then runs everything.
 #
-# Helper files: everything tracked under scripts/, .github/scripts/, build/
-# and .github/actions/. Consumers: each ci.yml job (its non-comment lines,
+# Helper files: everything tracked under scripts/, .github/scripts/, build/,
+# .github/actions/ and deploy/ (binary ones only as names: they use nothing). Consumers: each ci.yml job (its non-comment lines,
 # plus the action.yml of every ./.github/actions/NAME it uses), the other
 # workflows together, and every helper file. Full-line # comments do not
 # count in workflows and in .sh/.yml/.ps1/.env/.allow files: scripts cite
@@ -39,9 +40,10 @@
 # RULES, so they are no consumers, and the gate uses only what it names.
 # Not seen: a name put together at run time ("test-$x.sh") or a glob over a
 # helper root. Such a file is @none unless something names it, and @none
-# runs everything; a file named somewhere AND built dynamically elsewhere
-# would be missed there (none today; the test proves the real map's
-# expectations).
+# runs checks only (user 2026-12-15, PR #27); a file named somewhere AND
+# built dynamically elsewhere would be missed there (none today; the test
+# proves the real map's expectations and that no @none file is named by a
+# ci.yml job).
 #
 # Env: none. Runs from the repo root of the current git tree.
 # Tested by scripts/test-ci-changed.sh (fixture repo and the real tree).
@@ -50,10 +52,18 @@ set -u
 root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 1
 cd "$root" || exit 1
 [ -f .github/workflows/ci.yml ] || exit 1
-helpers=$(git ls-files scripts .github/scripts build .github/actions 2>/dev/null) || exit 1
+dirs="scripts .github/scripts build .github/actions deploy"
+# shellcheck disable=SC2086 # fixed directory list
+helpers=$(git ls-files $dirs 2>/dev/null) || exit 1
+# awk reads only the text files; binary ones (deploy/signer's test APKs) are
+# helpers that use nothing. git grep: 1 = no match, more = an error.
+# shellcheck disable=SC2086
+texts=$(git grep -I -l -e '' -- $dirs 2>/dev/null)
+[ $? -le 1 ] || exit 1
+[ -n "$texts" ] || [ -z "$helpers" ] || exit 1
 others=$(git ls-files .github/workflows 2>/dev/null | grep -v '^\.github/workflows/ci\.yml$') || others=
 # shellcheck disable=SC2086 # file lists, no spaces in tracked CI paths
-LC_ALL=C awk '
+LC_ALL=C awk -v all="$(printf '%s ' $helpers)" '
 function isname(c) { return c ~ /[A-Za-z0-9_-]/ }
 function isnamedot(c) { return c ~ /[A-Za-z0-9_.-]/ }
 # found(t, s, dir): t names s: dir=0 a file path; dir=1 a directory (end of
@@ -101,13 +111,8 @@ function uses(t, f, base,    rel, d, n, i, parts, top) {
 }
 function dirof(f,    i) { i = match(f, /\/[^\/]*$/); return i ? substr(f, 1, i - 1) : "" }
 BEGIN {
-	roots["scripts"]; roots[".github"]; roots[".github/scripts"]; roots["build"]; roots[".github/actions"]
-	nh = 0
-	for (i = 1; i < ARGC; i++) {
-		f = ARGV[i]
-		if (f == ".github/workflows/ci.yml" || f ~ /^\.github\/workflows\//) continue
-		h[++nh] = f; ishelper[f] = 1
-	}
+	roots["scripts"]; roots[".github"]; roots[".github/scripts"]; roots["build"]; roots[".github/actions"]; roots["deploy"]
+	nh = split(all, h, " ")
 }
 FILENAME == ".github/workflows/ci.yml" {
 	if ($0 ~ /^[ \t]*#/) next
@@ -178,4 +183,4 @@ END {
 		printf "%s\t%s\n", f, out
 	}
 }
-' .github/workflows/ci.yml $others $helpers
+' .github/workflows/ci.yml $others $texts

@@ -23,8 +23,9 @@ done
 # A small ci.yml + scripts for .github/scripts/ci-jobmap.sh (the CI script
 # map): direct uses, an action, a sourced script, a relative file, a patch
 # directory, a script only release.yml uses, a comment that must not count,
-# and a job ci-only.sh does not know.
-mkdir -p .github/scripts .github/actions/go-setup build/pkcs11/patches
+# a job ci-only.sh does not know, a deploy/ file a job runs (and the file it
+# reads) and one no job uses.
+mkdir -p .github/scripts .github/actions/go-setup build/pkcs11/patches deploy/svc deploy/hand
 cat >.github/workflows/ci.yml <<'EOF'
 name: CI
 on: push
@@ -45,6 +46,7 @@ jobs:
     steps:
       - run: scripts/swtpm-ci-tests.sh all
       - run: build/pkcs11/build-module.sh "$RUNNER_TEMP/m.so"
+      - run: deploy/svc/test.sh
   ios:
     steps:
       # build/pkcs11/build-module.sh and scripts/swtpm-lib.sh are named in a comment only
@@ -65,10 +67,11 @@ printf '#!/bin/sh\n"$(dirname "$0")/release-files.sh" --test\n' >.github/scripts
 printf '#!/bin/sh\nhere=$(dirname "$0")\n. "$here/swtpm-lib.sh"\n' >scripts/swtpm-ci-tests.sh
 printf '#!/bin/sh\nallow="$(dirname "$0")/user-facing-names.allow"\n' >scripts/check-user-facing-names.sh
 printf '#!/bin/sh\n. "$SCRIPT_DIR/versions.env"\ncp "$SCRIPT_DIR/patches/"*.c .\n' >build/pkcs11/build-module.sh
+printf '#!/bin/sh\n. "$(dirname "$0")/svc.conf"\n' >deploy/svc/test.sh
 for f in .github/scripts/ci-changed.sh .github/scripts/ci-only.sh .github/scripts/ci-jobmap.sh .github/scripts/git-mtime.sh \
 	.github/scripts/release-files.sh scripts/swtpm-lib.sh scripts/user-facing-names.allow scripts/go-test-shard.sh \
 	scripts/ios-build.sh scripts/release-only.sh scripts/new-job.sh build/pkcs11/versions.env build/pkcs11/patches/p.c \
-	scripts/test-smoke.sh; do
+	scripts/test-smoke.sh deploy/svc/svc.conf deploy/hand/versions.env scripts/local-tool.sh; do
 	echo base >"$f"
 done
 git add -A && git commit -qm base
@@ -103,7 +106,7 @@ check pkg-mobile "pkg/mobile/m.go" push "go=true mobile=true ci=false install=fa
 check docs-only "docs/a.md README.md" pull_request "go=false mobile=false ci=false install=false"
 check unknown-file "Makefile" pull_request "go=true mobile=false ci=false install=false"
 check workflow "$(printf '.github/workflows/ci.yml')" pull_request "$T"
-check script "scripts/x.sh" push "$T"
+check script "scripts/x.sh" push "go=false mobile=false ci=true install=false"
 check ios-script "scripts/ios-build.sh" pull_request "go=false mobile=false ci=true install=false jobs=ios"
 check unknown-range "cmd/main.go" pull_request "$T" false branch EMPTY
 check unknown-range-zero "mobile/android/App.kt" push "$T" false branch 0000000000000000000000000000000000000000
@@ -135,11 +138,18 @@ check map-comment-not-counted "build/pkcs11/build-module.sh scripts/swtpm-lib.sh
 check map-through-action ".github/scripts/git-mtime.sh" pull_request "$C jobs=go-test"
 check map-checks-and-job "scripts/go-test-shard.sh scripts/swtpm-ci-tests.sh .github/scripts/test-release-files.sh" pull_request "$C jobs=go-test,tpm-swtpm"
 check map-release-only "scripts/release-only.sh" pull_request "$C"
-check map-unknown-script "scripts/new-tool.sh" pull_request "$T"
+# A tracked file nothing in CI uses (local tool, hand-deployed): checks only
+# (user 2026-12-15, PR #27). A file with no map line still fails open
+# (real-unknown below).
+check map-unused-script "scripts/local-tool.sh" pull_request "$C"
+check map-new-unused-script "scripts/new-tool.sh" pull_request "$C"
+check map-deploy-unused "deploy/hand/versions.env" pull_request "$C"
+check map-deploy-used "deploy/svc/test.sh" pull_request "$C jobs=tpm-swtpm"
+check map-deploy-sourced "deploy/svc/svc.conf" pull_request "$C jobs=tpm-swtpm"
 check map-unknown-job "scripts/new-job.sh" pull_request "$T"
 check map-plus-go "scripts/swtpm-ci-tests.sh cmd/main.go" pull_request "go=true mobile=false ci=true install=false jobs=tpm-swtpm"
 check map-other-github-file ".github/dependabot.yml" pull_request "$T"
-check smoke-script "scripts/test-smoke.sh" pull_request "$T"
+check smoke-script "scripts/test-smoke.sh" pull_request "$C"
 check install-plus-ci-yml "install.ps1 .github/workflows/ci.yml" pull_request "$T"
 
 # Test-only changes (user 2026-12-15, "since changed tests dont change
@@ -219,7 +229,7 @@ nonchecks="$tmp/nonchecks.txt"
 	awk '/^  [A-Za-z0-9_-]+:$/ { job = $1 } job != "checks:" { print }' "$repo/.github/workflows/ci.yml"
 	git -C "$repo" ls-files .github/actions | while IFS= read -r a; do cat "$repo/$a"; done
 } | grep -v '^[[:space:]]*#' | grep -v -- '--signer-workflow' >"$nonchecks"
-classes=$(cd "$repo" && git ls-files .github scripts build | CI_CHANGED_CLASSIFY=1 xargs sh "$script")
+classes=$(cd "$repo" && git ls-files .github scripts build deploy | CI_CHANGED_CLASSIFY=1 xargs sh "$script")
 echo "$classes" | sed -n -e 's/: ci all$//p' -e 's/: ci j:.*$//p' | while IFS= read -r f; do
 	case "$f" in .github/workflows/ci.yml | .github/scripts/ci-changed.sh | .github/scripts/ci-jobmap.sh | scripts/test-ci-changed.sh) continue ;; esac
 	grep -v '^[[:space:]]*#' "$repo/$f" | grep -v -- '--signer-workflow' >>"$nonchecks" 2>/dev/null || true
@@ -229,6 +239,7 @@ for f in $(echo "$classes" | sed -n 's/: ci$//p'); do
 	case "$f" in */testdata/*) continue ;; esac
 	n=$((n + 1))
 	name=$(basename "$f")
+	case "$f" in deploy/*) name=${f#deploy/} ;; esac # basenames there are generic (test.sh, curl)
 	if grep -qF "$name" "$nonchecks"; then
 		echo "FAIL drift: CHECKS-ONLY $f is named outside the checks job:"
 		grep -nF "$name" "$nonchecks" | head -3
@@ -261,6 +272,16 @@ real gate-jobmap .github/scripts/ci-jobmap.sh "ci all"
 real action .github/actions/go-setup/action.yml "ci all"
 real unknown scripts/no-such-tool.sh "ci all"
 real release-only .github/scripts/release-json.sh "ci"
+# PR #27 changed only this file and ran 41 jobs; no ci.yml job deploys or
+# runs the signer (deployed by hand; checks scans its files for names and
+# test-signed-apk.sh compares a function with signer.sh).
+real pr27 deploy/signer/versions.env "ci"
+real signer-test deploy/signer/test.sh "ci"
+real signer-apk deploy/signer/tests/fixtures/fake-unsigned.apk "ci"
+real setup-hooks scripts/setup-hooks.sh "ci"
+real softhsm-test scripts/softhsm-test.sh "ci"
+real tpm2pkcs11-test scripts/tpm2pkcs11-test.sh "ci"
+real android-release scripts/android-release.sh "ci"
 real other-workflow .github/workflows/release.yml "ci"
 real swtpm-sourced scripts/swtpm-test.sh "ci j:tpm-swtpm"
 real ios-build scripts/ios-build.sh "ci j:ios j:ios-ui"

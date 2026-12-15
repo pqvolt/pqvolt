@@ -25,13 +25,14 @@ name: CI
 #           packages pkg/mobile imports.
 #   install installers (install.ps1 on Windows): install.sh, install.ps1,
 #           scripts/test-install.{sh,ps1}; with checks.
-#   ci      .github/**, scripts/** or build/** changed: checks, plus exactly
+#   ci      .github/**, scripts/**, build/** or deploy/** changed: checks, plus exactly
 #           the jobs that use the file (directly or through other scripts),
 #           derived from this file and the scripts on every run by
 #           .github/scripts/ci-jobmap.sh (2026-12-15). A file only other
-#           workflows use runs checks alone. Fail open (every job): this
-#           file, .github/actions/**, the gate's scripts, a file nothing
-#           uses, any derivation failure.
+#           workflows use, or no CI at all (local tools, the hand-deployed
+#           signer), runs checks alone. Fail open (every job): this file,
+#           .github/actions/**, the gate's scripts, a file missing from the
+#           map, any derivation failure.
 # A ready PR runs what its paths select, heavy jobs allowed (user ruling
 # 2026-12-13, "option 3"). Everything is true for tags, workflow_dispatch, a
 # first push or an unknown diff range (.github/scripts/ci-changed.sh, tested by
@@ -41,7 +42,7 @@ name: CI
 # counts as passed, so a docs-only push on top of failing code must still run
 # the code's jobs. Docs-only push events start no run.
 # Test-only changes (user 2026-12-15: *_test.go, the iOS/Android test
-# folders) and CI helper files (scripts/, .github/scripts/, build/: the jobs
+# folders) and CI helper files (scripts/, .github/scripts/, build/, deploy/: the jobs
 # that use them, derived by .github/scripts/ci-jobmap.sh) select only the
 # jobs that run them (ci-changed.sh, jobs).
 # To gate a job the same way:
