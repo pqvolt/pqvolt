@@ -6,9 +6,9 @@ name: Track wolf + upstream nvolt releases
 #
 #   Job A (wolf-track):     detects new wolfSSL/wolfTPM/wolfPKCS11 releases
 #                            and, ONLY for a release whose notes carry the
-#                            security flag AND that is 7+ days old
-#                            (.github/scripts/wolf-bump-gate.sh; supply-chain
-#                            rule, no version-bump noise), opens a PR into
+#                            security flag, at once (no waiting time, like
+#                            Dependabot; .github/scripts/wolf-bump-gate.sh;
+#                            no version-bump noise), opens a PR into
 #                            `develop` bumping
 #                            build/pkcs11/versions.env (25.3: "rc on develop,
 #                            stable on dist"; the pins are read from develop).
@@ -102,7 +102,7 @@ jobs:
             echo "wolfpkcs11_latest=$wolfpkcs11_latest"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Compare against pinned versions.env, gate on security flag + age
+      - name: Compare against pinned versions.env, gate on security flag
         id: compare
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,8 +117,8 @@ jobs:
           echo "Latest:  wolfssl=$WOLFSSL_LATEST wolftpm=$WOLFTPM_LATEST wolfpkcs11=$WOLFPKCS11_LATEST"
 
           # Supply chain (ledger, 2026-12-12): a component is only bumped when its
-          # release notes carry the security flag AND the release is 7+ days old
-          # (.github/scripts/wolf-bump-gate.sh). Any other newer release is only
+          # release notes carry the security flag (.github/scripts/wolf-bump-gate.sh);
+          # then the PR opens at once, no waiting time. Any other newer release is only
           # reported here; bump it by hand if wanted. A gated-out component keeps
           # its pin, so the PR never moves more than the eligible components.
           gate() { # NAME REPO PINNED LATEST -> prints the tag to use
@@ -132,7 +132,7 @@ jobs:
               printf '%s' "$pinned"; return 0
             fi
             jq -r '.body // ""' <<<"$meta" > "$notes"
-            if verdict=$(.github/scripts/wolf-bump-gate.sh "$notes" "$published"); then
+            if verdict=$(.github/scripts/wolf-bump-gate.sh "$notes"); then
               echo "$name $latest: $verdict" >&2
               printf '%s' "$latest"
             else
@@ -147,9 +147,9 @@ jobs:
           changed=false
           if [[ "$new_ssl" != "$WOLFSSL_TAG" || "$new_tpm" != "$WOLFTPM_TAG" || "$new_p11" != "$WOLFPKCS11_TAG" ]]; then
             changed=true
-            echo "A security release is old enough - a bump PR is needed."
+            echo "A security release is out - a bump PR is needed."
           else
-            echo "No security release old enough - no-op."
+            echo "No new security release - no-op."
           fi
           {
             echo "changed=$changed"
@@ -169,7 +169,7 @@ jobs:
           set -euo pipefail
           source build/pkcs11/versions.env
 
-          # (The *_LATEST values here are the gated ones: security flag + 7 days.)
+          # (The *_LATEST values here are the gated ones: security flag only.)
           # Only accept tag-shaped strings (defense in depth: the API result
           # is untrusted input and this file feeds a checked-out build
           # script). Anything unexpected falls back to the current pin

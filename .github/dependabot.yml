@@ -13,8 +13,8 @@
 #     cover vulnerable modules; govulncheck.yml fails CI on reachable ones;
 #     eol-watch.yml reports lag. A hand-made bump goes through
 #     scripts/check-go-bump-age.sh (7-day minimum release age).
-#   - wolfSSL/wolfTPM/wolfPKCS11: track-releases.yml (bump PR only for a release
-#     with the security flag that is 7+ days old).
+#   - wolfSSL/wolfTPM/wolfPKCS11: track-releases.yml (bump PR, at once, only for a
+#     release with the security flag).
 #   - Toolchains (Go, Gradle wrapper, Kotlin, NDK): eol-watch.yml.
 #   - Lag of Gradle dependencies and pinned actions: eol-watch.yml reports it
 #     (issues, no PRs).

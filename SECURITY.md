@@ -109,9 +109,9 @@ file with its kind, sha256 and size. `pqvolt self-update` (and, next, the apps) 
   `pqvolt-dev` trusts it; `pqvolt` and `nvolt` never do, so a leaked dev key cannot reach a release
   install. The dev key was rotated in 25.3 (the old one existed only as a GitHub secret): the new key
   replaces it with no dual-trust window, so dev installs need a one-time reinstall with `install.sh`.
-- **Rotation:** the trusted keys are a list in `pkg/core/release/keys.go`. A rotation release trusts
-  the old and the new key and is signed with the old one; the release after it is signed with the new
-  key and may drop the old one. A lost or compromised release key means: publish a release signed
+- **Rotation:** the trusted keys are a list in `pkg/core/release/keys.go`. The release key was rotated
+  in 25.3 (a line of the old key leaked): only the new key is trusted, so an rc1 install cannot update
+  past rc2 and must be reinstalled with `install.sh`. A lost or compromised release key means: publish a release signed
   with the old key that trusts only a new one if the old key is still yours, otherwise users reinstall
   with `install.sh` (self-update refuses everything not signed by a key it trusts). A build that predates a rotation
   steps through it: when the newest release names a key it does not trust, self-update takes the newest older release
