@@ -111,7 +111,11 @@ BUILD_SCRIPT=$(cd "$(dirname "$BUILD_SCRIPT")" && pwd -P)/$(basename "$BUILD_SCR
 # build-module.sh reads its C patch fragments from patches/ beside itself (item 24 B).
 PATCHES=$(dirname "$BUILD_SCRIPT")/patches
 mkdir -p "$PATCHES" 2>/dev/null || true
-patches_sum() { if [ -d "$PATCHES" ]; then find "$PATCHES" -type f -print0 | LC_ALL=C sort -z | xargs -0 cat; fi; }
+# ...and sources clone-pinned.sh beside itself (pinned clones by commit, rc1
+# review M2); an older WOLF_BUILD_SCRIPT without one uses this checkout's.
+CLONE_PINNED=$(dirname "$BUILD_SCRIPT")/clone-pinned.sh
+[ -f "$CLONE_PINNED" ] || CLONE_PINNED=$REPO/build/pkcs11/clone-pinned.sh
+patches_sum() { cat "$CLONE_PINNED"; if [ -d "$PATCHES" ]; then find "$PATCHES" -type f -print0 | LC_ALL=C sort -z | xargs -0 cat; fi; }
 
 platform_args=()
 arch=$(uname -m)
@@ -143,7 +147,7 @@ if [ "${NVOLT_SWTPM_REBUILD:-0}" = "1" ]; then rm -rf "${CACHE:?}/$slot"; fi
 echo "swtpm-test: pins $PINS ($(grep -E '^WOLF[A-Z0-9]*_TAG=' "$PINS" | tr '\n' ' '))" >&2
 echo "swtpm-test: module cache $CACHE/$slot$([ -f "$CACHE/$slot/.ok" ] && echo ' (hit)' || echo ' (miss, building)')" >&2
 
-mounts=(-v "$REPO:/src:ro" -v "$CACHE:/cache" -v "$PINS:/pins/versions.env:ro" -v "$BUILD_SCRIPT:/pins/build-module.sh:ro" -v "$PATCHES:/pins/patches:ro")
+mounts=(-v "$REPO:/src:ro" -v "$CACHE:/cache" -v "$PINS:/pins/versions.env:ro" -v "$BUILD_SCRIPT:/pins/build-module.sh:ro" -v "$PATCHES:/pins/patches:ro" -v "$CLONE_PINNED:/pins/clone-pinned.sh:ro")
 slot_old=
 if [ -n "$PINS_OLD" ]; then
 	key_old=$({ cat "$PINS_OLD" "$BUILD_SCRIPT"; patches_sum; echo "WOLF_DEBUG=${WOLF_DEBUG:-0} $arch${NVOLT_SWTPM_TARGET:+ TARGET=$NVOLT_SWTPM_TARGET}"; } | sha)
@@ -191,7 +195,7 @@ build_slot() {
 	local b
 	b=$(mktemp -d /cache/.build-XXXXXX)
 	mkdir -p "$b/repo/build/pkcs11"
-	cp /pins/build-module.sh "$b/repo/build/pkcs11/"
+	cp /pins/build-module.sh /pins/clone-pinned.sh "$b/repo/build/pkcs11/"
 	cp -r /pins/patches "$b/repo/build/pkcs11/patches"
 	cp "$pins" "$b/repo/build/pkcs11/versions.env"
 	chmod +x "$b/repo/build/pkcs11/build-module.sh"
