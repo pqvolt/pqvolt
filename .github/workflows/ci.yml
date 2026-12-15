@@ -18,18 +18,21 @@ name: CI
 #   heavy   other OS/arch runners, Windows TPM probe, swtpm on arm64: only
 #           non-draft PRs, tags and workflow_dispatch.
 #   go      Go jobs (checks, go-test incl. SoftHSM2, build-tags, test-native,
-#           tpm-swtpm, tpm2-pkcs11, windows-tpm-probe): *.go, go.mod, go.sum, build/pkcs11/**,
+#           tpm-swtpm, tpm2-pkcs11, windows-tpm-probe): *.go, go.mod, go.sum,
 #           testdata/**, .gitattributes (and any file no rule knows).
 #   mobile  android, ios, android-emulator, ios-ui, forgejo, gitlab: mobile/**, pkg/mobile/**,
 #           iosfixture, the iOS/emulator scripts, go.mod/go.sum and the Go
 #           packages pkg/mobile imports.
 #   install installers (install.ps1 on Windows): install.sh, install.ps1,
 #           scripts/test-install.{sh,ps1}; with checks.
-#   ci      .github/** or scripts/** changed. A file only the checks job runs
-#           (release-side scripts, their fixture tests, the other workflows:
-#           the list in ci-changed.sh) runs checks alone; any other file there
-#           (this file, .github/actions/**, scripts the jobs run) fails open:
-#           every job runs.
+#   ci      .github/**, scripts/**, build/** or deploy/** changed: checks, plus exactly
+#           the jobs that use the file (directly or through other scripts),
+#           derived from this file and the scripts on every run by
+#           .github/scripts/ci-jobmap.sh (2026-12-15). A file only other
+#           workflows use, or no CI at all (local tools, the hand-deployed
+#           signer), runs checks alone. Fail open (every job): this file,
+#           .github/actions/**, the gate's scripts, a file missing from the
+#           map, any derivation failure.
 # A ready PR runs what its paths select, heavy jobs allowed (user ruling
 # 2026-12-13, "option 3"). Everything is true for tags, workflow_dispatch, a
 # first push or an unknown diff range (.github/scripts/ci-changed.sh, tested by
@@ -38,6 +41,10 @@ name: CI
 # Heavy jobs gate, Checks and Build tags on the PR head, and a skipped job
 # counts as passed, so a docs-only push on top of failing code must still run
 # the code's jobs. Docs-only push events start no run.
+# Test-only changes (user 2026-12-15: *_test.go, the iOS/Android test
+# folders) and CI helper files (scripts/, .github/scripts/, build/, deploy/: the jobs
+# that use them, derived by .github/scripts/ci-jobmap.sh) select only the
+# jobs that run them (ci-changed.sh, jobs).
 # To gate a job the same way:
 #     needs: gate
 #     if: needs.gate.outputs.go == 'true'      # or mobile; plus heavy for
@@ -52,7 +59,8 @@ name: CI
 #   unit              go-test, software build (5 jobs: rest + internal/cli 1/4..4/4)
 #   softhsm           go-test, -tags pkcs11 build + SoftHSM2 (5 jobs, same split)
 #   build-tags        build-tags
-#   native            Go tests on windows-latest, windows-11-arm, macos-latest,
+#   native            Go tests on windows-latest, windows-11-arm, macos-latest (the
+#                     darwin subset; add -f macos_full=true for all of it),
 #                     ubuntu-24.04-arm; or one family: native-windows,
 #                     native-macos, native-linux-arm
 #   swtpm  tpm2  tpm-probe   tpm-swtpm, tpm2-pkcs11, windows-tpm-probe
@@ -76,10 +84,19 @@ name: CI
 # docs/superpowers/notes/2026-12-rulings-and-ledger.md):
 #   - The Go tests run as parallel jobs: go-test = {software, pkcs11 build} x
 #     {rest = every package but internal/cli, internal/cli shard 1/4..4/4};
-#     test-native = OS x {rest, internal/cli 1/3..3/3}. scripts/go-test-shard.sh
+#     test-native = OS x {rest, internal/cli 1/3..3/3}, except macOS: one job
+#     (part darwin) with the packages that have darwin code or darwin
+#     branches plus the path-sensitive ones (scripts/go-darwin-pkgs.sh, user
+#     2026-12-15: cut the macOS work per run); the whole macOS suite only on
+#     workflow_dispatch with macos_full=true. scripts/go-test-shard.sh
 #     splits internal/cli by test name and proves on every run that the shards
 #     together run every `go test -list` test exactly once; the checks job
-#     verifies that each `part:` matrix below is rest + 1/N..N/N.
+#     verifies that each `part:` matrix below is rest + 1/N..N/N (and
+#     scripts/test-ci-changed.sh does it for test-native's generated matrix).
+#   - iOS UI tests: iPhone 17 on every run, the iPad leg only for tags and
+#     workflow_dispatch; when ios is selected too, the iPhone leg also runs
+#     the simulator unit tests and the ios job is skipped (ci-only.sh,
+#     ios_ui_matrix: the Mac runs one job at a time).
 #   - Every Go job uses ./.github/actions/go-setup (setup-go + a shared module
 #     cache + a per-job GOCACHE restored from that job's newest entry +
 #     content-derived mtimes, so unchanged packages compile from cache and
@@ -103,6 +120,10 @@ on:
         description: "Job groups to run, comma separated (default all); see the header comment of ci.yml"
         type: string
         default: all
+      macos_full:
+        description: "Run the whole Go suite on macOS (default: only the darwin and path-sensitive packages)"
+        type: boolean
+        default: false
 
 # One run per PR (or ref): a newer push cancels the older run. Tag runs are
 # never cancelled.
@@ -141,6 +162,7 @@ jobs:
       mobile: ${{ steps.changed.outputs.mobile }}
       ci: ${{ steps.changed.outputs.ci }}
       install: ${{ steps.changed.outputs.install }}
+      jobs: ${{ steps.changed.outputs.jobs }}
       run_installers: ${{ steps.pick.outputs.run_installers }}
       install_os: ${{ steps.pick.outputs.install_os }}
       run_checks: ${{ steps.pick.outputs.run_checks }}
@@ -159,6 +181,8 @@ jobs:
       run_forgejo: ${{ steps.pick.outputs.run_forgejo }}
       run_gitlab: ${{ steps.pick.outputs.run_gitlab }}
       native_os: ${{ steps.pick.outputs.native_os }}
+      native_matrix: ${{ steps.pick.outputs.native_matrix }}
+      ios_ui_matrix: ${{ steps.pick.outputs.ios_ui_matrix }}
       probe_os: ${{ steps.pick.outputs.probe_os }}
       swtpm_runners: ${{ steps.pick.outputs.swtpm_runners }}
       linux_runner: ${{ steps.pick.outputs.linux_runner }}
@@ -219,7 +243,10 @@ jobs:
           MOBILE: ${{ steps.changed.outputs.mobile }}
           CI: ${{ steps.changed.outputs.ci }}
           INSTALL: ${{ steps.changed.outputs.install }}
+          JOBS: ${{ steps.changed.outputs.jobs }}
           HEAVY: ${{ steps.decide.outputs.heavy }}
+          REF_TYPE: ${{ github.ref_type }}
+          MACOS_FULL: ${{ github.event.inputs.macos_full }}
           PC_RUNNER: ${{ vars.PC_RUNNER }}
           PC_RUNNER_SEEN: ${{ vars.PC_RUNNER_SEEN }}
           PC_RUNNER_OS: ${{ vars.PC_RUNNER_OS }}
@@ -309,6 +336,11 @@ jobs:
       # Job picker of this workflow's gate job (rc2 item 27 I): temp git repo.
       - name: CI job picker (fixture test)
         run: scripts/test-ci-changed.sh
+
+      # The macOS leg's Go package selection (scripts/go-darwin-pkgs.sh):
+      # fixture repo plus the real tree.
+      - name: macOS Go package selection (fixture test)
+        run: scripts/test-go-darwin-pkgs.sh
 
       # scripts/go-test-shard.sh (rc2 CI speed): fixture test on a temp module
       # (the shards together run every test exactly once, from -v output),
@@ -500,8 +532,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.gate.outputs.native_os) }}
-        part: [rest, 1/3, 2/3, 3/3]
+        # {os, part} pairs from the gate (ci-only.sh, native_matrix): every OS
+        # but macOS runs part rest + 1/3..3/3 (the whole suite); macOS runs
+        # one job, part darwin (scripts/go-darwin-pkgs.sh), unless
+        # workflow_dispatch asks for macos_full.
+        include: ${{ fromJSON(needs.gate.outputs.native_matrix) }}
     defaults:
       run:
         shell: bash
@@ -539,7 +574,12 @@ jobs:
       - name: Unit tests (software build)
         env:
           PART: ${{ matrix.part }}
-        run: CGO_ENABLED=0 scripts/go-test-shard.sh "$PART" -vet=off
+        run: |
+          if [ "$PART" = darwin ]; then
+            CGO_ENABLED=0 scripts/go-darwin-pkgs.sh run -vet=off
+          else
+            CGO_ENABLED=0 scripts/go-test-shard.sh "$PART" -vet=off
+          fi
 
       - name: PKCS#11 build tests (SoftHSM where available)
         env:
@@ -549,14 +589,18 @@ jobs:
           if [ -n "$MODULE" ]; then
             export NVOLT_TEST_PKCS11_MODULE="$MODULE" NVOLT_PKCS11_PIN=1234
           fi
-          CGO_ENABLED=0 GO_TEST_TAGS=pkcs11 scripts/go-test-shard.sh "$PART" -vet=off
+          if [ "$PART" = darwin ]; then
+            CGO_ENABLED=0 GO_TEST_TAGS=pkcs11 scripts/go-darwin-pkgs.sh run -vet=off
+          else
+            CGO_ENABLED=0 GO_TEST_TAGS=pkcs11 scripts/go-test-shard.sh "$PART" -vet=off
+          fi
 
       - name: Windows struct packing (pack(1) / natural) on the native ABI
         if: runner.os == 'Windows' && matrix.part == 'rest'
         run: CGO_ENABLED=0 go test -count=1 -tags pkcs11 -run 'Pack|MechPacked|CKULong|DetectHeaderOffset' -v ./internal/pkcs11/
 
       - name: Smoke test of a release-flag build
-        if: matrix.part == 'rest'
+        if: matrix.part == 'rest' || matrix.part == 'darwin'
         run: |
           set -euo pipefail
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=.exe
@@ -1077,6 +1121,8 @@ jobs:
   ios:
     name: iOS app (gomobile bind, simulator unit tests)
     needs: gate
+    # false whenever ios-ui runs too: its iPhone leg then runs these unit
+    # tests on its own build (ci-only.sh, ios_ui_matrix unit=true).
     if: needs.gate.outputs.run_ios == 'true'
     runs-on: ${{ needs.gate.outputs.mac_runner }}
     timeout-minutes: 60
@@ -1339,7 +1385,11 @@ jobs:
       matrix:
         # Preinstalled on the macOS 26 image; scripts/ios-build.sh creates a
         # missing one or takes the first simulator of the same family.
-        sim: ["iPhone 17", "iPad Air 11-inch (M3)"]
+        # {sim, unit} from the gate (ci-only.sh, ios_ui_matrix): iPhone 17
+        # always, iPad Air 11-inch (M3) only for tags and workflow_dispatch;
+        # unit=true when the iPhone leg also runs the unit tests (NvoltTests)
+        # in place of the ios job.
+        include: ${{ fromJSON(needs.gate.outputs.ios_ui_matrix) }}
     env:
       SIM_NAME: ${{ matrix.sim }}
     steps:
@@ -1397,15 +1447,19 @@ jobs:
           if [ "$HIT" = true ]; then touch mobile/ios/build/NvoltCore.xcframework; fi
           scripts/ios-build.sh bind
 
-      - name: Build + UI tests (simulator)
+      - name: Build + UI tests (+ unit tests when merged) (simulator)
         env:
           ONLY_TESTING: NvoltUITests
+          WITH_UNIT: ${{ matrix.unit }}
           # vanlid-mac (a 6-8 GB VM): fewer cloned simulators, so the VM never
           # swaps; GitHub-hosted keeps 3 (scripts/ios-build.sh default).
           UI_TEST_WORKERS: ${{ runner.environment == 'self-hosted' && '1' || '3' }}
           DERIVED_DATA: ${{ env.CI_DERIVED_DATA || format('{0}/DerivedData', runner.temp) }}
           FIXTURE_DIR: ${{ runner.temp }}/ios-fixture
-        run: scripts/ios-build.sh test
+        run: |
+          # Without ONLY_TESTING, ios-build.sh runs NvoltTests, then NvoltUITests.
+          if [ "$WITH_UNIT" = true ]; then unset ONLY_TESTING; fi
+          scripts/ios-build.sh test
 
       - name: Simulator boot log
         if: failure()

@@ -5,7 +5,31 @@
 #
 # Env: EVENT (github.event_name), ONLY (github.event.inputs.only, comma list),
 #      GO, MOBILE, CI, INSTALL, HEAVY (true|false, from ci-changed.sh and the
-#      decide step; CI and INSTALL default to GO when unset).
+#      decide step; CI and INSTALL default to GO when unset), JOBS
+#      (ci-changed.sh's comma list of ci.yml job ids selected one by one: by
+#      the CI script map or by a test-only change; each turns on that one job,
+#      test-native, windows-tpm-probe, android-emulator and ios-ui only with
+#      HEAVY; unknown names are ignored, ci-changed.sh fails open on them),
+#      REF_TYPE (github.ref_type), MACOS_FULL (github.event.inputs.macos_full).
+#
+# macOS work per run (CI speed 2026-12-15, user: "how much macos/ios crap we
+# actaully run"):
+#   native_matrix  the test-native matrix as an include list of {os, part}:
+#                  every OS but macOS gets rest + 1/3..3/3 (the whole suite);
+#                  macOS gets ONE job, part "darwin" (scripts/go-darwin-pkgs.sh:
+#                  the packages with darwin code or darwin branches plus the
+#                  path-sensitive ones). The whole suite on macOS only on
+#                  workflow_dispatch with input macos_full=true. Tags keep the
+#                  reduced set too (release.yml smoke-tests the darwin binaries).
+#   ios_ui_matrix  the ios-ui matrix as an include list of {sim, unit}:
+#                  "iPhone 17" always; "iPad Air 11-inch (M3)" too only for
+#                  tags and workflow_dispatch. unit=true (iPhone leg only) when
+#                  the ios job was selected too: the iPhone leg then also runs
+#                  the simulator unit tests (NvoltTests; its build-for-testing
+#                  builds both bundles anyway) and run_ios is false. The Mac
+#                  runs one job at a time, so this saves the ios job's own
+#                  setup, gomobile bind and build (~4 of its ~5 min, run
+#                  49591841129) for ~1 min more in the iPhone leg.
 #
 # On any event except workflow_dispatch, or with ONLY empty/all, the result is
 # the light/heavy behaviour: checks = go || ci || install; installers = install;
@@ -97,6 +121,24 @@ if [ "$mode" = default ]; then
 	android=$mobile ios=$mobile forgejo=$mobile gitlab=$mobile
 	[ "$mobile" = true ] && [ "$heavy" = true ] && emu=true || emu=false
 	ios_ui=$emu
+	# Jobs selected one by one (JOBS): that job alone.
+	mt=",$(printf '%s' "${JOBS:-}" | tr -d ' \t\r\n'),"
+	case "$mt" in *,checks,*) checks=true ;; esac
+	case "$mt" in *,go-test,*) unit=true softhsm=true ;; esac
+	case "$mt" in *,build-tags,*) build_tags=true ;; esac
+	case "$mt" in *,installers,*) installers=true ;; esac
+	case "$mt" in *,tpm-swtpm,*) swtpm=true ;; esac
+	case "$mt" in *,tpm2-pkcs11,*) tpm2=true ;; esac
+	case "$mt" in *,android,*) android=true ;; esac
+	case "$mt" in *,ios,*) ios=true ;; esac
+	case "$mt" in *,forgejo,*) forgejo=true ;; esac
+	case "$mt" in *,gitlab,*) gitlab=true ;; esac
+	if [ "$heavy" = true ]; then
+		case "$mt" in *,test-native,*) native=true ;; esac
+		case "$mt" in *,windows-tpm-probe,*) probe=true ;; esac
+		case "$mt" in *,android-emulator,*) emu=true ;; esac
+		case "$mt" in *,ios-ui,*) ios_ui=true ;; esac
+	fi
 	nwin=$native nmac=$native narm=$native
 	swtpm_runners='["ubuntu-latest"]'
 	[ "$heavy" = true ] && swtpm_runners='["ubuntu-latest","ubuntu-24.04-arm"]'
@@ -162,12 +204,35 @@ set --
 [ $# -gt 0 ] || set -- software
 test_variants=$(join "$@")
 probe_os=$(join "$win" windows-11-arm)
+macos_full=false
+[ "${EVENT:-}" = workflow_dispatch ] && [ "${MACOS_FULL:-}" = true ] && macos_full=true
+nm=
+for os in $(printf '%s' "$native_os" | tr -d '[]"' | tr ',' ' '); do
+	if [ "$os" = "$mac" ] && [ "$macos_full" = false ]; then
+		parts=darwin
+	else
+		parts="rest 1/3 2/3 3/3"
+	fi
+	for part in $parts; do nm="$nm${nm:+,}{\"os\":\"$os\",\"part\":\"$part\"}"; done
+done
+native_matrix="[$nm]"
+ipad=false
+case "${EVENT:-}" in
+workflow_dispatch) ipad=true ;;
+push) [ "${REF_TYPE:-}" = tag ] && ipad=true ;;
+esac
+ios_unit=false
+if [ "$ios_ui" = true ] && [ "$ios" = true ]; then ios=false ios_unit=true; fi
+ios_ui_matrix="[{\"sim\":\"iPhone 17\",\"unit\":$ios_unit}"
+[ "$ipad" = true ] && ios_ui_matrix="$ios_ui_matrix,{\"sim\":\"iPad Air 11-inch (M3)\",\"unit\":false}"
+ios_ui_matrix="$ios_ui_matrix]"
 install_os=$probe_os
 
 for kv in run_checks=$checks run_unit=$unit run_softhsm=$softhsm run_build_tags=$build_tags run_native=$native run_swtpm=$swtpm \
 	run_tpm2=$tpm2 run_probe=$probe run_android=$android run_ios=$ios run_emulator=$emu \
 	run_ios_ui=$ios_ui "test_variants=$test_variants" "native_os=$native_os" "probe_os=$probe_os" "swtpm_runners=$swtpm_runners" "linux_runner=$lin" \
-	"mac_runner=$mac" run_forgejo=$forgejo run_gitlab=$gitlab run_installers=$installers "install_os=$install_os"; do
+	"mac_runner=$mac" run_forgejo=$forgejo run_gitlab=$gitlab run_installers=$installers "install_os=$install_os" \
+	"native_matrix=$native_matrix" "ios_ui_matrix=$ios_ui_matrix"; do
 	echo "$kv"
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$kv" >>"$GITHUB_OUTPUT"; fi
 done

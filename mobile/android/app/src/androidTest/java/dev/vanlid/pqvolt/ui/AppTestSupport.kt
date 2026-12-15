@@ -58,7 +58,15 @@ object AppUnderTest {
     }
 }
 
-const val WAIT_MS = 20_000L
+/**
+ * Upper bound for waitText/waitGone/clickText. waitUntil returns as soon as the
+ * text shows, so a passing test never waits this long. 60 s, not 20 s: RealCoreTest
+ * steps run the real Go core on the x86 CI emulator (sign, git push, key rotation in
+ * one tap), and 4 of 5 first-attempt emulator failures from 2026-12-12 to 12-15 were
+ * these waits timing out at 20 s (signedNewEnvironmentImportRotateOnRealCore x3,
+ * signedVouchAndGrantWithTheCodeOnRealCore x1). The same-emulator retry never passed.
+ */
+const val WAIT_MS = 60_000L
 
 /** For the clipboard: the read also needs MainActivity's window focus, which a system window can hold a while after an emulator boot. */
 const val CLIP_WAIT_MS = 45_000L
