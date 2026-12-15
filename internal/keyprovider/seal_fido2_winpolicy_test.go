@@ -61,21 +61,25 @@ func TestWindowsFIDO2Path(t *testing.T) {
 // LIBFIDO2_PATH: no default search, no bare name. Runs on every OS (paths
 // come from the host's t.TempDir and path/filepath).
 func TestLibfido2CandidatesWindows(t *testing.T) {
-	_, err := libfido2Candidates("windows", "")
+	_, err := libfido2Candidates("windows", "", "")
 	if err == nil || !strings.Contains(err.Error(), libfido2EnvPath) || !strings.Contains(err.Error(), fido2DirectEnv) {
 		t.Fatalf("windows without LIBFIDO2_PATH: %v, want a refusal naming both settings", err)
 	}
 	for _, rel := range []string{"fido2.dll", `.\fido2.dll`, "lib/fido2.dll"} {
-		if _, err := libfido2Candidates("windows", rel); err == nil || !strings.Contains(err.Error(), "absolute") {
+		if _, err := libfido2Candidates("windows", rel, ""); err == nil || !strings.Contains(err.Error(), "absolute") {
 			t.Errorf("LIBFIDO2_PATH=%q: %v, want refused", rel, err)
 		}
 	}
 	dir := t.TempDir()
-	if got, err := libfido2Candidates("windows", dir); err != nil || len(got) != 1 || got[0] != filepath.Join(dir, "fido2.dll") {
+	// Without LIBFIDO2_PATH only pqvolt's own folder is searched.
+	if got, err := libfido2Candidates("windows", "", dir); err != nil || len(got) != 1 || got[0] != filepath.Join(dir, "fido2.dll") {
+		t.Errorf("binary folder: %v, %v", got, err)
+	}
+	if got, err := libfido2Candidates("windows", dir, ""); err != nil || len(got) != 1 || got[0] != filepath.Join(dir, "fido2.dll") {
 		t.Errorf("LIBFIDO2_PATH dir: %v, %v", got, err)
 	}
 	file := filepath.Join(dir, "x", "fido2.dll")
-	if got, err := libfido2Candidates("windows", file); err != nil || len(got) != 1 || got[0] != file {
+	if got, err := libfido2Candidates("windows", file, ""); err != nil || len(got) != 1 || got[0] != file {
 		t.Errorf("LIBFIDO2_PATH file: %v, %v", got, err)
 	}
 	if h := libfido2InstallHint("windows"); !strings.Contains(h, "LIBFIDO2_PATH") || !strings.Contains(h, fido2DirectEnv) {
