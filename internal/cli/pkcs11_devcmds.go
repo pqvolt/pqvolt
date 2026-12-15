@@ -180,14 +180,14 @@ func openLoginRWSession(module, token, pinMode string) (*pkcs11.Session, func(),
 }
 
 func init() {
-	pkcs11DeleteCmd.Flags().StringVar(&pkcs11DelModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected if omitted")
+	pkcs11DeleteCmd.Flags().StringVar(&pkcs11DelModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected from the trusted folders (system folders, pqvolt's own folder) if omitted")
 	pkcs11DeleteCmd.Flags().StringVar(&pkcs11DelToken, "token", "", "Token label the key lives on (required)")
 	pkcs11DeleteCmd.Flags().StringVar(&pkcs11DelID, "id", "", "CKA_ID of the key to destroy, hex (e.g. 03) (required)")
 	pkcs11DeleteCmd.Flags().StringVar(&pkcs11DelPinMode, "pkcs11-pin-mode", "prompt", "How to obtain the PIN: prompt, env, or none")
 	_ = pkcs11DeleteCmd.MarkFlagRequired("token")
 	_ = pkcs11DeleteCmd.MarkFlagRequired("id")
 
-	pkcs11RelabelCmd.Flags().StringVar(&pkcs11RelModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected if omitted")
+	pkcs11RelabelCmd.Flags().StringVar(&pkcs11RelModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected from the trusted folders (system folders, pqvolt's own folder) if omitted")
 	pkcs11RelabelCmd.Flags().StringVar(&pkcs11RelToken, "token", "", "Token label the key lives on (required)")
 	pkcs11RelabelCmd.Flags().StringVar(&pkcs11RelID, "id", "", "CKA_ID of the key to relabel, hex (e.g. 03) (required)")
 	pkcs11RelabelCmd.Flags().StringVar(&pkcs11RelLabel, "label", "", "New CKA_LABEL for the key (required)")

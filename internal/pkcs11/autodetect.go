@@ -205,7 +205,7 @@ func OutsideModulesNote(outside []string) string {
 	var b strings.Builder
 	for _, p := range outside {
 		fmt.Fprintf(&b, "found %s at %s, outside the trusted folders; to use it pass --pkcs11-module %s (or set NVOLT_PKCS11_MODULE)\n",
-			filepath.Base(p), p, quoteArg(p))
+			p[strings.LastIndexAny(p, `/\`)+1:], p, quoteArg(p)) // either separator: the same text on every OS
 	}
 	return strings.TrimSuffix(b.String(), "\n")
 }
