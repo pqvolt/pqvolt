@@ -79,6 +79,10 @@ Pinned upstream versions (`versions.env`; the top of `build-module.sh` holds the
 | wolfTPM    | `v4.2.0`         |
 | wolfPKCS11 | `v2.2.0-stable`  |
 
+Each tag is also pinned by its commit and its git tree (`*_COMMIT`, `*_TREE`). The tree is the gate:
+`clone-pinned.sh` refuses a clone whose `HEAD^{tree}` is not the pinned tree, and only warns when the tag
+moved to another commit with the same tree (same sources). `.github/scripts/wolf-pins.sh` writes all three.
+
 ### Why these build flags
 
 - **wolfSSL `--enable-singlethreaded`** — removes the `pthread_*` references from

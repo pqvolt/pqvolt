@@ -185,8 +185,9 @@ Enclave key has no user-presence requirement. It protects against other users an
 running as you. Use the `tpm` or `fido2` sealer where that matters. A prompt per read (a keychain access control)
 needs a change to how pqvolt reads the item and a check on a real Mac; it is tracked as open.
 
-The build toolchain and sources are pinned: the wolfSSL/wolfTPM/wolfPKCS11 sources by tag **and**
-commit (`build/pkcs11/versions.env`; the build refuses a clone at another commit), the llvm-mingw
+The build toolchain and sources are pinned: the wolfSSL/wolfTPM/wolfPKCS11 sources by tag, commit **and**
+git tree (`build/pkcs11/versions.env`; the build refuses a clone whose tree, the source content, is not the
+pinned one, and only warns when upstream re-pointed the tag at another commit with the same tree), the llvm-mingw
 toolchain of the windows-arm64 module by sha256 (`release.yml`), and every GitHub Action by commit.
 
 The Windows alias copies `nvolt-windows-*.exe` are byte-identical to `pqvolt-windows-*.exe` and verify

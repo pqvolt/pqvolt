@@ -14,12 +14,14 @@ ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 
 # Upstreams: wolfssl (annotated tags), wolfTPM and wolfPKCS11 (lightweight).
-mkrepo() { # NAME TAG... : one commit per tag
+mkrepo() { # NAME TAG... : one commit per tag, each with its own tree
   local d="$tmp/base/$1.git" t
   git init -q "$d"
   shift
   for t in "$@"; do
-    git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$t"
+    echo "$t" >"$d/version"
+    git -C "$d" add version
+    git -C "$d" -c user.name=t -c user.email=t@t commit -q -m "$t"
     case $d in
       */wolfssl.git) git -C "$d" -c user.name=t -c user.email=t@t tag -a -m "$t" "$t" ;;
       *) git -C "$d" tag "$t" ;;
@@ -30,16 +32,20 @@ mkrepo wolfssl v5.9.4-stable v5.9.6-stable
 mkrepo wolfTPM v4.2.0 v4.3.0
 mkrepo wolfPKCS11 v2.2.0-stable
 c() { git -C "$tmp/base/$1.git" rev-parse "$2^{commit}"; }
+tr_() { git -C "$tmp/base/$1.git" rev-parse "$2^{tree}"; }
 export WOLF_GIT_BASE="file://$tmp/base"
 
 start() { # a versions.env pinned at the first tags
   cat >"$tmp/v.env" <<EOV
 WOLFSSL_TAG=v5.9.4-stable
 WOLFSSL_COMMIT=$(c wolfssl v5.9.4-stable)
+WOLFSSL_TREE=$(tr_ wolfssl v5.9.4-stable)
 WOLFTPM_TAG=v4.2.0
 WOLFTPM_COMMIT=$(c wolfTPM v4.2.0)
+WOLFTPM_TREE=$(tr_ wolfTPM v4.2.0)
 WOLFPKCS11_TAG=v2.2.0-stable
 WOLFPKCS11_COMMIT=$(c wolfPKCS11 v2.2.0-stable)
+WOLFPKCS11_TREE=$(tr_ wolfPKCS11 v2.2.0-stable)
 FORK_BUILD=7
 EOV
 }
@@ -60,10 +66,23 @@ run 0 "bump wolfSSL (annotated) and wolfTPM" v5.9.6-stable v4.3.0 v2.2.0-stable
 if [ "$(val WOLFSSL_TAG)" = v5.9.6-stable ] && [ "$(val WOLFSSL_COMMIT)" = "$(c wolfssl v5.9.6-stable)" ]; then ok "wolfSSL tag + peeled commit"; else bad "wolfSSL pin"; cat "$tmp/v.env"; fi
 if [ "$(val WOLFTPM_TAG)" = v4.3.0 ] && [ "$(val WOLFTPM_COMMIT)" = "$(c wolfTPM v4.3.0)" ]; then ok "wolfTPM tag + commit"; else bad "wolfTPM pin"; fi
 if [ "$(val WOLFPKCS11_COMMIT)" = "$(c wolfPKCS11 v2.2.0-stable)" ]; then ok "unchanged wolfPKCS11 keeps its commit"; else bad "wolfPKCS11 pin"; fi
+if [ "$(val WOLFSSL_TREE)" = "$(tr_ wolfssl v5.9.6-stable)" ] && [ "$(val WOLFTPM_TREE)" = "$(tr_ wolfTPM v4.3.0)" ] &&
+  [ "$(val WOLFSSL_TREE)" != "$(tr_ wolfssl v5.9.4-stable)" ]; then ok "new tags get their trees (annotated and lightweight)"; else bad "new trees"; cat "$tmp/v.env"; fi
+if [ "$(val WOLFPKCS11_TREE)" = "$(tr_ wolfPKCS11 v2.2.0-stable)" ]; then ok "unchanged wolfPKCS11 keeps its tree"; else bad "wolfPKCS11 tree"; fi
 if [ "$(val FORK_BUILD)" = 8 ]; then ok "FORK_BUILD + 1"; else bad "FORK_BUILD $(val FORK_BUILD)"; fi
 # The output loads as the build script loads it.
 # shellcheck source=/dev/null
-if ( set -u; source "$tmp/v.env"; [[ $WOLFTPM_COMMIT =~ ^[0-9a-f]{40}$ ]] ); then ok "sourceable"; else bad "not sourceable"; fi
+if ( set -u; source "$tmp/v.env"; [[ $WOLFTPM_COMMIT =~ ^[0-9a-f]{40}$ && $WOLFTPM_TREE =~ ^[0-9a-f]{40}$ ]] ); then ok "sourceable"; else bad "not sourceable"; fi
+
+# An unchanged tag keeps its pinned commit and tree even when upstream re-pointed it
+# (clone-pinned.sh is the gate at build time, not this updater).
+start
+echo moved >"$tmp/base/wolfPKCS11.git/version"
+git -C "$tmp/base/wolfPKCS11.git" -c user.name=t -c user.email=t@t commit -q -am moved
+p11_old_commit=$(val WOLFPKCS11_COMMIT) p11_old_tree=$(val WOLFPKCS11_TREE)
+git -C "$tmp/base/wolfPKCS11.git" tag -f v2.2.0-stable >/dev/null
+run 0 "a moved upstream tag that stays pinned" v5.9.4-stable v4.2.0 v2.2.0-stable
+if [ "$(val WOLFPKCS11_COMMIT)" = "$p11_old_commit" ] && [ "$(val WOLFPKCS11_TREE)" = "$p11_old_tree" ]; then ok "kept tag keeps commit and tree"; else bad "kept tag pin changed"; fi
 
 start
 run 1 "an unknown tag is refused" v5.9.9-stable v4.2.0 v2.2.0-stable
@@ -71,6 +90,12 @@ run 1 "a tag with odd characters is refused" 'v5;rm' v4.2.0 v2.2.0-stable
 run 1 "an empty tag is refused" "" v4.2.0 v2.2.0-stable
 sed -i.bak '/^WOLFTPM_COMMIT=/d' "$tmp/v.env"
 run 1 "a kept tag without a pinned commit is refused" v5.9.4-stable v4.2.0 v2.2.0-stable
+start
+sed -i.bak '/^WOLFTPM_TREE=/d' "$tmp/v.env"
+run 1 "a kept tag without a pinned tree is refused" v5.9.4-stable v4.2.0 v2.2.0-stable
+start
+sed -i.bak 's/^WOLFTPM_TREE=.*/WOLFTPM_TREE=abc/' "$tmp/v.env"
+run 1 "a kept tag with a malformed tree is refused" v5.9.4-stable v4.2.0 v2.2.0-stable
 start
 WOLF_GIT_BASE="file://$tmp/nowhere" run 1 "ls-remote failing is refused" v5.9.6-stable v4.2.0 v2.2.0-stable
 rc=0; "$BASH" "$script" "$tmp/v.env" a b >/dev/null 2>&1 || rc=$?

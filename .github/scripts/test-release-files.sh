@@ -45,6 +45,11 @@ check "install.ps1 is this tree's" cmp -s install.ps1 "$tmp/up1/install.ps1"
 source build/pkcs11/versions.env
 check "NOTICE names the pinned wolfSSL" grep -q "wolfSSL     ${WOLFSSL_TAG} " "$tmp/up1/wolfpkcs11-NOTICE.txt"
 check "NOTICE names the pinned wolfSSL commit" grep -q "${WOLFSSL_COMMIT}" "$tmp/up1/wolfpkcs11-NOTICE.txt"
+for v in WOLFSSL WOLFTPM WOLFPKCS11; do
+  c="${v}_COMMIT" r="${v}_TREE"
+  check "NOTICE names the $v commit and tree" grep -q "commit ${!c}  tree ${!r}\$" "$tmp/up1/wolfpkcs11-NOTICE.txt"
+done
+check "NOTICE says the tree is the gate" grep -q "the build refuses any other tree" "$tmp/up1/wolfpkcs11-NOTICE.txt"
 
 names=$(awk '{print $2}' "$tmp/up1/SHA256SUMS")
 want=$(cd "$tmp/up1" && for f in *; do [ "$f" = SHA256SUMS ] || echo "$f"; done | LC_ALL=C sort)
