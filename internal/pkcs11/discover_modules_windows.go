@@ -101,7 +101,7 @@ func readRegistryInstallDir(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	defer k.Close()
+	defer func() { _ = k.Close() }()
 
 	// Common install-dir value names used by installers. The empty name reads
 	// the key's default value.

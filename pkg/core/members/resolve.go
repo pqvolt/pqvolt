@@ -569,18 +569,6 @@ func (s *State) RemovalSigningFP(hash string) (string, bool) {
 	return ri.signingFP, true
 }
 
-func (s *State) keysOf(id string) []candidate {
-	is, ok := s.ids[id]
-	if !ok {
-		return nil
-	}
-	var out []candidate
-	if !is.conflict {
-		out = append(out, is.current...)
-	}
-	return append(out, is.removed...)
-}
-
 // SignerOK reports whether id's key may sign a file with this path and file
 // hash: id is a member, or it was removed and {path, fileHash} is in that
 // removal's keep list. It does not check a signature (see CheckSigner).

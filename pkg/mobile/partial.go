@@ -152,7 +152,7 @@ func uploadPack(sess transport.UploadPackSession, ar *packp.AdvRefs, st storer.S
 	if err != nil {
 		return err
 	}
-	defer resp.Close()
+	defer func() { _ = resp.Close() }()
 	var rd io.Reader = resp
 	switch {
 	case req.Capabilities.Supports(capability.Sideband64k):

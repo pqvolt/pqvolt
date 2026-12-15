@@ -850,9 +850,9 @@ func (c *Client) Join(repoID, machineID, hostname string, ck ClassicalKey, s Sea
 	}
 	undo := func() {
 		if rejoin {
-			writeFileAtomic(machinePath, original, 0o644)
+			_ = writeFileAtomic(machinePath, original, 0o644)
 		} else {
-			os.Remove(machinePath)
+			_ = os.Remove(machinePath)
 		}
 		if !hadMarker {
 			os.Remove(markerPath)
@@ -962,14 +962,14 @@ func (c *Client) joinSigned(sr *signedRepo, machineID, hostname string, ck Class
 	}
 	undo := func() {
 		if hadFile {
-			writeFileAtomic(machinePath, original, 0o644)
+			_ = writeFileAtomic(machinePath, original, 0o644)
 		} else {
-			os.Remove(machinePath)
+			_ = os.Remove(machinePath)
 		}
 		if oldSeed != nil {
-			c.writeLocalSeed(repoID, machineID, oldSeed)
+			_ = c.writeLocalSeed(repoID, machineID, oldSeed)
 		} else {
-			os.Remove(c.sigPath(repoID, machineID))
+			_ = os.Remove(c.sigPath(repoID, machineID))
 		}
 	}
 	if hadFile {

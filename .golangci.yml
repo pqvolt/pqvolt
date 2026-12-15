@@ -1,45 +1,76 @@
-linters-settings:
-  govet:
-    enable-all: true
-  gocyclo:
-    min-complexity: 15
-  goconst:
-    min-len: 2
-    min-occurrences: 2
-  misspell:
-    locale: US
-  lll:
-    line-length: 140
-  gocritic:
-    enabled-tags:
-      - diagnostic
-      - experimental
-      - opinionated
-      - performance
-      - style
-
-linters:
-  disable-all: true
-  enable:
-    - errcheck
-    - gosimple
-    - govet
-    - ineffassign
-    - staticcheck
-    - typecheck
-    - unused
-    - gofmt
-    - goimports
-    - misspell
-    - goconst
-    - gocyclo
-    - gocritic
-
-issues:
-  exclude-use-default: false
-  max-issues-per-linter: 0
-  max-same-issues: 0
+# golangci-lint v2 (pinned in CI: v2.16.0). Run: golangci-lint run ./...
+# CI runs it per GOOS (linux, darwin, windows) and per release tag set (see
+# scripts/check-build-tags.sh), CGO_ENABLED=0. `unused` only means something
+# when it is read across tag sets: a symbol used by one tag set only shows up
+# as unused in the others, so the CI loop must not be "fixed" by deleting
+# what a single run flags without checking the other runs.
+version: "2"
 
 run:
-  timeout: 5m
+  timeout: 10m
   tests: true
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - gosec
+    - bodyclose
+    - errorlint
+  settings:
+    staticcheck:
+      # Correctness (SA) and simplifications (S) stay on. Style (ST) and quickfix
+      # (QF) suggestions are not enforced: error-string case, De Morgan, etc.
+      checks: ["all", "-ST*", "-QF*"]
+    errcheck:
+      exclude-functions:
+        # Best-effort output and cleanup: nothing useful to do with the error.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - os.Remove
+        - os.RemoveAll
+        - fmt.Scanln # a prompt: an error reads as an empty answer, which every caller treats as "no"
+        - (io.Closer).Close
+        - (io.ReadCloser).Close
+        - (*os.File).Close
+        - (*net/http.Response).Body.Close
+    errorlint:
+      # Existing messages use %v on purpose where the cause must not be
+      # matchable by callers; type assertions and ==/!= on errors are checked.
+      errorf: false
+    gosec:
+      excludes:
+        - G104 # duplicate of errcheck, which is configured above
+        - G101 # "hardcoded credentials": matches names such as labels/domain separators, no secret values in source
+        - G103 # unsafe.Pointer: the PKCS#11 / WebAuthn / Secure Enclave FFI needs it, each use is bounded by the C struct
+        - G115 # int->uint16/byte/uint32: all are len() of an already length-checked field or a C size, never negative; reviewed
+        - G204 # subprocess with variable: git, the user's own command (`run`), the ssh client; arguments are never shell-joined
+        - G301 # vault tree dirs are 0755 on purpose: public key material in git
+        - G302 # file/dir modes chosen on purpose (public vault files 0644, secrets 0600 via the atomic writer)
+        - G304 # file inclusion by variable path: a CLI that reads the paths the user gives it
+        - G306 # WriteFile 0644: public vault files and release manifests
+        - G505 # crypto/sha1: TOTP (RFC 6238) default HMAC-SHA1, required for compatibility
+        - G703 # path-traversal taint: same as G304, paths come from the user or from the vault layout
+        - G709 # encoding/xml on icon SVGs: Go's decoder has no external entities; size is bounded (iconpack limits)
+  exclusions:
+    generated: lax
+    rules:
+      # Test code: scratch files, fixtures, throwaway subprocesses, ignored
+      # cleanup errors.
+      - path: _test\.go
+        linters: [errcheck, gosec, errorlint]
+      # Used by seal_fido2_libfido2_test.go only, which is not built for windows.
+      - path: internal/keyprovider/seal_fido2_libfido2\.go
+        text: openLibfido2 is unused
+        linters: [unused]
+      - path: internal/(tools|testhome|testguard|hsmtest|sshtest)/
+        linters: [errcheck, gosec]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

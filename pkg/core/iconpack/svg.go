@@ -98,7 +98,7 @@ func parseXML(data []byte) (*node, error) {
 	count := 0
 	for {
 		tok, err := d.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

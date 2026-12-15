@@ -26,9 +26,6 @@ import (
 // remove a machine everywhere (`pqvolt machine rm`). .env import/export is in
 // dotenv.go.
 
-// maxEnvName bounds an environment name (a directory name in git).
-const maxEnvName = 64
-
 // NormalizeProjectName returns the name a new project of an org vault gets:
 // the CLI's rule (`pqvolt push -p`, pkg/core/projectname): ASCII letters,
 // digits, '-' and '_' kept, everything else '-', runs of '-' collapsed, ends
@@ -286,13 +283,8 @@ type rmPlanJSON struct {
 	Managed bool `json:"managed"`
 }
 
-// removalPlan collects what removing machineID would touch. selfID is this
-// device's machine ID in the repo ("" when it has none).
-func (c *Client) removalPlan(repoID, machineID, selfID string) (*rmPlanJSON, []rmEnv, vaultops.Vault, error) {
-	return c.removalPlanFor(nil, repoID, machineID, selfID)
-}
-
-// removalPlanFor is removalPlan; sr non-nil (a signed vault) counts as
+// removalPlanFor collects what removing machineID would touch (selfID is this
+// device's machine ID in the repo, "" when it has none); sr non-nil (a signed vault) counts as
 // holders only the wraps that verify (signedHoldersAfter).
 func (c *Client) removalPlanFor(sr *signedRepo, repoID, machineID, selfID string) (*rmPlanJSON, []rmEnv, vaultops.Vault, error) {
 	if err := checkName("machine id", machineID); err != nil {

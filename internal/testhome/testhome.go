@@ -61,7 +61,7 @@ func Main(m *testing.M) {
 func run(m *testing.M) int {
 	// The test-binary marker the hardware guards check (internal/testguard:
 	// no real FIDO2 key, no real PKCS#11 token); child processes inherit it.
-	os.Setenv(testguard.MarkerEnv, "1")
+	_ = os.Setenv(testguard.MarkerEnv, "1")
 	if os.Getenv(guardEnv) != "" {
 		return m.Run() // a re-executed test binary: the parent set up the guard
 	}
@@ -69,16 +69,16 @@ func run(m *testing.M) int {
 	// Keep the go tool's own state where it was (tests that run `go build`).
 	if os.Getenv("GOCACHE") == "" {
 		if c, err := os.UserCacheDir(); err == nil {
-			os.Setenv("GOCACHE", filepath.Join(c, "go-build"))
+			_ = os.Setenv("GOCACHE", filepath.Join(c, "go-build"))
 		}
 	}
 	if os.Getenv("GOENV") == "" {
 		if c, err := os.UserConfigDir(); err == nil {
-			os.Setenv("GOENV", filepath.Join(c, "go", "env"))
+			_ = os.Setenv("GOENV", filepath.Join(c, "go", "env"))
 		}
 	}
 	if os.Getenv("GOPATH") == "" && real != "" {
-		os.Setenv("GOPATH", filepath.Join(real, "go"))
+		_ = os.Setenv("GOPATH", filepath.Join(real, "go"))
 	}
 	guard, err := os.MkdirTemp("", "nvolt-testhome-guard-")
 	if err != nil {
@@ -87,9 +87,15 @@ func run(m *testing.M) int {
 	}
 	defer os.RemoveAll(guard)
 	for k, v := range vars(guard) {
-		os.Setenv(k, v)
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintln(os.Stderr, "testhome:", err)
+			return 2
+		}
 	}
-	os.Setenv(guardEnv, guard)
+	if err := os.Setenv(guardEnv, guard); err != nil {
+		fmt.Fprintln(os.Stderr, "testhome:", err)
+		return 2
+	}
 	if got, err := os.UserHomeDir(); err != nil || got != guard || (real != "" && got == real) {
 		fmt.Fprintf(os.Stderr, "testhome: FAIL: home still resolves to %q (%v), want the guard %q\n", got, err, guard)
 		return 2
@@ -104,7 +110,7 @@ func run(m *testing.M) int {
 	code := m.Run()
 
 	var written []string
-	filepath.WalkDir(guard, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(guard, func(p string, d fs.DirEntry, err error) error {
 		if p == guard || err != nil {
 			return nil
 		}
