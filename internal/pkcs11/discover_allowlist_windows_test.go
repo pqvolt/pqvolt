@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/iluxav/nvolt/internal/libtrust"
 )
 
 // The registry install-dir fallback: the paths derived from the install
@@ -52,11 +54,13 @@ func TestDetectModulesWindowsAllowlist(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("NVOLT_CONFIG", "")
 	t.Setenv("PQVOLT_CONFIG", "")
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	// The folder the code itself uses (os.Executable can give an 8.3 short path
+	// on the runners; BinaryDir resolves the final long path).
+	dir := libtrust.BinaryDir()
+	if dir == "" {
+		t.Fatal("binary dir unknown")
 	}
-	next := filepath.Join(filepath.Dir(exe), "pqvolt-test-any-hsm.dll")
+	next := filepath.Join(dir, "pqvolt-test-any-hsm.dll")
 	if err := os.WriteFile(next, []byte("not a dll"), 0o600); err != nil {
 		t.Fatal(err)
 	}
