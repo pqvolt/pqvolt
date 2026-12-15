@@ -7,7 +7,9 @@ import XCTest
 /// The Grant screen on the fake client: the access list (order, refused reasons, granted greyed,
 /// v1 re-wrap), granting through the approval, and revoking with and without rotation. Moved from
 /// NvoltUITests (testGrantScreenShowsAccess, testRevokeWithRotation,
-/// testRevokeWithoutRotationShowsPending); AccessSyncTests and RevokeAboutTests have the model.
+/// testRevokeWithoutRotationShowsPending, testApproveByScanMatchGrants,
+/// testApproveByScanMismatchRefuses, testRotateNowResolvesPending); AccessSyncTests,
+/// RevokeAboutTests, MachineQRTests and AppGapsTests have the model.
 @MainActor
 final class GrantScreenTests: XCTestCase {
     private var model: AppModel!
@@ -23,6 +25,47 @@ final class GrantScreenTests: XCTestCase {
     override func tearDown() async throws {
         model = nil
         try await super.tearDown()
+    }
+
+    /// The Grant screen again on a model whose fake scanner delivers `scan`.
+    private func reopen(scan: String) async {
+        model = AppModel.fake(scanResult: scan)
+        await openDemoKeys(model)
+        await follow(model, KeysView(ref: demoRef).environment(model), "grantLink")
+    }
+
+    private static let laptopQR = "nvolt://machine?id=acme-laptop-Lp0p%2Bx1&fp=PX2W-YMBW-CDFX-KMH8-YBF0"
+
+    /// Approve by scan (the fake scanner delivers the laptop's machine QR): the codes match, Grant
+    /// is offered and grants.
+    func testApproveByScanMatchGrants() async {
+        await reopen(scan: Self.laptopQR)
+        tapButton(grant, "approveByScanButton")
+        await waitUntil("the scanner") { has(self.grant, "fakeMachineScanDeliver") }
+        tapButton(grant, "fakeMachineScanDeliver")
+        await waitUntil("the match") { has(self.grant, "approveMatch") }
+        XCTAssertFalse(has(grant, "approveByEyeButton"))
+        tapButton(grant, "approveGrantButton")
+        await waitUntil("granted: \(bannerMessage(model))") {
+            bannerMessage(self.model).hasPrefix("Granted acme-laptop-Lp0p+x1")
+        }
+    }
+
+    /// A QR with another code than the record: no Grant, only Close; nothing granted.
+    func testApproveByScanMismatchRefuses() async {
+        await reopen(scan: "nvolt://machine?id=acme-laptop-Lp0p%2Bx1&fp=7151-T4PN-RHHE-HTWG-N2VY")
+        tapButton(grant, "machine-acme-laptop-Lp0p+x1")
+        await waitUntil("the approval") { has(self.grant, "approveScanButton") }
+        tapButton(grant, "approveScanButton")
+        await waitUntil("the scanner") { has(self.grant, "fakeMachineScanDeliver") }
+        tapButton(grant, "fakeMachineScanDeliver")
+        await waitUntil("the mismatch") { has(self.grant, "approveMismatch") }
+        XCTAssertTrue(showsText(grant, containing: "The codes differ"), "mismatch reason shown")
+        XCTAssertFalse(has(grant, "approveGrantButton"))
+        XCTAssertFalse(has(grant, "approveByEyeButton"))
+        tapButton(grant, "approveCloseButton")
+        await waitUntil("closed") { !has(self.grant, "approveCloseButton") }
+        XCTAssertTrue(has(grant, "machine-acme-laptop-Lp0p+x1"), "still not granted")
     }
 
     func testGrantScreenShowsAccess() async {
@@ -119,5 +162,30 @@ final class GrantScreenTests: XCTestCase {
         // Back on the key list too.
         model.path.removeLast()
         XCTAssertTrue(has(KeysView(ref: demoRef).environment(model), "rotationPending"))
+    }
+
+    /// Revoke without rotation, then "Rotate key now" on the key list's banner clears it.
+    func testRotateNowResolvesPending() async throws {
+        let view = GrantView(ref: demoRef)
+        try await ViewHosting.host(view.environment(model)) {
+            try await selectMacAndOpenRevoke(view)
+            try await view.inspection.inspect { v in
+                try v.find(viewWithAccessibilityIdentifier: "rotateToggle").toggle().tap()
+            }
+            try await inspectUntil(view.inspection, "rotation off, Revoke tapped") { v in
+                guard try !v.find(viewWithAccessibilityIdentifier: "rotateToggle").toggle().isOn() else { return false }
+                try v.find(viewWithAccessibilityIdentifier: "revokeConfirmButton").button().tap()
+                return true
+            }
+            await waitUntil("revoked") { bannerMessage(self.model).hasPrefix("Revoked acme-mac-AbC12_x") }
+        }
+        model.path.removeLast() // back to the key list
+        let keys = KeysView(ref: demoRef).environment(model)
+        XCTAssertTrue(has(keys, "rotationPending"))
+        await tapWhenEnabled(keys, "rotateNowButton")
+        await waitUntil("rotated: \(bannerMessage(model))") {
+            bannerMessage(self.model).hasPrefix("Rotated the key of demo/default")
+        }
+        await waitUntil("the banner gone") { !has(keys, "rotationPending") }
     }
 }

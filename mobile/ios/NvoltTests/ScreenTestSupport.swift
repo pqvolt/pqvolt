@@ -145,6 +145,8 @@ func navigate(_ model: AppModel, _ route: Route) async {
     case .keys(let ref): await model.loadKeys(ref)
     case .grant(let ref): await model.loadAccess(ref)
     case .repoQR(let repo): await model.loadVaultStatus(repo)
+    case .machineQR(let repo): await model.loadOwnMachine(repo)
+    case .machines(let repo): await model.loadMachines(repo)
     default: break
     }
 }

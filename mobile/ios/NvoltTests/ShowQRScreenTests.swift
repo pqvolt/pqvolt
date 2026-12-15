@@ -8,7 +8,7 @@ import XCTest
 /// default, the token toggle's warning, off again when reopened, refused without the
 /// screenshot-hidden layer, and a cancelled Face ID keeps it repo only. Moved from NvoltUITests
 /// (testShowQRTokenToggleDefaultsOff, testShowQRTokenRefusedWithoutScreenshotHiding,
-/// testShowQRTokenNeedsFaceID); EditQRTests has the model.
+/// testShowQRTokenNeedsFaceID, testShowQRWithoutTokenStaysRepoOnly); EditQRTests has the model.
 @MainActor
 final class ShowQRScreenTests: XCTestCase {
     private var model: AppModel!
@@ -22,8 +22,9 @@ final class ShowQRScreenTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func open(confirmCancels: Bool = false, file: StaticString = #filePath, line: UInt = #line) async {
-        model = AppModel.fake(token: "github_pat_UITEST123", confirmCancels: confirmCancels)
+    private func open(token: String? = "github_pat_UITEST123", confirmCancels: Bool = false,
+                      file: StaticString = #filePath, line: UInt = #line) async {
+        model = AppModel.fake(token: token, confirmCancels: confirmCancels)
         await model.loadRepos()
         await follow(model, ReposView().environment(model), "repo-\(testVault)", file: file, line: line)
         await follow(model, RepoView(repo: testVault).environment(model), "showQRButton", file: file, line: line)
@@ -84,5 +85,15 @@ final class ShowQRScreenTests: XCTestCase {
         XCTAssertFalse(tokenOn)
         XCTAssertFalse(has(qr, "tokenWarning"))
         XCTAssertEqual(code, "repo only")
+    }
+
+    /// Without a stored GitHub token the toggle stays off and says why.
+    func testShowQRWithoutTokenStaysRepoOnly() async {
+        await open(token: nil)
+        toggleToken()
+        await waitUntil("the message") { !bannerMessage(self.model).isEmpty }
+        let message = bannerMessage(model)
+        XCTAssertTrue(message.contains("No GitHub token"), "message was \(message)")
+        XCTAssertFalse(tokenOn)
     }
 }

@@ -6,6 +6,8 @@ struct EnvsView: View {
     let repo: String
     let project: String
     @State private var newEnv = false
+    /// Screen tests (Inspection.swift): the New environment sheet is @State.
+    let inspection = Inspection<Self>()
 
     var body: some View {
         List {
@@ -48,6 +50,7 @@ struct EnvsView: View {
         }
         .navigationTitle(project.isEmpty ? "Environments" : project)
         .task { await model.loadEnvs(repo, project: project) }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .sheet(isPresented: $newEnv) {
             NewEnvironmentSheet(repo: repo, project: project).environment(model)
         }

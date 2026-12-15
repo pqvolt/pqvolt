@@ -8,6 +8,8 @@ struct KeysView: View {
     @State private var filter = ""
     @State private var confirmRotate = false
     @State private var confirmCopy = false
+    /// Screen tests (Inspection.swift): the Rotate key and Copy as .env dialogs are @State.
+    let inspection = Inspection<Self>()
 
     var body: some View {
         let all = model.keys[ref] ?? []
@@ -99,6 +101,7 @@ struct KeysView: View {
             }
         }
         .task { await model.loadKeys(ref) }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .confirmationDialog(RotateText.confirmation(ref.title), isPresented: $confirmRotate, titleVisibility: .visible) {
             Button("Rotate and push", role: .destructive) { Task { await model.rotate(ref) } }
                 .accessibilityIdentifier("rotateConfirmButton")
