@@ -394,7 +394,7 @@ that may write it, so such edits are refused.
 | `fido2` | YubiKey FIDO2 hmac-secret (WebAuthn PRF): Windows WebAuthn, or libfido2 on macOS/Linux | needs the YubiKey and its FIDO2 PIN; macOS: `brew install libfido2`, Linux: `apt install libfido2-1` (also installs the udev rules) and the `pqvolt-linux-<arch>` binary (not `-no-pkcs11-static`). A seed sealed on one OS opens on the others |
 | `software` | AES-256-GCM keyed from the machine's key file | software-key and SSH-key-file machines only |
 
-On Windows, `fido2` uses WebAuthn (webauthn.dll) by default, also in an elevated shell. Direct libfido2 is only used with `NVOLT_FIDO2_DIRECT=1` in an elevated (administrator) process, and then only from an absolute `LIBFIDO2_PATH` (fido2.dll or its folder); without both, pqvolt refuses and names them.
+On Windows, `fido2` uses WebAuthn (webauthn.dll) by default, also in an elevated shell. Direct libfido2 is only used with `NVOLT_FIDO2_DIRECT=1` in an elevated (administrator) process, and then only from an absolute `LIBFIDO2_PATH` (fido2.dll or its folder) or a fido2.dll next to pqvolt.exe; without both, pqvolt refuses and names them. On macOS/Linux libfido2 is found in the same trusted folders as PKCS#11 modules; one found elsewhere is named with the `LIBFIDO2_PATH` to set.
 
 `--sealer auto` (default) picks keychain for a Secure Enclave key, tpm for a wolfPKCS11/TPM module, fido2 for OpenSC
 (YubiKey), else software. A token that cannot hold AES-GCM keys (PIV/OpenPGP cards) gets fido2 (Windows, or macOS/Linux
@@ -792,8 +792,11 @@ installed by OpenSC or the vendor's software) and checks the common install loca
 or set `NVOLT_PKCS11_MODULE`. `--pkcs11-module` accepts a bare name (looked up in the usual module folders, never the current directory) or a relative
 path; pqvolt resolves it once to an absolute path and stores that in this computer's local config
 (`~/.nvolt/machines/machine-info.json`). The module path is local only: it is not written to the vault, and a module named
-by a vault file is never loaded. Network (UNC) paths are refused, and autodetection skips a module whose folder is owned by
-another account or writable by everyone.
+by a vault file is never loaded. Network (UNC) paths are refused. Autodetection loads a module only from the trusted
+folders (Linux `/usr/lib*`, `/usr/local/lib*`; macOS `/usr/local/lib`, `/opt/homebrew/lib`, `/Library`; Windows
+`Program Files`, `Program Files (x86)`, `System32`; and the folder pqvolt itself is in, never `~/.nvolt`), and skips one
+whose folder is owned by another account or writable by everyone. A module it finds elsewhere (for example OpenSC
+installed to `C:\OpenSC`) is only shown, with the `--pkcs11-module` to pass to use it.
 A token that is already initialized but has no user PIN is never re-initialized by pqvolt:
 set its user PIN with the token's own tool first. Nothing shows up? Install OpenSC: `sudo apt install opensc pcscd` (Debian/Ubuntu),
 `brew install opensc` (macOS), `winget install OpenSC.OpenSC` (Windows). `pkcs11-tool --list-slots` (from OpenSC) confirms

@@ -165,9 +165,17 @@ its Secure Enclave keys live in a blob file pqvolt keeps, and the keychain item 
 through `/usr/bin/security`). Its integrity comes from the attestation, `SHA256SUMS` and the signed
 `release.json`, like every other asset.
 
-PKCS#11 modules and libfido2 are loaded only from paths in this computer's own config or from autodetected, ownership-checked
-folders (not from a repository or vault: key_source.module is no longer written to vault machine files, and any value an
-older record still carries is ignored). `--pkcs11-module` takes a bare name or a relative path at enrollment and stores the
+PKCS#11 modules and libfido2 are loaded only from paths in this computer's own config, a path the user gives
+(`--pkcs11-module`, `NVOLT_PKCS11_MODULE`, `LIBFIDO2_PATH`), or autodetected in a fixed allowlist of folders only admins
+can write by default: Linux `/usr/lib*`, `/usr/local/lib*`; macOS `/usr/local/lib`, `/opt/homebrew/lib` (and Homebrew's
+`Cellar`, which their entries link into), `/Library`; Windows `Program Files`, `Program Files (x86)`, `System32` (from the
+known-folder API). The folder of the running pqvolt binary counts too (a module installed next to pqvolt), but never
+`~/.nvolt`, `NVOLT_CONFIG`/`PQVOLT_CONFIG` or any `.nvolt` folder. The allowlist is checked on the final path (symbolic
+links, junctions and short names resolved), and the library and every folder above it must still be owned by
+root/SYSTEM/Administrators/TrustedInstaller or the user, on a local disk. A module or libfido2 that autodetection finds
+anywhere else (a registry install folder such as `C:\OpenSC`, Linuxbrew, MacPorts) is never loaded: pqvolt names it and
+the flag that picks it, and the user decides. Nothing comes from a repository or vault: key_source.module is no longer
+written to vault machine files, and any value an older record still carries is ignored. `--pkcs11-module` takes a bare name or a relative path at enrollment and stores the
 resolved absolute path locally; loading refuses relative and network paths, so a library planted in the current directory
 is not picked up.
 
@@ -214,7 +222,7 @@ These are not vulnerabilities, but reports showing they are worse than documente
 - The TPM lockout counter is shared by the whole TPM: many wrong pqvolt PINs can also delay other TPM
   users such as Windows Hello.
 - The **fido2** sealer works on Windows (webauthn.dll) and on macOS/Linux through Yubico's libfido2,
-  loaded at runtime from absolute library directories (Linux also the loader's soname search, never the
+  loaded at runtime by absolute path from the trusted folders above (never a soname search or the
   current directory) or an absolute `LIBFIDO2_PATH`: whoever can replace that
   library (or set `LIBFIDO2_PATH`/`DYLD_*`/`LD_*` for the process) can read the hmac-secret output,
   as with any library pqvolt loads (PKCS#11 modules). On macOS/Linux the FIDO2 PIN is typed into
