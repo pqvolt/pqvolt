@@ -188,7 +188,10 @@ needs a change to how pqvolt reads the item and a check on a real Mac; it is tra
 The build toolchain and sources are pinned: the wolfSSL/wolfTPM/wolfPKCS11 sources by tag, commit **and**
 git tree (`build/pkcs11/versions.env`; the build refuses a clone whose tree, the source content, is not the
 pinned one, and only warns when upstream re-pointed the tag at another commit with the same tree), the llvm-mingw
-toolchain of the windows-arm64 module by sha256 (`release.yml`), and every GitHub Action by commit.
+toolchain of the windows-arm64 module by sha256 (`release.yml`), every GitHub Action by commit, and the iOS
+test-only Swift packages (ViewInspector, swift-snapshot-testing and their dependencies, linked into the iOS unit
+test bundle only, never into the app) by exact version (`mobile/ios/project.yml`) and revision (`mobile/ios/Package.resolved`;
+`scripts/ios-build.sh` builds with `-onlyUsePackageVersionsFromResolvedFile`).
 
 The Windows alias copies `nvolt-windows-*.exe` are byte-identical to `pqvolt-windows-*.exe` and verify
 with that attestation (verification is by digest). Releases before 1.0.25.3 attest only the

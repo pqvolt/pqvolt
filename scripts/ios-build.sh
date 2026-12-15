@@ -3,7 +3,9 @@
 # the product is pqvolt.app, bundle ID dev.vanlid.pqvolt).
 #
 #   scripts/ios-build.sh bind      gomobile bind -> mobile/ios/build/NvoltCore.xcframework
-#   scripts/ios-build.sh project   bind + xcodegen -> mobile/ios/Nvolt.xcodeproj
+#   scripts/ios-build.sh project   bind + xcodegen -> mobile/ios/Nvolt.xcodeproj, with the
+#                                  committed mobile/ios/Package.resolved (the test-only Swift
+#                                  packages of NvoltTests, pinned by revision) copied into it
 #   scripts/ios-build.sh test      project + vault fixture + xcodebuild test on the
 #                                  iOS simulator (scheme Nvolt: NvoltTests unit tests
 #                                  and the NvoltUITests XCUITests on the fake client
@@ -74,6 +76,14 @@ BUNDLE_ID="dev.vanlid.pqvolt"
 FIXTURE="${FIXTURE_DIR:-$HOME/Library/Caches/nvolt-ios/fixture}"
 SIM_NAME="${SIM_NAME:-iPhone 16}"
 IOS_MIN="18.0"
+# The test-only Swift packages (project.yml `packages`): the committed revisions. Every
+# xcodebuild that builds passes PKG_PINNED, so it fails instead of resolving anything else.
+# After a version bump in project.yml: delete the copy in the generated project, run
+# `xcodebuild -resolvePackageDependencies -project mobile/ios/Nvolt.xcodeproj -scheme Nvolt`
+# and copy the new file back to mobile/ios/Package.resolved.
+RESOLVED="$IOS/Package.resolved"
+RESOLVED_IN_PROJECT="$IOS/Nvolt.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+PKG_PINNED=(-onlyUsePackageVersionsFromResolvedFile)
 
 setup_env() {
 	# DEVELOPER_DIR (Xcode on the SSD), GOCACHE, GOMODCACHE ...
@@ -129,6 +139,8 @@ cmd_project() {
 	cmd_bind
 	log "xcodegen -> $IOS/Nvolt.xcodeproj"
 	(cd "$IOS" && xcodegen generate --spec project.yml --quiet)
+	mkdir -p "$(dirname "$RESOLVED_IN_PROJECT")"
+	cp "$RESOLVED" "$RESOLVED_IN_PROJECT"
 }
 
 # Prints the UDID of the simulator to test on (ruling R2): SIM_NAME if it
@@ -200,7 +212,7 @@ cmd_sim_build() {
 	[ -n "$udid" ] || { echo "no simulator" >&2; exit 1; }
 	log "xcodebuild build-for-testing (simulator $udid)"
 	xcodebuild build-for-testing -project "$IOS/Nvolt.xcodeproj" -scheme "$SCHEME" \
-		-destination "id=$udid" -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO
+		-destination "id=$udid" -derivedDataPath "$DERIVED" "${PKG_PINNED[@]}" CODE_SIGNING_ALLOWED=NO
 }
 
 cmd_test() {
@@ -229,7 +241,7 @@ cmd_test() {
 		log "build products of this commit in $DERIVED: no build-for-testing"
 	else
 		log "xcodebuild build-for-testing (simulator $udid)"
-		xcodebuild build-for-testing "${common[@]}"
+		xcodebuild build-for-testing "${common[@]}" "${PKG_PINNED[@]}"
 		xctestrun="$(ls "$DERIVED"/Build/Products/"$SCHEME"_iphonesimulator*.xctestrun | head -1)"
 	fi
 	# project.yml: screenshots, not a screen recording (software H.264 in a VM).
@@ -278,6 +290,7 @@ cmd_device_build() {
 	xcodebuild build-for-testing \
 		-project "$IOS/Nvolt.xcodeproj" \
 		-scheme "$DEVICE_SCHEME" \
+		"${PKG_PINNED[@]}" \
 		-destination "generic/platform=iOS" \
 		-derivedDataPath "$DERIVED" \
 		CODE_SIGNING_ALLOWED=NO
@@ -302,6 +315,7 @@ cmd_ipa() {
 		-sdk iphoneos \
 		-destination "generic/platform=iOS" \
 		-derivedDataPath "$DERIVED" \
+		"${PKG_PINNED[@]}" \
 		CODE_SIGNING_ALLOWED=NO \
 		${PQVOLT_BUILD_NUMBER:+PQVOLT_BUILD_NUMBER="$PQVOLT_BUILD_NUMBER"} \
 		${PQVOLT_BUILD_COMMIT:+PQVOLT_BUILD_COMMIT="$PQVOLT_BUILD_COMMIT"}

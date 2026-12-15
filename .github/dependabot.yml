@@ -16,6 +16,11 @@
 #   - wolfSSL/wolfTPM/wolfPKCS11: track-releases.yml (bump PR, at once, only for a
 #     release with the security flag).
 #   - Toolchains (Go, Gradle wrapper, Kotlin, NDK): eol-watch.yml.
+#   - The iOS test-only Swift packages (test only: ViewInspector and swift-snapshot-testing
+#     in the NvoltTests target, never in the app): exact versions in mobile/ios/project.yml,
+#     revisions in mobile/ios/Package.resolved. Dependabot's swift ecosystem needs a
+#     Package.swift, which an xcodegen project does not have; bump by hand (a release at
+#     least two weeks old, both files).
 #   - Lag of Gradle dependencies and pinned actions: eol-watch.yml reports it
 #     (issues, no PRs).
 # Workflow actions stay pinned to full commit SHAs; Dependabot keeps the SHA
