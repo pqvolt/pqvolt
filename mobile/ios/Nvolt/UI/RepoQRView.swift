@@ -150,8 +150,8 @@ struct RepoQRView: View {
 /// and draws no token QR without it (review 25.4 D-L6); should the canvas
 /// still be missing here, an empty view is returned, never the content.
 struct ScreenshotHidden<Content: View>: UIViewRepresentable {
-    /// Whether a secure text field has the canvas this relies on. UI tests:
-    /// `-uiTestNoScreenshotHiding YES` makes it false (Debug builds only).
+    /// Whether a secure text field has the canvas this relies on. Tests:
+    /// the Debug default `uiTestNoScreenshotHiding` makes it false (NvoltTests ShowQRScreenTests).
     @MainActor static var isAvailable: Bool {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "uiTestNoScreenshotHiding") { return false }

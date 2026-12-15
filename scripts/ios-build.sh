@@ -3,14 +3,19 @@
 # the product is pqvolt.app, bundle ID dev.vanlid.pqvolt).
 #
 #   scripts/ios-build.sh bind      gomobile bind -> mobile/ios/build/NvoltCore.xcframework
-#   scripts/ios-build.sh project   bind + xcodegen -> mobile/ios/Nvolt.xcodeproj
+#   scripts/ios-build.sh project   bind + xcodegen (mobile/ios/project-tests.yml: project.yml
+#                                  + the test-only Swift packages of NvoltTests) ->
+#                                  mobile/ios/Nvolt.xcodeproj, with the committed
+#                                  mobile/ios/Package.resolved (their revisions) copied into it
 #   scripts/ios-build.sh test      project + vault fixture + xcodebuild test on the
 #                                  iOS simulator (scheme Nvolt: NvoltTests unit tests
 #                                  and the NvoltUITests XCUITests on the fake client
 #                                  and, RealCoreUITests, on the real Go core + fixture)
 #   scripts/ios-build.sh ipa       project + Release build for iphoneos, unsigned
 #                                  (CODE_SIGNING_ALLOWED=NO) -> Payload/pqvolt.app zipped
-#                                  to $IPA_OUT (default ~/dev/work/out/pqvolt-ios.ipa);
+#                                  to $IPA_OUT (default ~/dev/work/out/pqvolt-ios.ipa),
+#                                  from project.yml alone: no test package is resolved
+#                                  or downloaded (refused if the project has one);
 #                                  Sideloadly signs and installs it. IOS_CONFIG=Dev builds
 #                                  the dev family instead (dev.vanlid.pqvolt.dev, "pqvolt dev",
 #                                  AppIcon-Dev; default out pqvolt-dev-ios.ipa)
@@ -47,6 +52,9 @@
 #                       it on an exact key match: .github/scripts/mac-layer.sh use)
 #   IPA_OUT             where `ipa` writes the .ipa
 #   IOS_CONFIG          `ipa` build configuration: Release (default) or Dev
+#   NVOLT_SNAPSHOT_RECORD_DIR
+#                       re-record the NvoltTests snapshot references into this directory
+#                       (internal disk); copy them to mobile/ios/NvoltTests/__Snapshots__ after
 #   FIXTURE_DIR         vault fixture for testSoftwareFakeJoinUnlockReveal and
 #                       RealCoreUITests (internal/tools/iosfixture; recreated on
 #                       every test run)
@@ -74,6 +82,15 @@ BUNDLE_ID="dev.vanlid.pqvolt"
 FIXTURE="${FIXTURE_DIR:-$HOME/Library/Caches/nvolt-ios/fixture}"
 SIM_NAME="${SIM_NAME:-iPhone 16}"
 IOS_MIN="18.0"
+# The test-only Swift packages (project-tests.yml `packages`): the committed revisions. Every
+# xcodebuild that builds a project with them passes PKG_PINNED, so it fails instead of
+# resolving anything else. After a version bump in project-tests.yml: delete the copy in the
+# generated project, run
+# `xcodebuild -resolvePackageDependencies -project mobile/ios/Nvolt.xcodeproj -scheme Nvolt`
+# and copy the new file back to mobile/ios/Package.resolved.
+RESOLVED="$IOS/Package.resolved"
+RESOLVED_IN_PROJECT="$IOS/Nvolt.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+PKG_PINNED=(-onlyUsePackageVersionsFromResolvedFile)
 
 setup_env() {
 	# DEVELOPER_DIR (Xcode on the SSD), GOCACHE, GOMODCACHE ...
@@ -125,10 +142,23 @@ cmd_bind() {
 	touch "$XCFW"
 }
 
+# $1 = app: project.yml alone (`ipa`: no test packages); default: project-tests.yml.
 cmd_project() {
 	cmd_bind
-	log "xcodegen -> $IOS/Nvolt.xcodeproj"
-	(cd "$IOS" && xcodegen generate --spec project.yml --quiet)
+	if [ "${1:-}" = app ]; then
+		log "xcodegen (project.yml, no test packages) -> $IOS/Nvolt.xcodeproj"
+		(cd "$IOS" && xcodegen generate --spec project.yml --quiet)
+		rm -f "$RESOLVED_IN_PROJECT"
+		if grep -q XCRemoteSwiftPackageReference "$IOS/Nvolt.xcodeproj/project.pbxproj"; then
+			echo "the app-only project references a Swift package (project.yml must have none)" >&2
+			exit 1
+		fi
+		return
+	fi
+	log "xcodegen (project-tests.yml) -> $IOS/Nvolt.xcodeproj"
+	(cd "$IOS" && xcodegen generate --spec project-tests.yml --quiet)
+	mkdir -p "$(dirname "$RESOLVED_IN_PROJECT")"
+	cp "$RESOLVED" "$RESOLVED_IN_PROJECT"
 }
 
 # Prints the UDID of the simulator to test on (ruling R2): SIM_NAME if it
@@ -200,7 +230,7 @@ cmd_sim_build() {
 	[ -n "$udid" ] || { echo "no simulator" >&2; exit 1; }
 	log "xcodebuild build-for-testing (simulator $udid)"
 	xcodebuild build-for-testing -project "$IOS/Nvolt.xcodeproj" -scheme "$SCHEME" \
-		-destination "id=$udid" -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO
+		-destination "id=$udid" -derivedDataPath "$DERIVED" "${PKG_PINNED[@]}" CODE_SIGNING_ALLOWED=NO
 }
 
 cmd_test() {
@@ -229,7 +259,7 @@ cmd_test() {
 		log "build products of this commit in $DERIVED: no build-for-testing"
 	else
 		log "xcodebuild build-for-testing (simulator $udid)"
-		xcodebuild build-for-testing "${common[@]}"
+		xcodebuild build-for-testing "${common[@]}" "${PKG_PINNED[@]}"
 		xctestrun="$(ls "$DERIVED"/Build/Products/"$SCHEME"_iphonesimulator*.xctestrun | head -1)"
 	fi
 	# project.yml: screenshots, not a screen recording (software H.264 in a VM).
@@ -253,7 +283,8 @@ cmd_test() {
 				par=(-parallel-testing-enabled YES -parallel-testing-worker-count "${UI_TEST_WORKERS:-3}")
 			fi
 			# xcodebuild hands TEST_RUNNER_<X> to the test process as <X>.
-			TEST_RUNNER_NVOLT_FIXTURE="$FIXTURE" xcodebuild test-without-building "${common[@]}" \
+			TEST_RUNNER_NVOLT_FIXTURE="$FIXTURE" \
+				TEST_RUNNER_NVOLT_SNAPSHOT_RECORD_DIR="${NVOLT_SNAPSHOT_RECORD_DIR:-}" xcodebuild test-without-building "${common[@]}" \
 				-test-timeouts-enabled YES \
 				-default-test-execution-time-allowance 120 \
 				${par[@]+"${par[@]}"} "-only-testing:$b" 2>&1 | tee "$out" || rc=$?
@@ -278,13 +309,14 @@ cmd_device_build() {
 	xcodebuild build-for-testing \
 		-project "$IOS/Nvolt.xcodeproj" \
 		-scheme "$DEVICE_SCHEME" \
+		"${PKG_PINNED[@]}" \
 		-destination "generic/platform=iOS" \
 		-derivedDataPath "$DERIVED" \
 		CODE_SIGNING_ALLOWED=NO
 }
 
 cmd_ipa() {
-	cmd_project
+	cmd_project app
 	local config="${IOS_CONFIG:-Release}" def="$HOME/dev/work/out/pqvolt-ios.ipa"
 	case "$config" in
 	Release) ;;

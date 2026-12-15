@@ -8,6 +8,8 @@ struct JoinView: View {
     /// The machine name; prefilled from the repo's machines until edited.
     @State private var name = ""
     @State private var edited = false
+    /// Screen tests (Inspection.swift).
+    let inspection = Inspection<Self>()
 
     var body: some View {
         List {
@@ -60,6 +62,7 @@ struct JoinView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: prefill)
         .onChange(of: model.machines[repo]) { prefill() }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
     /// Go's suggestion, until the user edits the field.

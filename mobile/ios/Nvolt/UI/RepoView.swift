@@ -9,6 +9,8 @@ struct RepoView: View {
     @State private var newProject = false
     @State private var confirmForget = false
     @State private var confirmRemove = false
+    /// Screen tests (Inspection.swift): the Remove repo dialog and the New project sheet are @State.
+    let inspection = Inspection<Self>()
 
     var body: some View {
         List {
@@ -100,6 +102,7 @@ struct RepoView: View {
             }
         }
         .task { await model.openRepo(repo) }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .sheet(isPresented: $newProject) {
             NewEnvironmentSheet(repo: repo, project: nil).environment(model)
         }

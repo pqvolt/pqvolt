@@ -105,7 +105,7 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     private(set) var revealCalls = 0
     private var nextPushError: String?
 
-    /// The commits `-uiTestRewrittenRepo` reports as dropped (2 local changes discarded).
+    /// The commits AppModel.fake(rewrittenRepo:) reports as dropped (2 local changes discarded).
     static let uiTestRewriteDropped = ["abc1234 add machine acme-old-phone"]
 
     /// Tests: the repo's remote history was rewritten: Sync refuses and
@@ -843,7 +843,7 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
         mu.withLock { unlockCalls + ownMachineCalls + createLog.count + removeLog.filter(\.unlocked).count }
     }
 
-    /// UI tests (`-uiTestSignedRepo`): `signedRepoID` already added, this
+    /// Tests (AppModel.fake(signedRepo:)): `signedRepoID` already added, this
     /// iPhone a member (`seededMachineID`, identity `seededSignedIdentity`)
     /// with access to `app/default`, keys API_KEY and FORGED (unverified);
     /// `pinned` false: the vault ID still needs confirming.

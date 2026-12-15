@@ -14,6 +14,8 @@ struct NewEnvironmentSheet: View {
     let project: String?
     @State private var projectName = ""
     @State private var envName: String
+    /// Screen tests (Inspection.swift): the name fields are @State.
+    let inspection = Inspection<Self>()
 
     init(repo: String, project: String?) {
         self.repo = repo
@@ -88,6 +90,7 @@ struct NewEnvironmentSheet: View {
                 }
             }
             .navigationTitle(project == nil ? "New project" : "New environment")
+            .onReceive(inspection.notice) { inspection.visit(self, $0) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -107,6 +110,8 @@ struct ImportDotEnvView: View {
     let ref: EnvRef
     @State private var text = ""
     @State private var preview: DotEnvPreview?
+    /// Screen tests (Inspection.swift): the pasted text and its preview are @State.
+    let inspection = Inspection<Self>()
 
     var body: some View {
         Form {
@@ -157,6 +162,7 @@ struct ImportDotEnvView: View {
             }
         }
         .navigationTitle("Import .env")
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: text) { preview = nil }
         // Background drops the pasted text.
@@ -171,6 +177,8 @@ struct MachinesView: View {
     @Environment(AppModel.self) private var model
     let repo: String
     @State private var rotate = true
+    /// Screen tests (Inspection.swift): the sheet's rotate switch is @State.
+    let inspection = Inspection<Self>()
 
     var body: some View {
         let own = model.identities[repo]?.machineID
@@ -208,6 +216,7 @@ struct MachinesView: View {
         .navigationTitle("Machines")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.loadMachines(repo) }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .sheet(isPresented: Binding(get: { model.removalPlan != nil }, set: { if !$0 { model.cancelRemoveMachine() } })) {
             if let plan = model.removalPlan {
                 RemoveMachineSheet(plan: plan, rotate: $rotate) {

@@ -14,7 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * S0 on the emulator, parity with the iOS RewriteUITests: a sync refused
+ * S0 on the emulator, parity with the iOS RewriteScreenTests: a sync refused
  * because the remote history was rewritten offers "Review rewrite", never
  * "Discard local changes"; the dialog lists the dropped commit and the
  * discard count; Cancel changes nothing, Accept follows the rewritten

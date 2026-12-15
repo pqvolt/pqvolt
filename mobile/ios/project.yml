@@ -30,6 +30,10 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
+# The test-only Swift packages of NvoltTests (ViewInspector, swift-snapshot-testing) are NOT in
+# this spec: project-tests.yml includes it and adds them. scripts/ios-build.sh generates from
+# project-tests.yml, except `ipa` (Release and Dev IPAs), which generates from this file alone,
+# so a shipped build never resolves or downloads a test package.
 targets:
   Nvolt:
     type: application
@@ -101,6 +105,13 @@ targets:
     platform: iOS
     sources:
       - path: NvoltTests
+        excludes:
+          - "__Snapshots__/**"
+      # swift-snapshot-testing references (JoinSnapshotTests ...), read from the bundle: a
+      # simulator process cannot open files on the SSD checkout.
+      - path: NvoltTests/__Snapshots__
+        type: folder
+        buildPhase: resources
       # The software stand-ins for the SE key / Keychain sealer are in the
       # app itself, Debug only (Nvolt/Client/SoftwareIdentity.swift, rc2 item 27 G).
       # Plan-A golden vectors, copied as the folder "vectors" into the bundle.
@@ -109,6 +120,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Nvolt
+      # + the test-only packages (project-tests.yml).
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.vanlid.pqvolt.tests

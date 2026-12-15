@@ -17,6 +17,8 @@ struct GrantView: View {
     /// The confirm sheet is open; its switch picks rotation (on by default).
     @State private var confirming = false
     @State private var rotate = true
+    /// Screen tests (Inspection.swift): the revocation selection and its sheet are @State.
+    let inspection = Inspection<Self>()
 
     var body: some View {
         let all = model.access[ref] ?? []
@@ -147,6 +149,7 @@ struct GrantView: View {
         .navigationTitle("Grant")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.loadAccess(ref) }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .sheet(isPresented: Binding(get: { model.approval != nil || model.machineScanning || model.pendingVouch != nil },
                                     set: { if !$0 { model.cancelApprove(); model.cancelVouch() } })) {
             ApproveSheet().environment(model)

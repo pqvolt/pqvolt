@@ -22,27 +22,18 @@ struct NvoltApp: App {
                                     signed: ProcessInfo.processInfo.arguments.contains(AppModel.fixtureSignedLaunchArgument))
         }
         if ProcessInfo.processInfo.arguments.contains(FakeVaultClient.launchArgument) {
-            // `-uiTestScanResult <text>` / `-uiTestRewrittenRepo <repo ID>` / `-uiTestGitHubToken <text>`
-            // land in the argument domain of UserDefaults.
-            // `-uiTestSignedRepo pinned|unpinned`: the fake's signed vault (25.4) already added.
+            // `-uiTestScanResult <text>` lands in the argument domain of UserDefaults.
             return AppModel.fake(scanResult: UserDefaults.standard.string(forKey: "uiTestScanResult"),
-                                 rewrittenRepo: UserDefaults.standard.string(forKey: "uiTestRewrittenRepo"),
-                                 token: UserDefaults.standard.string(forKey: "uiTestGitHubToken"),
-                                 confirmCancels: UserDefaults.standard.bool(forKey: "uiTestConfirmCancels"),
-                                 signedRepo: UserDefaults.standard.string(forKey: "uiTestSignedRepo"))
+                                 confirmCancels: UserDefaults.standard.bool(forKey: "uiTestConfirmCancels"))
         }
         #endif
         return AppModel.live()
     }
 
-    /// Settings > Check for updates (rc3 item 1). UI tests (Debug): `-uiTestUpdate none|available|error`.
+    /// Settings > Check for updates (rc3 item 1). The screen tests use FakeUpdateChecker
+    /// (NvoltTests UpdateScreenTests).
     private static func makeUpdates() -> UpdateModel {
-        #if DEBUG
-        if let mode = UserDefaults.standard.string(forKey: "uiTestUpdate") {
-            return UpdateModel(checker: FakeUpdateChecker(mode: mode), channels: MemoryUpdateChannelStore(), isDev: false)
-        }
-        #endif
-        return UpdateModel.live()
+        UpdateModel.live()
     }
 
     /// Settings > Lock app with Face ID (rc1 A11). UI tests (Debug, fake

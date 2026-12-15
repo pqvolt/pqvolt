@@ -20,8 +20,14 @@ final class TypedSecretsTests: XCTestCase {
                         device: DeviceInfo(model: "iPhone"), biometry: AvailableBiometry()) { _ in fake }
     }
 
+    // Copies are captured, never put on the simulator's pasteboard (SecretPasteboard.testCopies).
+    override func setUp() {
+        super.setUp()
+        SecretPasteboard.testCopies = []
+    }
+
     override func tearDown() {
-        UIPasteboard.general.items = []
+        SecretPasteboard.testCopies = nil
         super.tearDown()
     }
 
@@ -186,7 +192,8 @@ final class TypedSecretsTests: XCTestCase {
         XCTAssertEqual(e.code.count, 6)
         XCTAssertTrue((1...30).contains(e.secondsLeft))
         model.copyOTPCode(e.code, title: e.title)
-        XCTAssertEqual(UIPasteboard.general.string, e.code)
+        let pasted = copiedText()
+        XCTAssertEqual(pasted, e.code)
         XCTAssertTrue(model.message?.text.hasPrefix("Copied the code of GitHub") ?? false)
         XCTAssertFalse(model.message?.text.contains(e.code) ?? true, "the banner never shows the code")
         await model.revealOTPSeed(ref, key: "OTP_X")
@@ -380,7 +387,8 @@ final class TypedSecretsTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix("Copied 2 secret(s) of demo/default as .env."), text)
         XCTAssertTrue(text.contains("Note: skipped 1 OTP entry"), "the note is shown: \(text)")
         XCTAssertTrue(text.contains("1 icon pack(s) and file(s)"), text)
-        XCTAssertFalse(UIPasteboard.general.string?.contains("OTP_X") ?? true, "typed values are not in the text")
+        let pasted = copiedText()
+        XCTAssertFalse(pasted?.contains("OTP_X") ?? true, "typed values are not in the text")
     }
 
     func testDotEnvMessageWithoutANote() {

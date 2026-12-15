@@ -172,9 +172,8 @@ enum UpdateText {
 }
 
 #if DEBUG
-/// UI tests (`-uiTestUpdate none|available|error`): a fixed answer, no network.
+/// Tests (`mode` none|available|error): a fixed answer, no network.
 struct FakeUpdateChecker: UpdateChecker {
-    static let launchArgument = "-uiTestUpdate"
     var mode: String
 
     func check(channel: String) async throws -> String {
