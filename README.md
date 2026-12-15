@@ -915,6 +915,11 @@ Face ID/Touch ID unlocks it.
   clone was checked (read-only, public repos) on GitHub, gitlab.com, Codeberg and Bitbucket. A vault file over 32 MB
   is refused. In a code repo with a project vault, the app syncs and pushes only `.nvolt/`: symbolic links, submodules
   and other files elsewhere in the repo are left alone (links inside `.nvolt/` are still refused).
+- Disk space: before adding a github.com repo the app can show GitHub's size of it (the whole history, so the
+  partial clone is usually smaller; unknown for other hosts or without access), and it shows what each clone takes on
+  the phone after adding and after every sync. There is no fixed size limit; instead every download (add, sync, a
+  missing file) refuses to start, and stops, before the phone's free space would drop below 500 MiB ("not enough free
+  space"). A stopped first add leaves nothing behind; a stopped sync leaves the clone as it was.
 - OTP entries, icon packs and files (`pqvolt:` values, see [OTP codes](#otp-codes-totp)): the app shows an OTP entry
   as its code with a countdown (Copy copies the code); the seed and the full stored URI (with `icon=`/`image=`) only on
   Reveal, Show as QR draws the URI without `icon=`/`image=`. Add by scanning an `otpauth://` QR code; Import reads Google Authenticator export QR codes and
