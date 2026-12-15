@@ -216,7 +216,7 @@ final class RealCoreUITests: XCTestCase {
     /// unseal), verified Reveal, a signed Put and Push to the file:// remote.
     /// (The host-side verification of what was pushed is
     /// internal/tools/iosfixture TestSignedFixtureTrustUnlockPutVerify; the
-    /// QR path needs a GitHub URL: covered on the fake client, SignedUITests.)
+    /// QR path needs a GitHub URL: covered on the fake client, NvoltTests SignedScreenTests.)
     func testSignedVaultTrustAndPut() {
         launch(signed: true)
         tap(app.buttons["repo-\(fixture.signed_repo_id)"])

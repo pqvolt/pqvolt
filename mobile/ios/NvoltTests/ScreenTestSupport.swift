@@ -53,6 +53,47 @@ func waitUntil(_ what: @autoclosure () -> String, timeout: TimeInterval = 5,
     }
 }
 
+/// Whether any Text in `view` contains `part`.
+@MainActor
+func showsText<V: View>(_ view: V, containing part: String) -> Bool {
+    (try? view.inspect().find(where: { (try? $0.text().string())?.contains(part) == true })) != nil
+}
+
+/// The banner's message text ("" when there is none).
+@MainActor
+func bannerMessage(_ model: AppModel) -> String {
+    text(MessageBanner().environment(model), "messageText")
+}
+
+/// Waits until the banner says exactly `expected`.
+@MainActor
+func waitMessage(_ model: AppModel, _ expected: String, file: StaticString = #filePath, line: UInt = #line) async {
+    await waitUntil("message \"\(bannerMessage(model))\" is \"\(expected)\"", file: file, line: line) {
+        bannerMessage(model) == expected
+    }
+}
+
+/// Views with `@State` (JoinView, ReposView) carry an `Inspection` (app target) for hosted inspection.
+extension Inspection: InspectionEmissary {}
+
+private final class Flag: @unchecked Sendable { var value = false }
+
+/// Inspects the hosted view again and again (a state change shows on the next pass) until `body`
+/// returns true, e.g. a button is enabled after its field was set and it was tapped.
+@MainActor
+func inspectUntil<V: View>(_ inspection: Inspection<V>, _ what: String, timeout: TimeInterval = 5,
+                           file: StaticString = #filePath, line: UInt = #line,
+                           _ body: @escaping @MainActor @Sendable (InspectableView<ViewType.View<V>>) throws -> Bool) async throws {
+    let done = Flag()
+    let end = Date().addingTimeInterval(timeout)
+    while true {
+        try await inspection.inspect { v in done.value = try body(v) }
+        if done.value { return }
+        if Date() > end { return XCTFail("timed out: \(what)", file: file, line: line) }
+        try await Task.sleep(nanoseconds: 20_000_000)
+    }
+}
+
 /// Settings as the app shows it: its three models in the environment.
 @MainActor
 func settingsScreen(model: AppModel = .fake(), updates: UpdateModel, appLock: AppLock) -> some View {

@@ -445,10 +445,12 @@ final class AppModel {
     /// `token` pre-stores a GitHub token (`-uiTestGitHubToken <text>`);
     /// `confirmCancels` makes every Face ID confirmation cancel
     /// (`-uiTestConfirmCancels YES`).
-    /// `signedRepo` ("pinned" / "unpinned", `-uiTestSignedRepo`): the fake's
+    /// `signedRepo` ("pinned" / "unpinned"; NvoltTests SignedScreenTests): the fake's
     /// signed vault already added, this iPhone a member (25.4).
+    /// `device`: the device model for the device word ("iPhone", "iPad"; screen tests).
     static func fake(scanResult: String? = nil, rewrittenRepo: String? = nil, token: String? = nil,
-                     confirmCancels: Bool = false, signedRepo: String? = nil) -> AppModel {
+                     confirmCancels: Bool = false, signedRepo: String? = nil,
+                     device: DeviceInfo? = nil) -> AppModel {
         let fake = FakeVaultClient()
         if let rewrittenRepo { fake.rewrite(repoID: rewrittenRepo, dropped: FakeVaultClient.uiTestRewriteDropped, localChanges: 2) }
         var identities = FakeVaultClient.seededIdentities
@@ -460,7 +462,7 @@ final class AppModel {
         if let token { try? tokens.save(token) }
         let model = AppModel(tokens: tokens, hostTokens: MemoryHostTokenStore(),
                              identityStore: MemoryIdentityStore(identities),
-                             device: .current,
+                             device: device ?? .current,
                              biometry: AvailableBiometry(confirmError: confirmCancels ? HWError.cancelled : nil)) { _ in
             fake
         }

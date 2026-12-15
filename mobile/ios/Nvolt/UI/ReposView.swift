@@ -7,6 +7,8 @@ struct ReposView: View {
     @State private var url = ""
     @State private var hostUser = ""
     @State private var hostToken = ""
+    /// Screen tests (Inspection.swift).
+    let inspection = Inspection<Self>()
 
     var body: some View {
         List {
@@ -102,6 +104,7 @@ struct ReposView: View {
             }
         }
         .task { await model.loadRepos() }
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .refreshable { await model.loadRepos() }
         .sheet(isPresented: Binding(get: { model.pendingTrust != nil },
                                     set: { if !$0 { model.cancelTrust() } })) {
