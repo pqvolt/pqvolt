@@ -1,13 +1,13 @@
 #!/bin/sh
 # Job picker of ci.yml's `gate` job (rc2 item 27 I; absorbs the former
 # mobile-changed.sh): prints go=, mobile=, ci=, install= (true|false) and
-# appends them to $GITHUB_OUTPUT when set, plus mobile_test= (a comma list
-# of mobile jobs, below).
+# appends them to $GITHUB_OUTPUT when set, plus jobs= (a comma list of
+# ci.yml job ids a change selects on its own, below).
 #
 #   go      Go jobs (test/SoftHSM, Go tests matrix, swtpm, tpm2-pkcs11, TPM probe):
-#           **/*.go, go.mod, go.sum, build/pkcs11/** (wolf build scripts and
-#           patches), testdata/**, .gitattributes. A changed file that matches
-#           no rule at all (Makefile, deploy/**, ...) also sets go.
+#           **/*.go, go.mod, go.sum, testdata/**, .gitattributes. A changed
+#           file that matches no rule at all (Makefile, deploy/**, ...) also
+#           sets go.
 #   mobile  Android/iOS jobs: mobile/**, pkg/mobile/**, internal/tools/iosfixture/**,
 #           scripts/ios-build.sh, scripts/android-emulator-tests.sh, go.mod/go.sum
 #           and the repo directories pkg/mobile imports (`go list -deps
@@ -15,21 +15,29 @@
 #           available: pkg/core/, pkg/types/, internal/crypto/, internal/vault/).
 #   install the installers and their tests (install.sh, install.ps1,
 #           scripts/test-install.{sh,ps1}): checks + the `installers` job only.
-#   ci      anything under .github/ or scripts/. Two kinds (user ruling
-#           2026-12-13, "option 3"):
-#           - CHECKS-ONLY files (checks_only below): run by the checks job and
-#             by nothing else in ci.yml (release-side scripts and their
-#             fixture tests, the other workflows). Only `checks` runs.
-#           - every other file there (ci.yml, .github/actions/**, scripts a
-#             job runs, anything not listed): fail open, go, mobile and
-#             install are true too (every job runs).
-#           scripts/test-ci-changed.sh proves that no CHECKS-ONLY file is
-#             named by a non-checks job of ci.yml, by .github/actions/** or by
-#             a fail-open script.
-#   mobile_test  test-only changes (user 2026-12-15: "since changed tests dont
-#           change released code"): a comma list of the ONE mobile job that
-#           runs the changed test, without the rest of the mobile family
-#           (`mobile` stays false for them):
+#   ci      anything under .github/, scripts/ or build/: the checks job, plus
+#           (user 2026-12-15, after PR #26 touched only wolf build scripts
+#           and ran all 43 jobs) exactly the ci.yml jobs that use the file,
+#           from .github/scripts/ci-jobmap.sh: derived from ci.yml and the
+#           scripts on every run (direct and transitive uses; see its header).
+#           - a file used by ci.yml jobs: checks + those jobs (jobs=);
+#           - a file used by no ci.yml job, only by other workflows
+#             (release.yml, track-releases.yml, ...), and the other
+#             workflows themselves: checks only;
+#           - fail open (every job): .github/workflows/ci.yml,
+#             .github/actions/**, any other file directly under .github/,
+#             a file the gate job uses (ci-changed.sh, ci-only.sh,
+#             ci-jobmap.sh), a file nothing uses (@none: local tools, or a
+#             name built at run time), a job id ci-only.sh does not know,
+#             and any failure of the derivation.
+#           scripts/test-ci-changed.sh checks PR #26's files, the fail-open
+#             cases, and that no checks-only file is named by a non-checks
+#             job (a second, cruder look than the derivation).
+#   jobs    ci.yml job ids selected one by one: from the ci map above, and
+#           from test-only changes (user 2026-12-15: "since changed tests dont
+#           change released code"): the ONE mobile job that runs the changed
+#           test, without the rest of the mobile family (`mobile` stays false
+#           for them):
 #             mobile/ios/NvoltUITests/**                    ios-ui
 #             mobile/ios/NvoltTests/**                      ios (unit tests)
 #             mobile/android/app/src/androidTest/**         android-emulator
@@ -43,7 +51,7 @@
 #           legs: a test file can be OS-specific through its suffix or build
 #           tags) but never mobile, even inside a package pkg/mobile imports:
 #           test files are not compiled into the apps (gomobile bind) or the
-#           CLI. pkg/mobile's own *_test.go also sets mobile_test=forgejo,gitlab;
+#           CLI. pkg/mobile's own *_test.go also sets jobs=forgejo,gitlab;
 #           go-test (`rest`) runs the rest of them. testdata/** keeps the rules
 #           above (a fixture can be read by the apps' tests too).
 #           Test helper packages (non-_test.go files): internal/hsmtest,
@@ -54,7 +62,7 @@
 #           not in `go list -deps ./pkg/mobile` and set go only; the ones in
 #           pkg/mobile's TEST binary (`go list -test -deps` minus `go list
 #           -deps`: internal/testhome, internal/testguard; fallback when go
-#           is missing: that pair) also set mobile_test=forgejo,gitlab.
+#           is missing: that pair) also set jobs=forgejo,gitlab.
 #           internal/mobiletest is NOT test-only: pkg/mobile and
 #           internal/tools/iosfixture import it from non-test code, so it is a
 #           mobile dependency like any other (same for internal/testguard, which
@@ -103,19 +111,40 @@ push)
 	;;
 esac
 
-# checks_only FILE: true for a file only the checks job exercises.
-checks_only() {
-	case "$1" in
-	.github/workflows/ci.yml) return 1 ;;
-	.github/workflows/*) return 0 ;;
-	.github/scripts/release-*.sh | .github/scripts/refuse-*.sh | .github/scripts/promote-*.sh) return 0 ;;
-	.github/scripts/eol-watch.sh | .github/scripts/signed-apk.sh | .github/scripts/check-gradle-wrapper.sh) return 0 ;;
-	.github/scripts/wolf-*.sh | .github/scripts/rerun-not-acquired.sh | .github/scripts/testdata/*) return 0 ;;
-	.github/scripts/test-*.sh) return 0 ;;
-	scripts/check-user-facing-names.sh | scripts/user-facing-names.allow | scripts/test-check-user-facing-names.sh) return 0 ;;
-	scripts/check-release-assets.sh | scripts/test-check-release-assets.sh | scripts/release-data.sh | scripts/test-release-data.sh) return 0 ;;
+# The ci.yml job ids ci-only.sh can select one by one (every job but gate;
+# scripts/test-ci-changed.sh proves this list is ci.yml's).
+known_jobs=" checks go-test build-tags installers test-native tpm-swtpm windows-tpm-probe tpm2-pkcs11 forgejo gitlab android ios android-emulator ios-ui "
+here_dir=$(cd "$(dirname "$0")" && pwd)
+jobmap= jobmap_state=
+# load_jobmap: run ci-jobmap.sh once, in this shell (classify runs in
+# subshells, which would each run it again).
+load_jobmap() {
+	[ -z "$jobmap_state" ] || return 0
+	if jobmap=$(sh "$here_dir/ci-jobmap.sh" 2>/dev/null) && [ -n "$jobmap" ]; then
+		jobmap_state=ok
+	else
+		jobmap_state=failed
+	fi
+}
+# helper_flags FILE: the flags of a file under scripts/, .github/scripts/,
+# build/ (from ci-jobmap.sh; any failure there = every job).
+helper_flags() {
+	load_jobmap
+	[ "$jobmap_state" = ok ] || { echo "ci all"; return 0; }
+	line=$(printf '%s\n' "$jobmap" | awk -F '\t' -v f="$1" '$1 == f { print $2; exit }')
+	case "$line" in
+	'' | @all | @none) echo "ci all"; return 0 ;;
+	@other) echo ci; return 0 ;;
 	esac
-	return 1
+	hout=ci
+	for j in $line; do
+		[ "$j" != checks ] || continue # ci runs checks already
+		case "$known_jobs" in
+		*" $j "*) hout="$hout j:$j" ;;
+		*) echo "ci all"; return 0 ;;
+		esac
+	done
+	echo "$hout"
 }
 
 # classify FILE: the flags FILE sets (space separated; empty for docs).
@@ -129,25 +158,28 @@ classify() {
 		;;
 	esac
 	case "$f" in
-	.github/* | scripts/*)
-		if checks_only "$f"; then echo ci; else echo "ci all"; fi
+	.github/workflows/ci.yml | .github/actions/* | .github/scripts/ci-changed.sh | .github/scripts/ci-only.sh | .github/scripts/ci-jobmap.sh)
+		echo "ci all"
 		return 0
 		;;
+	.github/workflows/*) echo ci; return 0 ;;
+	scripts/* | .github/scripts/* | build/*) helper_flags "$f"; return 0 ;;
+	.github/*) echo "ci all"; return 0 ;;
 	esac
-	# Test-only files (header, mobile_test). testdata keeps the rules below.
+	# Test-only files (header, jobs). testdata keeps the rules below.
 	case "$f" in
-	mobile/ios/NvoltUITests/*) echo t:ios-ui; return 0 ;;
-	mobile/ios/NvoltTests/*) echo t:ios; return 0 ;;
-	mobile/android/app/src/androidTest/*) echo t:android-emulator; return 0 ;;
-	mobile/android/app/src/test/* | mobile/android/app/src/testDev/*) echo t:android; return 0 ;;
-	mobile/android/app/src/sharedTest/*) echo t:android t:android-emulator; return 0 ;;
+	mobile/ios/NvoltUITests/*) echo j:ios-ui; return 0 ;;
+	mobile/ios/NvoltTests/*) echo j:ios; return 0 ;;
+	mobile/android/app/src/androidTest/*) echo j:android-emulator; return 0 ;;
+	mobile/android/app/src/test/* | mobile/android/app/src/testDev/*) echo j:android; return 0 ;;
+	mobile/android/app/src/sharedTest/*) echo j:android j:android-emulator; return 0 ;;
 	testdata/* | */testdata/* | mobile/*) ;;
-	pkg/mobile/*_test.go) echo go t:forgejo t:gitlab; return 0 ;;
+	pkg/mobile/*_test.go) echo go j:forgejo j:gitlab; return 0 ;;
 	*_test.go) echo go; return 0 ;;
 	esac
 	known=false
 	for d in $testdeps; do
-		case "$f" in "$d"*) out="$out t:forgejo t:gitlab" ;; esac
+		case "$f" in "$d"*) out="$out j:forgejo j:gitlab" ;; esac
 	done
 	case "$f" in
 	mobile/* | pkg/mobile/* | internal/tools/iosfixture/* | go.mod | go.sum)
@@ -157,7 +189,7 @@ classify() {
 		case "$f" in "$d"*) out="$out mobile" known=true ;; esac
 	done
 	case "$f" in
-	*.go | go.mod | go.sum | build/pkcs11/* | testdata/* | */testdata/* | .gitattributes)
+	*.go | go.mod | go.sum | testdata/* | */testdata/* | .gitattributes)
 		out="$out go" known=true ;;
 	esac
 	[ "$known" = true ] || out="$out go"
@@ -192,6 +224,7 @@ $d
 fi
 [ -n "$testdeps" ] || testdeps='internal/testhome/
 internal/testguard/'
+load_jobmap
 
 if [ "${CI_CHANGED_CLASSIFY:-}" = 1 ]; then
 	for f in "$@"; do
@@ -200,7 +233,7 @@ if [ "${CI_CHANGED_CLASSIFY:-}" = 1 ]; then
 	exit 0
 fi
 
-go=true mobile=true ci=true install=true mobile_test=
+go=true mobile=true ci=true install=true jobs=
 if [ -n "$range" ] && [ "$range" != "...HEAD" ] &&
 	files=$(git diff --name-only "$range" 2>/dev/null); then
 	go=false mobile=false ci=false install=false all=false
@@ -216,8 +249,8 @@ if [ -n "$range" ] && [ "$range" != "...HEAD" ] &&
 			ci) ci=true ;;
 			install) install=true ;;
 			all) all=true ;;
-			t:*)
-				case ",$mobile_test," in *",${flag#t:},"*) ;; *) mobile_test="$mobile_test${mobile_test:+,}${flag#t:}" ;; esac
+			j:*)
+				case ",$jobs," in *",${flag#j:},"*) ;; *) jobs="$jobs${jobs:+,}${flag#j:}" ;; esac
 				;;
 			esac
 		done
@@ -228,7 +261,7 @@ if [ -n "$range" ] && [ "$range" != "...HEAD" ] &&
 	if [ "$all" = true ]; then go=true mobile=true install=true; fi
 fi
 
-for kv in go=$go mobile=$mobile ci=$ci install=$install mobile_test=$mobile_test; do
+for kv in go=$go mobile=$mobile ci=$ci install=$install jobs=$jobs; do
 	echo "$kv"
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$kv" >>"$GITHUB_OUTPUT"; fi
 done

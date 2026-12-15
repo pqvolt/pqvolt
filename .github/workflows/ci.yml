@@ -18,18 +18,20 @@ name: CI
 #   heavy   other OS/arch runners, Windows TPM probe, swtpm on arm64: only
 #           non-draft PRs, tags and workflow_dispatch.
 #   go      Go jobs (checks, go-test incl. SoftHSM2, build-tags, test-native,
-#           tpm-swtpm, tpm2-pkcs11, windows-tpm-probe): *.go, go.mod, go.sum, build/pkcs11/**,
+#           tpm-swtpm, tpm2-pkcs11, windows-tpm-probe): *.go, go.mod, go.sum,
 #           testdata/**, .gitattributes (and any file no rule knows).
 #   mobile  android, ios, android-emulator, ios-ui, forgejo, gitlab: mobile/**, pkg/mobile/**,
 #           iosfixture, the iOS/emulator scripts, go.mod/go.sum and the Go
 #           packages pkg/mobile imports.
 #   install installers (install.ps1 on Windows): install.sh, install.ps1,
 #           scripts/test-install.{sh,ps1}; with checks.
-#   ci      .github/** or scripts/** changed. A file only the checks job runs
-#           (release-side scripts, their fixture tests, the other workflows:
-#           the list in ci-changed.sh) runs checks alone; any other file there
-#           (this file, .github/actions/**, scripts the jobs run) fails open:
-#           every job runs.
+#   ci      .github/**, scripts/** or build/** changed: checks, plus exactly
+#           the jobs that use the file (directly or through other scripts),
+#           derived from this file and the scripts on every run by
+#           .github/scripts/ci-jobmap.sh (2026-12-15). A file only other
+#           workflows use runs checks alone. Fail open (every job): this
+#           file, .github/actions/**, the gate's scripts, a file nothing
+#           uses, any derivation failure.
 # A ready PR runs what its paths select, heavy jobs allowed (user ruling
 # 2026-12-13, "option 3"). Everything is true for tags, workflow_dispatch, a
 # first push or an unknown diff range (.github/scripts/ci-changed.sh, tested by
@@ -39,7 +41,9 @@ name: CI
 # counts as passed, so a docs-only push on top of failing code must still run
 # the code's jobs. Docs-only push events start no run.
 # Test-only changes (user 2026-12-15: *_test.go, the iOS/Android test
-# folders) select only the jobs that run them (ci-changed.sh, mobile_test).
+# folders) and CI helper files (scripts/, .github/scripts/, build/: the jobs
+# that use them, derived by .github/scripts/ci-jobmap.sh) select only the
+# jobs that run them (ci-changed.sh, jobs).
 # To gate a job the same way:
 #     needs: gate
 #     if: needs.gate.outputs.go == 'true'      # or mobile; plus heavy for
@@ -116,7 +120,7 @@ on:
         type: string
         default: all
       macos_full:
-        description: "Run the whole Go suite on macOS (default: only the darwin/path-sensitive packages, scripts/go-darwin-pkgs.sh)"
+        description: "Run the whole Go suite on macOS (default: only the darwin and path-sensitive packages)"
         type: boolean
         default: false
 
@@ -157,7 +161,7 @@ jobs:
       mobile: ${{ steps.changed.outputs.mobile }}
       ci: ${{ steps.changed.outputs.ci }}
       install: ${{ steps.changed.outputs.install }}
-      mobile_test: ${{ steps.changed.outputs.mobile_test }}
+      jobs: ${{ steps.changed.outputs.jobs }}
       run_installers: ${{ steps.pick.outputs.run_installers }}
       install_os: ${{ steps.pick.outputs.install_os }}
       run_checks: ${{ steps.pick.outputs.run_checks }}
@@ -238,7 +242,7 @@ jobs:
           MOBILE: ${{ steps.changed.outputs.mobile }}
           CI: ${{ steps.changed.outputs.ci }}
           INSTALL: ${{ steps.changed.outputs.install }}
-          MOBILE_TEST: ${{ steps.changed.outputs.mobile_test }}
+          JOBS: ${{ steps.changed.outputs.jobs }}
           HEAVY: ${{ steps.decide.outputs.heavy }}
           REF_TYPE: ${{ github.ref_type }}
           MACOS_FULL: ${{ github.event.inputs.macos_full }}

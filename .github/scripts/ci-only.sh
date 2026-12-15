@@ -5,10 +5,11 @@
 #
 # Env: EVENT (github.event_name), ONLY (github.event.inputs.only, comma list),
 #      GO, MOBILE, CI, INSTALL, HEAVY (true|false, from ci-changed.sh and the
-#      decide step; CI and INSTALL default to GO when unset), MOBILE_TEST
-#      (ci-changed.sh's comma list of mobile jobs a test-only change selects:
-#      android, android-emulator, ios, ios-ui, forgejo, gitlab; each turns on
-#      that one job, the heavy ones only with HEAVY; unknown names are ignored),
+#      decide step; CI and INSTALL default to GO when unset), JOBS
+#      (ci-changed.sh's comma list of ci.yml job ids selected one by one: by
+#      the CI script map or by a test-only change; each turns on that one job,
+#      test-native, windows-tpm-probe, android-emulator and ios-ui only with
+#      HEAVY; unknown names are ignored, ci-changed.sh fails open on them),
 #      REF_TYPE (github.ref_type), MACOS_FULL (github.event.inputs.macos_full).
 #
 # macOS work per run (CI speed 2026-12-15, user: "how much macos/ios crap we
@@ -120,13 +121,21 @@ if [ "$mode" = default ]; then
 	android=$mobile ios=$mobile forgejo=$mobile gitlab=$mobile
 	[ "$mobile" = true ] && [ "$heavy" = true ] && emu=true || emu=false
 	ios_ui=$emu
-	# Test-only changes (MOBILE_TEST): that job alone.
-	mt=",$(printf '%s' "${MOBILE_TEST:-}" | tr -d ' \t\r\n'),"
+	# Jobs selected one by one (JOBS): that job alone.
+	mt=",$(printf '%s' "${JOBS:-}" | tr -d ' \t\r\n'),"
+	case "$mt" in *,checks,*) checks=true ;; esac
+	case "$mt" in *,go-test,*) unit=true softhsm=true ;; esac
+	case "$mt" in *,build-tags,*) build_tags=true ;; esac
+	case "$mt" in *,installers,*) installers=true ;; esac
+	case "$mt" in *,tpm-swtpm,*) swtpm=true ;; esac
+	case "$mt" in *,tpm2-pkcs11,*) tpm2=true ;; esac
 	case "$mt" in *,android,*) android=true ;; esac
 	case "$mt" in *,ios,*) ios=true ;; esac
 	case "$mt" in *,forgejo,*) forgejo=true ;; esac
 	case "$mt" in *,gitlab,*) gitlab=true ;; esac
 	if [ "$heavy" = true ]; then
+		case "$mt" in *,test-native,*) native=true ;; esac
+		case "$mt" in *,windows-tpm-probe,*) probe=true ;; esac
 		case "$mt" in *,android-emulator,*) emu=true ;; esac
 		case "$mt" in *,ios-ui,*) ios_ui=true ;; esac
 	fi
