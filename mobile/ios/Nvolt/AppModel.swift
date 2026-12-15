@@ -176,6 +176,16 @@ struct EditFill: Equatable {
     let key: String
 }
 
+/// 25.3: what the add field shows for `url`: `estimate` in bytes (-1 unknown), `free` (nil unknown).
+struct AddSpace: Equatable, Sendable {
+    let url: String
+    let estimate: Int64
+    let free: Int64?
+
+    var line: String? { SpaceText.addLine(estimate: estimate, free: free) }
+    var refused: Bool { SpaceText.addRefused(estimate: estimate, free: free) }
+}
+
 /// All app state and flows. Lives on the main actor; every `VaultClient` call
 /// is awaited off it (see `GoVaultClient`).
 @MainActor
@@ -220,6 +230,11 @@ final class AppModel {
     private(set) var vaultStatusErrors: [String: String] = [:]
 
     var repos: [RepoInfo] = []
+    /// 25.3: bytes of each repo's clone on this device, read on open and after every sync; no entry when the
+    /// read failed (the repo screen shows nothing then).
+    private(set) var repoSizes: [String: Int64] = [:]
+    /// 25.3: the add field's estimate and free space, for the URL in `url` (the field may have moved on).
+    private(set) var addSpace: AddSpace?
     private(set) var projects: [String: [String]] = [:]
     var envs: [String: [String]] = [:]
     var keys: [EnvRef: [String]] = [:]
@@ -512,6 +527,10 @@ final class AppModel {
             return UIMessage(text: text + "\n\nCheck the GitHub token in Settings (fine-grained, contents: read/write on this repo).",
                              kind: .token)
         }
+        // 25.3: a download stopped by the free-space reserve: Go's text as it is, no Retry.
+        if SpaceText.isLowSpace(text) {
+            return UIMessage(text: text, kind: .error)
+        }
         // Review 25.4: a link in the clone or a changed layout of a pinned vault.
         if VaultErrorText.isRepoBroken(text) {
             return UIMessage(text: text + "\n\n" + VaultErrorText.repoBrokenHint, kind: .error)
@@ -552,15 +571,41 @@ final class AppModel {
                 self.unlocked = self.unlocked.filter { $0.repo != repo }
                 try? await self.loadRepo(repo)
                 await self.loadVaultStatus(repo)
+                await self.loadRepoSize(repo)
                 throw error
             }
             self.noteSummary(repo, summary)
             try await self.loadRepo(repo)
             await self.loadVaultStatus(repo)
+            await self.loadRepoSize(repo)
             await self.refreshPending(repo: repo)
             self.message = UIMessage(text: SyncText.message(summary), kind: .info)
             self.appendSSHNotices()
         }
+    }
+
+    // MARK: - Disk space (25.3)
+
+    /// The clone's size on this device; a failed read drops the line instead of showing an error.
+    func loadRepoSize(_ repo: String) async {
+        repoSizes[repo] = try? await client.repoSize(repo)
+    }
+
+    /// The add field: GitHub's size of the typed repo (https github.com or owner/repo; -1 elsewhere) and the
+    /// free space. Never busy, never a message: Add stays usable while it runs, and Go makes the real check.
+    /// A URL Go refuses shows nothing (Add shows why).
+    func estimateAdd(_ url: String) async {
+        let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !u.isEmpty else {
+            addSpace = nil
+            return
+        }
+        let client = self.client
+        async let estimate = try? client.estimateRepoSize(u)
+        async let free = try? client.freeSpace()
+        let (e, f) = await (estimate, free)
+        guard !Task.isCancelled else { return }
+        addSpace = e.map { AddSpace(url: u, estimate: $0, free: f) }
     }
 
     // MARK: - Local changes (Push in the toolbar of the screens below the repo)
@@ -823,11 +868,13 @@ final class AppModel {
             } catch {
                 self.unlocked = self.unlocked.filter { $0.repo != repo }
                 await self.loadVaultStatus(repo)
+                await self.loadRepoSize(repo)
                 throw error
             }
             self.noteSummary(repo, summary)
             try await self.loadRepo(repo)
             await self.loadVaultStatus(repo)
+            await self.loadRepoSize(repo)
             await self.refreshPending(repo: repo)
             await self.refreshShown(repo)
             // Go's wording, verbatim: "Updated: N new change(s) …" / "Already up to date" [+ unpushed].
@@ -1001,6 +1048,7 @@ final class AppModel {
         await perform(repo) {
             let identity = self.identities[repo]
             try await self.client.removeRepo(repo)
+            self.repoSizes[repo] = nil
             try self.identityStore.remove(repo)
             self.identities[repo] = nil
             if let identity, !self.identities.values.contains(where: { $0.machineID == identity.machineID }) {
@@ -1853,4 +1901,7 @@ private struct UnavailableClient: VaultClient {
     func grantSigned(_ repoID: String, project: String, environment: String, machineID: String,
                      allowVouch: Bool, code: String) async throws { try fail() }
     func vouch(_ repoID: String, machineID: String, code: String) async throws { try fail() }
+    func freeSpace() async throws -> Int64 { try fail() }
+    func repoSize(_ repoID: String) async throws -> Int64 { try fail() }
+    func estimateRepoSize(_ url: String) async throws -> Int64 { try fail() }
 }

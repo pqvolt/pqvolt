@@ -113,9 +113,20 @@ func canPartial(ar *packp.AdvRefs, url string) bool {
 // uploadPack runs one upload-pack request on sess and stores the pack in st:
 // side-band(-64k) demuxed (progress dropped, a server error returned), no
 // thin pack (a thin pack may hold deltas against blobs a partial clone does
-// not have), filter "" = everything. limit > 0 caps the pack bytes.
-func uploadPack(sess transport.UploadPackSession, ar *packp.AdvRefs, st storer.Storer,
-	wants, haves []plumbing.Hash, filter packp.Filter, limit int64) error {
+// not have), filter "" = everything. limit > 0 caps the pack bytes. dir is
+// the clone: the download refuses to start, and stops, before the free space
+// of its volume would drop below MinFreeBytes (spaceReader); a download that
+// fails leaves no temporary pack file behind.
+func uploadPack(sess transport.UploadPackSession, ar *packp.AdvRefs, st storer.Storer, dir string,
+	wants, haves []plumbing.Hash, filter packp.Filter, limit int64) (err error) {
+	if err := checkFree(dir, 0); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			removeTmpPacks(dir)
+		}
+	}()
 	req := packp.NewUploadPackRequestFromCapabilities(ar.Capabilities)
 	req.Capabilities.Delete(capability.ThinPack)
 	if ar.Capabilities.Supports(capability.NoProgress) {
@@ -152,9 +163,13 @@ func uploadPack(sess transport.UploadPackSession, ar *packp.AdvRefs, st storer.S
 	if limit > 0 {
 		rd = &cappedReader{r: rd, left: limit}
 	}
-	if err := packfile.UpdateObjectStorage(st, rd); err != nil {
+	sr := &spaceReader{r: rd, dir: dir}
+	if err := packfile.UpdateObjectStorage(st, sr); err != nil {
 		if errors.Is(err, errPackTooLarge) {
 			return errPackTooLarge
+		}
+		if sr.err != nil {
+			return sr.err
 		}
 		return err
 	}
@@ -260,7 +275,7 @@ func (c *Client) lastFullFetch(dir string) bool {
 // fetchTip fetches the commit tip (and every commit and tree it reaches that
 // r does not have) from the open session: blob:none when partial (canPartial),
 // else everything (full=true). Nothing is fetched when r already has tip.
-func fetchTip(sess transport.UploadPackSession, ar *packp.AdvRefs, r *git.Repository, tip plumbing.Hash, partial bool) (full bool, err error) {
+func fetchTip(sess transport.UploadPackSession, ar *packp.AdvRefs, r *git.Repository, dir string, tip plumbing.Hash, partial bool) (full bool, err error) {
 	full = !partial
 	if hasObject(r.Storer, tip) {
 		return full, nil
@@ -273,7 +288,7 @@ func fetchTip(sess transport.UploadPackSession, ar *packp.AdvRefs, r *git.Reposi
 	if !full {
 		filter = packp.FilterBlobNone()
 	}
-	if err := uploadPack(sess, ar, r.Storer, []plumbing.Hash{tip}, haves, filter, 0); err != nil {
+	if err := uploadPack(sess, ar, r.Storer, dir, []plumbing.Hash{tip}, haves, filter, 0); err != nil {
 		return full, err
 	}
 	if _, err := r.CommitObject(tip); err != nil {
@@ -306,7 +321,7 @@ func (c *Client) fetchBranch(g *gitRepo, branch string) error {
 	if !ok || ref.Type() != plumbing.HashReference {
 		return nil
 	}
-	full, err := fetchTip(sess, ar, g.r, ref.Hash(), canPartial(ar, g.url))
+	full, err := fetchTip(sess, ar, g.r, g.dir, ref.Hash(), canPartial(ar, g.url))
 	c.noteFetch(g.dir, full)
 	if err != nil {
 		return fmt.Errorf("fetch: %w", gitErr(err, false, c.tokenLabel(g.url)))
@@ -353,7 +368,7 @@ func (c *Client) fetchBlobChunk(g *gitRepo, wants []plumbing.Hash, limit int64) 
 		return err
 	}
 	defer sess.Close()
-	return uploadPack(sess, ar, g.r.Storer, wants, nil, "", limit)
+	return uploadPack(sess, ar, g.r.Storer, g.dir, wants, nil, "", limit)
 }
 
 // blob returns the content of blob h (the file p, for messages), fetching
@@ -544,7 +559,7 @@ func (c *Client) partialClone(repoURL, dir, branch string) error {
 	if err := r.CreateBranch(&gitconfig.Branch{Name: branch, Remote: remoteName, Merge: bref}); err != nil {
 		return err
 	}
-	full, err := fetchTip(sess, ar, r, tip, canPartial(ar, repoURL))
+	full, err := fetchTip(sess, ar, r, dir, tip, canPartial(ar, repoURL))
 	c.noteFetch(dir, full)
 	if err != nil {
 		return fmt.Errorf("clone %s: %w", repoURL, gitErr(err, false, c.tokenLabel(repoURL)))
@@ -563,6 +578,9 @@ func (c *Client) partialClone(repoURL, dir, branch string) error {
 	}
 	g := &gitRepo{r: r, wt: wt, url: repoURL, branch: bref, dir: dir, c: c}
 	if err := c.ensureCommitBlobs(g, tip); err != nil {
+		return fmt.Errorf("clone %s: %w", repoURL, err)
+	}
+	if err := checkCheckoutSpace(g, tip); err != nil {
 		return fmt.Errorf("clone %s: %w", repoURL, err)
 	}
 	if err := wt.Reset(&git.ResetOptions{Commit: tip, Mode: git.HardReset}); err != nil {
