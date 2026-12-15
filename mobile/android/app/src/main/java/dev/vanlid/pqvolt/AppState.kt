@@ -49,6 +49,7 @@ import dev.vanlid.pqvolt.vault.VaultStatus
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -462,6 +463,8 @@ class AppState(
         pendingHost = null
         pendingBranch = null
         branches = null
+        clearAddSpace()
+        repoSize = null
         otpPreview = null
         otpImportPreview = null
         otpImportResult = null
@@ -590,7 +593,9 @@ class AppState(
         val id = machineIdFor(repoId, ms)
         val present = id != null && ms.any { it.id == id }
         val haveBlob = withContext(io) { blobs.load(repoId) } != null
+        val size = runCatching { withContext(io) { c.repoSize(repoId) } }.getOrNull()
         if (repoOf(screen) != repoId) return // the user moved on: never show this repo's state elsewhere
+        repoSize = size?.let { repoId to it }
         projects = ps
         machines = ms
         machineId = id
@@ -626,6 +631,7 @@ class AppState(
      */
     fun addRepo(url: String) = launchOp {
         pendingHost = null
+        clearAddSpace()
         val info = naming.repoUrlInfo(url.trim())
         if (info.ssh) {
             startSsh(info.url)
@@ -2105,6 +2111,46 @@ class AppState(
     var pendingBranch by mutableStateOf<BranchChoice?>(null); private set
     /** The open project vault's branches (ListBranches); null for org vaults and while loading. */
     var branches by mutableStateOf<BranchList?>(null); private set
+
+    // --- 25.3 disk space ------------------------------------------------------------------------------------------
+
+    /** What a typed GitHub repo URL would take: [estimate] -1 = unknown, [free] null = unreadable. */
+    data class AddSpace(val url: String, val estimate: Long, val free: Long?, val minFree: Long) {
+        /** The add will be refused: Go keeps [minFree] free (plus the estimate when known). */
+        val tooLittle: Boolean get() = free != null && free < minFree + estimate.coerceAtLeast(0)
+    }
+
+    /** The add form's size line for the typed URL; null = nothing to show. */
+    var addSpace by mutableStateOf<AddSpace?>(null); private set
+    private var addSpaceJob: Job? = null
+
+    /** The add form's URL is being typed: the old size line goes until [estimateAdd] runs for the new text. */
+    fun clearAddSpace() {
+        addSpaceJob?.cancel()
+        addSpace = null
+    }
+
+    /**
+     * The add form's URL changed (the screen calls this after a short pause in typing): for an https github.com repo
+     * (or owner/repo) the estimate and the free space are read off the main thread. Never busy, never an error:
+     * Add stays usable, and the add itself refuses when space is short.
+     */
+    fun estimateAdd(url: String) {
+        clearAddSpace()
+        val typed = url.trim()
+        val info = runCatching { naming.repoUrlInfo(typed) }.getOrNull()
+        val c = client
+        if (typed.isEmpty() || info == null || !info.github || info.ssh || c == null) return
+        addSpaceJob = scope.launch {
+            val estimate = runCatching { withContext(io) { c.estimateRepoSize(info.url) } }.getOrDefault(-1L)
+            val free = runCatching { withContext(io) { c.freeSpace() } }.getOrNull()
+            if (estimate < 0 && free == null) return@launch
+            addSpace = AddSpace(info.url, estimate, free, c.minFreeBytes)
+        }
+    }
+
+    /** The open repo's clone size on this device (after open, sync and push); null = not read or unreadable. */
+    var repoSize by mutableStateOf<Pair<String, Long>?>(null); private set
 
     private suspend fun loadBranches(repoId: String) {
         val kind = repos.firstOrNull { it.id == repoId }?.kind

@@ -213,7 +213,24 @@ interface VaultClient {
     /** Project vaults only: refused with local changes not pushed; then a sync with the history check (its error may follow). */
     fun switchBranch(repoId: String, branch: String)
 
+    // --- 25.3 disk space ---------------------------------------------------------------------------------------------
+
+    /** Free bytes on the volume of the app's data dir (Go FreeSpace). */
+    fun freeSpace(): Long
+    /** Bytes the clone of [repoId] takes on this device (Go RepoSize: walks the clone, call it per repo). */
+    fun repoSize(repoId: String): Long
+    /**
+     * GitHub's size of an https github.com repo (whole history: the partial clone is usually smaller), or -1 = unknown
+     * (another host, SSH, no access, timeout). Network (api.github.com, 10 s). The next add of [url] then also needs
+     * room for it. Throws only for a URL the add would refuse.
+     */
+    fun estimateRepoSize(url: String): Long
+    /** Go MinFreeBytes: the free space every download leaves on the device. */
+    val minFreeBytes: Long get() = MIN_FREE_BYTES
+
     companion object {
+        /** Go MinFreeBytes (500 MiB); [GoVaultClient] reads Go's own value. */
+        const val MIN_FREE_BYTES = 500L shl 20
         /** Substring of pkg/mobile's errLocked: the environment needs Unlock first. */
         const val LOCKED = "environment is locked"
         /** Every pkg/mobile sync/push conflict error contains this. */
@@ -551,4 +568,21 @@ class GoVaultClient(dataDir: String, githubToken: String) : VaultClient {
     override fun addRepoOnBranch(url: String, branch: String): String = c.addRepoOnBranch(url, branch)
     override fun listBranches(repoId: String): String = c.listBranches(repoId)
     override fun switchBranch(repoId: String, branch: String) = c.switchBranch(repoId, branch)
+    override fun freeSpace(): Long = c.freeSpace()
+    override fun repoSize(repoId: String): Long = c.repoSize(repoId)
+    override fun estimateRepoSize(url: String): Long = c.estimateRepoSize(url)
+    override val minFreeBytes: Long get() = Mobile.MinFreeBytes
+}
+
+/** Bytes as a short binary size ("512 B", "3.4 MiB", "1.2 GiB"), the units Go's low-space errors use. */
+fun humanBytes(n: Long): String {
+    if (n < 1024) return "$n B"
+    val units = listOf("KiB", "MiB", "GiB", "TiB")
+    var v = n / 1024.0
+    var i = 0
+    while (v >= 1024 && i < units.lastIndex) {
+        v /= 1024
+        i++
+    }
+    return if (v >= 100) "${v.toLong()} ${units[i]}" else String.format(java.util.Locale.ROOT, "%.1f %s", v, units[i])
 }
