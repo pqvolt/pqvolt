@@ -287,6 +287,11 @@ func (c *Client) addRepo(url, vaultID, branch string) (string, error) {
 	if err := os.MkdirAll(c.reposDir(), 0o700); err != nil {
 		return "", err
 	}
+	// not even started below MinFreeBytes plus the estimate, when the app
+	// asked for one (EstimateRepoSize)
+	if err := checkFree(c.reposDir(), c.estimateFor(url)); err != nil {
+		return "", err
+	}
 	if err := c.cloneOrStart(url, dir, branch); err != nil {
 		os.RemoveAll(dir)
 		return "", err

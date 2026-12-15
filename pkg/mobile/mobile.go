@@ -113,7 +113,8 @@ type Client struct {
 	keys   map[string]*unlocked // keyed by unlockKey(repoID, project, env)
 
 	fetchMu   sync.Mutex
-	fullFetch map[string]bool // clone dir -> last fetch was full (no filter on the server): noteFetch
+	fullFetch map[string]bool  // clone dir -> last fetch was full (no filter on the server): noteFetch
+	estimates map[string]int64 // repoTokenKey -> EstimateRepoSize bytes (-1 unknown)
 }
 
 // NewClient returns a client storing clones and its repo list under dataDir
