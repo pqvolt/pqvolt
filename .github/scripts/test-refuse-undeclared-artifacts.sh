@@ -57,8 +57,8 @@ if [ "$rc" = 1 ]; then ok "run id '42;x' refused"; else bad "run id exit $rc"; f
 # smoke_mac_runner is used by that one matrix entry only; every other job keeps mac_runner (hosted on develop).
 wf="$here/../workflows/release.yml"
 if [ -f "$wf" ]; then
-  n=$(grep -c 'outputs\.smoke_mac_runner' "$wf" || true)
-  if [ "$n" = 1 ] && grep -B2 'outputs\.smoke_mac_runner' "$wf" | grep -q 'R-M2r exception: smoke only'; then
+  n=$(grep -c 'needs\.version\.outputs\.smoke_mac_runner' "$wf" || true)
+  if [ "$n" = 1 ] && grep -B2 'needs\.version\.outputs\.smoke_mac_runner' "$wf" | grep -q 'R-M2r exception: smoke only'; then
     ok "smoke_mac_runner is used once, by the smoke matrix entry"
   else bad "smoke_mac_runner used $n times in release.yml (want exactly the darwin-arm64 smoke entry)"; fi
   if grep -A3 'target: darwin-arm64' "$wf" | grep -q 'runs_on: .*outputs\.mac_runner'; then
