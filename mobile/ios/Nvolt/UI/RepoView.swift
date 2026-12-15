@@ -28,7 +28,12 @@ struct RepoView: View {
                 .buttonStyle(.bordered)
                 .disabled(model.isBusy)
             } footer: {
-                Text("Edits, deletes and grants stay on this \(model.device.noun) until you Push.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Edits, deletes and grants stay on this \(model.device.noun) until you Push.")
+                    if let size = model.repoSizes[repo] {
+                        Text(SpaceText.repoSize(size)).accessibilityIdentifier("repoSizeLabel")
+                    }
+                }
             }
             if model.canShowQR(repo) {
                 Section {

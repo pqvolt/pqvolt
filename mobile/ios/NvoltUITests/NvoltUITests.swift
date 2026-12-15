@@ -59,6 +59,25 @@ final class NvoltUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["s3cret-value-123"].exists)
     }
 
+    /// 25.3: the add field shows the fake's estimate and free space; the repo screen its size on this device.
+    func testAddShowsEstimateAndRepoShowsSize() {
+        launch()
+        let field = app.textFields["repoURLField"]
+        tap(field)
+        field.typeText("https://github.com/acme/vault")
+        let space = app.staticTexts["addSpaceLabel"]
+        XCTAssertTrue(space.waitForExistence(timeout: timeout))
+        let mb = { (n: Int64) in ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+        XCTAssertEqual(space.label, "About \(mb(12_000_000)) (at most), \(mb(32_000_000_000)) free on this device")
+        XCTAssertFalse(app.staticTexts["addSpaceWarning"].exists)
+        XCTAssertTrue(app.buttons["addRepoButton"].isEnabled)
+
+        tap(app.buttons["repo-vanlid_nvolt-test-vault"])
+        let size = app.staticTexts["repoSizeLabel"]
+        XCTAssertTrue(size.waitForExistence(timeout: timeout))
+        XCTAssertEqual(size.label, "Size on this device: \(mb(1_500_000))")
+    }
+
     /// A visible, labelled "Add secret" button in the list (the toolbar "+"
     /// was missed on the iPad); it opens the same add screen as the "+".
     func testAddSecretButtonInList() {
