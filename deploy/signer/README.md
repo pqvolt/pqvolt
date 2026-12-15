@@ -58,7 +58,7 @@ into pqvolt (`pkg/core/release/keys.go`).
 
 - **Where the key lives:** in the vault (user ruling 2026-12-11: all signing
   keys in `vanlid/secrets`): project `pqvolt-release-signing`, environment
-  `default`, variable `RELEASE_SIGNING_KEY` (the key file, base64), granted to
+  `v2`, variable `RELEASE_SIGNING_KEY` (the key file, base64), granted to
   the five machines (the signer, the PC's TPM and WSL key, the YubiKey, the
   Mac). `RELEASE_KEY_PROJECT` in `signer.conf`. The signer reads it only while
   it signs: `bin/release-sign.sh` runs inside `pqvolt run -p

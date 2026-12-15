@@ -51,6 +51,15 @@ struct ReposView: View {
                 }
                 .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || model.isBusy)
                 .accessibilityIdentifier("addRepoButton")
+                if let space = model.addSpace, space.url == url.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    if let line = space.line {
+                        Text(line).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("addSpaceLabel")
+                    }
+                    if space.refused {
+                        Label(SpaceText.refusedWarning(), systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange).accessibilityIdentifier("addSpaceWarning")
+                    }
+                }
                 Button {
                     model.startScan()
                 } label: {
@@ -69,6 +78,12 @@ struct ReposView: View {
             }
         }
         .onChange(of: model.privacyEpoch) { hostToken = "" }
+        // 25.3: what the typed repo will take, a moment after typing stops (a new URL cancels the old ask).
+        .task(id: url) {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            await model.estimateAdd(url)
+        }
         // A token typed for one host must never be offered under another:
         // the Add field stays usable while the token question is shown, so a
         // second URL replaces pendingHost and drops the drafts.

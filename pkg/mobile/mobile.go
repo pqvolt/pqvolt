@@ -96,6 +96,7 @@ type Client struct {
 
 	credMu    sync.Mutex
 	hostCreds map[string]hostCred // other git hosts (NormalizeHost form): SetHostToken
+	repoCreds map[string]repoCred // per-repo https tokens (repoTokenKey form): SetRepoToken
 	// SSH repos (canonical ssh:// URL): the deploy key (SetSSHKey) and a
 	// host key accepted for a repo not added yet (AcceptSSHHostKey).
 	sshKeys     map[string]ssh.Signer
@@ -112,7 +113,8 @@ type Client struct {
 	keys   map[string]*unlocked // keyed by unlockKey(repoID, project, env)
 
 	fetchMu   sync.Mutex
-	fullFetch map[string]bool // clone dir -> last fetch was full (no filter on the server): noteFetch
+	fullFetch map[string]bool  // clone dir -> last fetch was full (no filter on the server): noteFetch
+	estimates map[string]int64 // repoTokenKey -> EstimateRepoSize bytes (-1 unknown)
 }
 
 // NewClient returns a client storing clones and its repo list under dataDir
@@ -121,7 +123,7 @@ type Client struct {
 // "" means no authentication. Tokens for other git hosts are added with
 // SetHostToken.
 func NewClient(dataDir, githubToken string) *Client {
-	return &Client{mu: dataDirLock(dataDir), dataDir: dataDir, token: githubToken, keys: map[string]*unlocked{}, hostCreds: map[string]hostCred{},
+	return &Client{mu: dataDirLock(dataDir), dataDir: dataDir, token: githubToken, keys: map[string]*unlocked{}, hostCreds: map[string]hostCred{}, repoCreds: map[string]repoCred{},
 		sshKeys: map[string]ssh.Signer{}, sshAccepted: map[string]string{}, sshOverride: map[string]string{}}
 }
 

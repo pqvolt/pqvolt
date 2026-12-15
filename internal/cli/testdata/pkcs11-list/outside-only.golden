@@ -1,0 +1,2 @@
+No PKCS#11 modules found in the trusted folders.
+found opensc-pkcs11.dll at C:\OpenSC\pkcs11\opensc-pkcs11.dll, outside the trusted folders; to use it pass --pkcs11-module C:\OpenSC\pkcs11\opensc-pkcs11.dll (or set NVOLT_PKCS11_MODULE)

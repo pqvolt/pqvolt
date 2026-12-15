@@ -28,7 +28,12 @@ struct RepoView: View {
                 .buttonStyle(.bordered)
                 .disabled(model.isBusy)
             } footer: {
-                Text("Edits, deletes and grants stay on this \(model.device.noun) until you Push.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Edits, deletes and grants stay on this \(model.device.noun) until you Push.")
+                    if let size = model.repoSizes[repo] {
+                        Text(SpaceText.repoSize(size)).accessibilityIdentifier("repoSizeLabel")
+                    }
+                }
             }
             if model.canShowQR(repo) {
                 Section {
@@ -77,6 +82,10 @@ struct RepoView: View {
                     .accessibilityIdentifier("removeRepoButton")
             } footer: {
                 Text("Forgets the repo on this \(model.device.noun) only; nothing is pushed.")
+            }
+            // Last, so the project list keeps its place on a small screen. https repos only: an SSH repo uses its deploy key.
+            if model.canHaveRepoToken(repo) {
+                RepoTokenSection(repo: repo)
             }
         }
         .navigationTitle(repo)
@@ -166,6 +175,52 @@ struct RepoView: View {
                     Button("Delete key and re-join", role: .destructive) { Task { await model.rejoin(repo) } }
                 }
         }
+    }
+}
+
+/// "Token for this repo" (rc2): a token for this https repo only, used before the host token. Shows
+/// Set / Not set, never the value; the typed token is wiped after use and whenever the app leaves the foreground.
+private struct RepoTokenSection: View {
+    @Environment(AppModel.self) private var model
+    let repo: String
+    @State private var username = ""
+    @State private var token = ""
+
+    var body: some View {
+        let isSet = model.hasRepoToken(repo)
+        Section {
+            LabeledContent("Token for this repo", value: isSet ? "Set" : "Not set")
+                .accessibilityIdentifier("repoTokenStatus")
+            TextField("User name (optional)", text: $username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .accessibilityIdentifier("repoTokenUserField")
+            SecureField("Token for this repo", text: $token)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .keyboardType(.asciiCapable)
+                .textContentType(nil)
+                .privacySensitive()
+                .accessibilityIdentifier("repoTokenField")
+            Button(isSet ? "Replace token" : "Save token") {
+                let (u, t) = (username, token)
+                token = ""
+                username = ""
+                Task { await model.saveRepoToken(repo, username: u, token: t) }
+            }
+            .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isBusy)
+            .accessibilityIdentifier("saveRepoTokenButton")
+            if isSet {
+                Button("Remove token", role: .destructive) { Task { await model.removeRepoToken(repo) } }
+                    .disabled(model.isBusy)
+                    .accessibilityIdentifier("removeRepoTokenButton")
+            }
+        } footer: {
+            Text("A fine-grained token limited to this repo is the safest. Without one, the host's token is used "
+                + "(GitHub: the token in Settings). Sent only to this repo over https.")
+        }
+        .onChange(of: model.privacyEpoch) { token = ""; username = "" }
+        .onDisappear { token = ""; username = "" }
     }
 }
 

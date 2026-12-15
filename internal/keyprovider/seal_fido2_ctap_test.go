@@ -397,7 +397,7 @@ func TestLibfido2Candidates(t *testing.T) {
 	}
 	cands := func(goos, env string) []string {
 		t.Helper()
-		c, err := libfido2Candidates(goos, env)
+		c, err := libfido2Candidates(goos, env, "")
 		if err != nil {
 			t.Fatalf("libfido2Candidates(%s, %q): %v", goos, env, err)
 		}
@@ -418,13 +418,24 @@ func TestLibfido2Candidates(t *testing.T) {
 	}
 	lin := cands("linux", "")
 	for _, want := range []string{"/usr/lib/x86_64-linux-gnu/libfido2.so.1", "/usr/lib/aarch64-linux-gnu/libfido2.so.1",
-		"/usr/lib64/libfido2.so.1", "/lib/x86_64-linux-gnu/libfido2.so.1", "libfido2.so.1"} {
+		"/usr/lib64/libfido2.so.1", "/lib/x86_64-linux-gnu/libfido2.so.1"} {
 		if !containsStr(lin, want) {
 			t.Errorf("linux candidates lack %s: %v", want, lin)
 		}
 	}
-	if lin[len(lin)-1] != "libfido2.so.1" {
-		t.Errorf("bare soname must come last on Linux: %v", lin)
+	// No bare soname any more (user ruling 2026-12-15: absolute paths only;
+	// glibc would follow LD_LIBRARY_PATH).
+	for _, c := range lin {
+		if !strings.HasPrefix(c, "/") {
+			t.Errorf("linux candidate %q is not absolute", c)
+		}
+	}
+	// pqvolt's own folder comes last, after the system folders.
+	for _, goos := range []string{"darwin", "linux"} {
+		c, err := libfido2Candidates(goos, "", "/home/u/.local/bin")
+		if err != nil || !strings.HasPrefix(c[len(c)-1], "/home/u/.local/bin/libfido2.") {
+			t.Errorf("%s with a binary folder: %v, %v", goos, c, err)
+		}
 	}
 	if got := cands("linux", "/opt/x/libfido2.so.1"); len(got) != 1 || got[0] != "/opt/x/libfido2.so.1" {
 		t.Errorf("LIBFIDO2_PATH file: %v", got)
@@ -435,7 +446,7 @@ func TestLibfido2Candidates(t *testing.T) {
 	}
 	for _, rel := range []string{"libfido2.dylib", "./libfido2.1.dylib", "lib/libfido2.so.1"} {
 		for _, goos := range []string{"darwin", "linux"} {
-			if _, err := libfido2Candidates(goos, rel); err == nil || !strings.Contains(err.Error(), "absolute") {
+			if _, err := libfido2Candidates(goos, rel, ""); err == nil || !strings.Contains(err.Error(), "absolute") {
 				t.Errorf("%s LIBFIDO2_PATH=%q: %v, want refused", goos, rel, err)
 			}
 		}

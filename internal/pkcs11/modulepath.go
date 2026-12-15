@@ -36,6 +36,10 @@ func CheckModulePath(path string) error {
 // compiled in.
 var moduleCandidates func() []string
 
+// moduleOutside lists the modules found outside the trusted folders (shown,
+// never loaded by a bare name). Set by the loader builds like moduleCandidates.
+var moduleOutside func() []string
+
 // ResolveModuleArg turns what a user typed for a PKCS#11 module (--pkcs11-module,
 // NVOLT_PKCS11_MODULE) into the absolute path pqvolt stores in this machine's
 // local config and loads from (ruling 2026-12-12, review L20). It runs once,
@@ -46,8 +50,10 @@ var moduleCandidates func() []string
 //   - a relative path (anything with a separator, or a drive letter) is made
 //     absolute against the current directory and must exist;
 //   - a bare name ("opensc-pkcs11.so") is looked up by file name among the
-//     autodetected modules (the usual install folders, which are checked for
-//     ownership); the current directory is never searched;
+//     autodetected modules (only the trusted folders: the system-folder
+//     allowlist and the pqvolt binary's folder, libtrust); a match found
+//     elsewhere is only named in the error, with the full path to pass; the
+//     current directory is never searched;
 //   - a network (UNC) path is refused.
 func ResolveModuleArg(arg string) (string, error) {
 	if arg == embeddedModuleSentinel {
@@ -84,7 +90,18 @@ func ResolveModuleArg(arg string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("PKCS#11 module %q not found in the usual module folders (or its folder is owned by another account): give its full path, for example --pkcs11-module /opt/homebrew/lib/opensc-pkcs11.so", arg)
+	if moduleOutside != nil {
+		var found []string
+		for _, p := range moduleOutside() {
+			if strings.EqualFold(filepath.Base(p), arg) {
+				found = append(found, p)
+			}
+		}
+		if len(found) > 0 {
+			return "", fmt.Errorf("PKCS#11 module %q is not in the trusted folders\n%s", arg, OutsideModulesNote(found))
+		}
+	}
+	return "", fmt.Errorf("PKCS#11 module %q not found in the trusted module folders (or its folder is owned by another account): give its full path, for example --pkcs11-module /opt/homebrew/lib/opensc-pkcs11.so", arg)
 }
 
 // ResolveStoredModule is the loading-side counterpart of ResolveModuleArg for

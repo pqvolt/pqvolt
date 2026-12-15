@@ -17,7 +17,6 @@ import (
 	"github.com/iluxav/nvolt/pkg/core/sign"
 	"github.com/iluxav/nvolt/pkg/core/trust"
 	"github.com/iluxav/nvolt/pkg/core/vaultops"
-	"github.com/iluxav/nvolt/pkg/types"
 )
 
 // Signed vaults (release 1.0.25.3) in the CLI. Every command decides with
@@ -25,9 +24,6 @@ import (
 // paths untouched (after the downgrade check), signed vaults go through
 // vaultops.Signed with this machine's trust store
 // ~/.nvolt/trust/<trust.FileName(location)>.
-
-// errSignedNotYet: a command whose signed-vault path is not built yet.
-var errSignedNotYet = errors.New("signed vault: this command does not support signed vaults yet")
 
 // vaultIDEnv names the vault ID a script expects (first contact without a
 // terminal), for any command.
@@ -542,13 +538,4 @@ func pinVaultID(vaultPath, vaultID string) error {
 		return err
 	}
 	return tr.Save(tp)
-}
-
-// machineFileOf reads this vault's machine file of id (nil when absent).
-func machineFileOf(vaultPath, id string) (*types.MachineInfo, error) {
-	paths := vault.GetVaultPaths(vaultPath, "")
-	if !vault.FileExists(paths.GetMachineInfoPath(id)) {
-		return nil, nil
-	}
-	return findVaultMachine(paths, id)
 }

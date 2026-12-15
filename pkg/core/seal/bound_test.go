@@ -143,3 +143,19 @@ func TestUnboundStillReadable(t *testing.T) {
 		t.Fatal("bound blob opened as NVPQ1")
 	}
 }
+
+// Aikido "integer overflow": each binding field fits 16 bits, but the two
+// together must too, or the uint16 length of the binding would wrap.
+func TestBoundHeaderRefusesBindingOver64K(t *testing.T) {
+	long := strings.Repeat("a", 0xffff)
+	if _, err := boundHeader("software", Binding{MachineID: long, PQFingerprint: long}); err == nil {
+		t.Fatal("a binding over 65535 bytes was encoded")
+	}
+	h, err := boundHeader("software", Binding{MachineID: "m1", PQFingerprint: "SHA256:x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, b, _, _, err := DecodeBoundBlob(append(h, 1)); err != nil || b.MachineID != "m1" || b.PQFingerprint != "SHA256:x" {
+		t.Fatalf("round trip: %+v %v", b, err)
+	}
+}

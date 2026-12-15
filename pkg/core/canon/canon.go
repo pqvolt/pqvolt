@@ -121,7 +121,7 @@ func parse(data []byte) (value, error) {
 }
 
 func syntaxErr(err error) error {
-	if err == io.EOF {
+	if errors.Is(err, io.EOF) {
 		return errors.New("canon: unexpected end of JSON input")
 	}
 	return fmt.Errorf("canon: %s", strings.TrimPrefix(err.Error(), "json: "))

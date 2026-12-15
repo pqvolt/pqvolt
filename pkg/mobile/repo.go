@@ -287,6 +287,11 @@ func (c *Client) addRepo(url, vaultID, branch string) (string, error) {
 	if err := os.MkdirAll(c.reposDir(), 0o700); err != nil {
 		return "", err
 	}
+	// not even started below MinFreeBytes plus the estimate, when the app
+	// asked for one (EstimateRepoSize)
+	if err := checkFree(c.reposDir(), c.estimateFor(url)); err != nil {
+		return "", err
+	}
 	if err := c.cloneOrStart(url, dir, branch); err != nil {
 		os.RemoveAll(dir)
 		return "", err
@@ -338,7 +343,8 @@ func (c *Client) ListRepos() (string, error) {
 	return jsonString(out)
 }
 
-// RemoveRepo forgets repoID on this device: its unlocked keys, its trust
+// RemoveRepo forgets repoID on this device: its unlocked keys, its repo
+// token (SetRepoToken), its trust
 // store (both layouts and older location spellings: adding the repo again is
 // a first contact that asks for the vault ID again), its signing-seed copies,
 // the clone and the repos.json entry, in that order (the entry goes last, so
@@ -354,6 +360,7 @@ func (c *Client) RemoveRepo(repoID string) error {
 		return err
 	}
 	c.dropRepoKeys(r.ID)
+	c.dropRepoToken(r.URL)
 	dir := c.repoDir(r.ID)
 	for _, k := range []string{kindOrg, kindProject} {
 		sub := ""
@@ -843,9 +850,9 @@ func (c *Client) Join(repoID, machineID, hostname string, ck ClassicalKey, s Sea
 	}
 	undo := func() {
 		if rejoin {
-			writeFileAtomic(machinePath, original, 0o644)
+			_ = writeFileAtomic(machinePath, original, 0o644)
 		} else {
-			os.Remove(machinePath)
+			_ = os.Remove(machinePath)
 		}
 		if !hadMarker {
 			os.Remove(markerPath)
@@ -955,14 +962,14 @@ func (c *Client) joinSigned(sr *signedRepo, machineID, hostname string, ck Class
 	}
 	undo := func() {
 		if hadFile {
-			writeFileAtomic(machinePath, original, 0o644)
+			_ = writeFileAtomic(machinePath, original, 0o644)
 		} else {
-			os.Remove(machinePath)
+			_ = os.Remove(machinePath)
 		}
 		if oldSeed != nil {
-			c.writeLocalSeed(repoID, machineID, oldSeed)
+			_ = c.writeLocalSeed(repoID, machineID, oldSeed)
 		} else {
-			os.Remove(c.sigPath(repoID, machineID))
+			_ = os.Remove(c.sigPath(repoID, machineID))
 		}
 	}
 	if hadFile {

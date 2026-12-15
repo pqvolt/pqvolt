@@ -1,6 +1,7 @@
 package git
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +54,8 @@ func ShowFile(repoPath, rev, relPath string) ([]byte, error) {
 	out, err := cmd.Output()
 	if err != nil {
 		msg := ""
-		if ee, ok := err.(*exec.ExitError); ok {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
 			msg = strings.TrimSpace(string(ee.Stderr))
 		}
 		return nil, fmt.Errorf("git show %s:%s failed: %w\nOutput: %s", rev, relPath, err, msg)

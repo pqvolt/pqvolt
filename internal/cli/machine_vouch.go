@@ -161,14 +161,13 @@ func rmSigned(sc *signedCtx, ids []string, affected []rmEnv, orphaned map[string
 		ch.Remove = append(ch.Remove, vault.GetVaultPaths(sc.vaultPath, "").GetMachineInfoPath(id))
 	}
 
-	var notPending, envs []string
+	var notPending []string
 	now := time.Now().UTC().Truncate(time.Second)
 	for _, e := range affected {
 		esc, err := sc.forProject(e.project)
 		if err != nil {
 			return err
 		}
-		envs = append(envs, e.env)
 		hasAccess := self != "" && vault.FileExists(e.paths.GetWrappedKeyPath(e.env, self))
 		switch {
 		case orphaned[e.label()] || (noRotate && !hasAccess):

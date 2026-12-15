@@ -1206,7 +1206,7 @@ func init() {
 	// machineAddPublicKey).
 	machineAddCmd.Flags().StringVar(&machineAddPubkeyFile, "pubkey", "", "Register this machine from an existing public key PEM file, instead of generating one")
 	machineAddCmd.Flags().BoolVar(&machineAddPKCS11, "pkcs11", false, "Register this machine from an existing PKCS#11 token key's public key")
-	machineAddCmd.Flags().StringVar(&machineAddPKCS11Module, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected if omitted")
+	machineAddCmd.Flags().StringVar(&machineAddPKCS11Module, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected from the trusted folders (system folders, pqvolt's own folder) if omitted")
 	machineAddCmd.Flags().StringVar(&machineAddOut, "out", "", "Write a generated private key to this new file (mode 0600) instead of printing it")
 	machineAddCmd.Flags().StringVar(&machineAddPKCS11URI, "pkcs11-uri", "", "PKCS#11 URI of the RSA key to register; omit on a terminal to pick interactively")
 

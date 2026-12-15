@@ -394,7 +394,7 @@ that may write it, so such edits are refused.
 | `fido2` | YubiKey FIDO2 hmac-secret (WebAuthn PRF): Windows WebAuthn, or libfido2 on macOS/Linux | needs the YubiKey and its FIDO2 PIN; macOS: `brew install libfido2`, Linux: `apt install libfido2-1` (also installs the udev rules) and the `pqvolt-linux-<arch>` binary (not `-no-pkcs11-static`). A seed sealed on one OS opens on the others |
 | `software` | AES-256-GCM keyed from the machine's key file | software-key and SSH-key-file machines only |
 
-On Windows, `fido2` uses WebAuthn (webauthn.dll) by default, also in an elevated shell. Direct libfido2 is only used with `NVOLT_FIDO2_DIRECT=1` in an elevated (administrator) process, and then only from an absolute `LIBFIDO2_PATH` (fido2.dll or its folder); without both, pqvolt refuses and names them.
+On Windows, `fido2` uses WebAuthn (webauthn.dll) by default, also in an elevated shell. Direct libfido2 is only used with `NVOLT_FIDO2_DIRECT=1` in an elevated (administrator) process, and then only from an absolute `LIBFIDO2_PATH` (fido2.dll or its folder) or a fido2.dll next to pqvolt.exe; without both, pqvolt refuses and names them. On macOS/Linux libfido2 is found in the same trusted folders as PKCS#11 modules; one found elsewhere is named with the `LIBFIDO2_PATH` to set.
 
 `--sealer auto` (default) picks keychain for a Secure Enclave key, tpm for a wolfPKCS11/TPM module, fido2 for OpenSC
 (YubiKey), else software. A token that cannot hold AES-GCM keys (PIV/OpenPGP cards) gets fido2 (Windows, or macOS/Linux
@@ -792,8 +792,11 @@ installed by OpenSC or the vendor's software) and checks the common install loca
 or set `NVOLT_PKCS11_MODULE`. `--pkcs11-module` accepts a bare name (looked up in the usual module folders, never the current directory) or a relative
 path; pqvolt resolves it once to an absolute path and stores that in this computer's local config
 (`~/.nvolt/machines/machine-info.json`). The module path is local only: it is not written to the vault, and a module named
-by a vault file is never loaded. Network (UNC) paths are refused, and autodetection skips a module whose folder is owned by
-another account or writable by everyone.
+by a vault file is never loaded. Network (UNC) paths are refused. Autodetection loads a module only from the trusted
+folders (Linux `/usr/lib*`, `/usr/local/lib*`; macOS `/usr/local/lib`, `/opt/homebrew/lib`, `/Library`; Windows
+`Program Files`, `Program Files (x86)`, `System32`; and the folder pqvolt itself is in, never `~/.nvolt`), and skips one
+whose folder is owned by another account or writable by everyone. A module it finds elsewhere (for example OpenSC
+installed to `C:\OpenSC`) is only shown, with the `--pkcs11-module` to pass to use it.
 A token that is already initialized but has no user PIN is never re-initialized by pqvolt:
 set its user PIN with the token's own tool first. Nothing shows up? Install OpenSC: `sudo apt install opensc pcscd` (Debian/Ubuntu),
 `brew install opensc` (macOS), `winget install OpenSC.OpenSC` (Windows). `pkcs11-tool --list-slots` (from OpenSC) confirms
@@ -863,10 +866,16 @@ Face ID/Touch ID unlocks it.
   shows the host and asks once for a token for that host (user name optional; defaults: GitLab, Gitea and others
   `oauth2`, Bitbucket `x-token-auth`). Each token is stored on the phone for its host only and sent only to that host
   over https (never to GitHub, never through a redirect to another host). Settings lists the hosts and removes a token.
+  An https repo can also have a token of its own (repo screen > Token for this repo; shows only set / not set): it is
+  used for that repo before the host token (on GitHub, before the app's GitHub token), and Remove repo deletes it. A
+  fine-grained token limited to that one repo is the safest. SSH repos use their deploy key instead.
   QR codes stay GitHub-only. A repo without any commit is started by the app: one empty commit is pushed to its branch
   `main` (or the branch picked), so the token needs write access; then Join adds the phone. Tested: GitHub on devices; Gitea/Forgejo/Codeberg in CI against a Forgejo server (`scripts/forgejo-test.sh`);
   gitlab.com has a CI check of its own that runs once its test account is set up; Bitbucket is expected to work but is
   not tested yet.
+- Per-repo tokens: Android Settings > "Token for one repo" lists the `https://` repos (set / not set, never the value).
+  That token is used for that repo only, before the host token (github.com: the GitHub token); without one the host
+  token is used. A fine-grained token limited to that one repo is the safest. Removing the repo removes its token.
 - SSH deploy keys (core in place; the app screens follow): add a repo by an SSH URL (`git@<host>:<owner>/<repo>.git`
   or `ssh://git@<host>[:port]/<owner>/<repo>.git`) instead of a token. The app makes an Ed25519 key for that one repo
   (one key per repo: GitHub refuses the same deploy key on two repos), shows its public key (comment
@@ -909,6 +918,11 @@ Face ID/Touch ID unlocks it.
   clone was checked (read-only, public repos) on GitHub, gitlab.com, Codeberg and Bitbucket. A vault file over 32 MB
   is refused. In a code repo with a project vault, the app syncs and pushes only `.nvolt/`: symbolic links, submodules
   and other files elsewhere in the repo are left alone (links inside `.nvolt/` are still refused).
+- Disk space: before adding a github.com repo the app can show GitHub's size of it (the whole history, so the
+  partial clone is usually smaller; unknown for other hosts or without access), and it shows what each clone takes on
+  the phone after adding and after every sync. There is no fixed size limit; instead every download (add, sync, a
+  missing file) refuses to start, and stops, before the phone's free space would drop below 500 MiB ("not enough free
+  space"). A stopped first add leaves nothing behind; a stopped sync leaves the clone as it was.
 - OTP entries, icon packs and files (`pqvolt:` values, see [OTP codes](#otp-codes-totp)): the app shows an OTP entry
   as its code with a countdown (Copy copies the code); the seed and the full stored URI (with `icon=`/`image=`) only on
   Reveal, Show as QR draws the URI without `icon=`/`image=`. Add by scanning an `otpauth://` QR code; Import reads Google Authenticator export QR codes and

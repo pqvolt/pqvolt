@@ -1,7 +1,6 @@
 package crypto
 
 import (
-	"crypto/rsa"
 	"strings"
 	"testing"
 )
@@ -185,14 +184,4 @@ func BenchmarkGenerateFingerprint(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-}
-
-// Helper function for tests
-func generateTestKeypair(t *testing.T) *rsa.PrivateKey {
-	t.Helper()
-	key, err := GenerateRSAKeypair()
-	if err != nil {
-		t.Fatalf("Failed to generate test keypair: %v", err)
-	}
-	return key
 }

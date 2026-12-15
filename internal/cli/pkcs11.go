@@ -127,6 +127,13 @@ Discovery does not log in, so it reports whatever key objects the token
 exposes without a PIN (with -v it can ask for the PIN to show sizes or curves
 a token hides).
 
+Without --pkcs11-module, modules are only loaded from the trusted folders:
+Linux /usr/lib*, /usr/local/lib*; macOS /usr/local/lib, /opt/homebrew/lib
+(and Homebrew's Cellar), /Library; Windows Program Files, Program Files
+(x86), System32; and the folder pqvolt itself is in (never ~/.nvolt). A
+module found anywhere else is only shown, with the --pkcs11-module to pass
+to use it.
+
 Example:
   pqvolt pkcs11 list --pkcs11-module /usr/lib/softhsm/libsofthsm2.so`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -158,8 +165,18 @@ func runPKCS11ListDiscovered() error {
 		}
 		v.Modules = append(v.Modules, mv)
 	}
+	v.Outside = pkcs11.ModulesOutsideTrusted()
 	renderPKCS11List(os.Stdout, v)
 	return nil
+}
+
+// noteOutsideModules tells the user about modules discovery found outside the
+// trusted folders (never loaded automatically, user ruling 2026-12-15), with
+// the flag that picks one, when other modules were found and are offered.
+func noteOutsideModules() {
+	if note := pkcs11.OutsideModulesNote(pkcs11.ModulesOutsideTrusted()); note != "" {
+		ui.Info("%s", note)
+	}
 }
 
 // runPKCS11List lists one explicitly chosen module; failing to list it is an
@@ -550,6 +567,9 @@ func resolveEnrollModule(flagModule string) (string, error) {
 	}
 
 	mods := pkcs11.DetectModules()
+	if len(mods) > 0 {
+		noteOutsideModules()
+	}
 	switch len(mods) {
 	case 0:
 		// Flag and env are both empty here, so this reproduces exactly the
@@ -626,6 +646,7 @@ func resolveEnrollFlattened(flagModule string, identityPub *rsa.PublicKey) (modu
 			}
 			return "", "", fmt.Errorf("no PKCS#11 modules found; pass --pkcs11-module <path> or set NVOLT_PKCS11_MODULE")
 		}
+		noteOutsideModules()
 	}
 
 	// Enumerate tokens across the modules, skipping any that fail to open (a bad
@@ -1251,10 +1272,10 @@ func runPKCS11Import(module, token, label, idHex, keyFile, pinMode string) error
 
 func init() {
 	pkcs11Cmd.AddCommand(pkcs11ListCmd)
-	pkcs11ListCmd.Flags().StringVar(&pkcs11Module, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected if omitted")
+	pkcs11ListCmd.Flags().StringVar(&pkcs11Module, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected from the trusted folders (system folders, pqvolt's own folder) if omitted")
 
 	pkcs11Cmd.AddCommand(pkcs11GenerateCmd)
-	pkcs11GenerateCmd.Flags().StringVar(&pkcs11GenModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected if omitted")
+	pkcs11GenerateCmd.Flags().StringVar(&pkcs11GenModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected from the trusted folders (system folders, pqvolt's own folder) if omitted")
 	pkcs11GenerateCmd.Flags().StringVar(&pkcs11GenToken, "token", "", "Token label to generate the key on (required)")
 	pkcs11GenerateCmd.Flags().StringVar(&pkcs11GenLabel, "label", "nvolt", "CKA_LABEL for the new key")
 	pkcs11GenerateCmd.Flags().StringVar(&pkcs11GenID, "id", "", "CKA_ID for the new key, hex (e.g. 03); auto-assigned (next free id) if omitted")
@@ -1264,7 +1285,7 @@ func init() {
 	_ = pkcs11GenerateCmd.MarkFlagRequired("token")
 
 	pkcs11Cmd.AddCommand(pkcs11ImportCmd)
-	pkcs11ImportCmd.Flags().StringVar(&pkcs11ImportModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected if omitted")
+	pkcs11ImportCmd.Flags().StringVar(&pkcs11ImportModule, "pkcs11-module", "", "Path to PKCS#11 module (.so); autodetected from the trusted folders (system folders, pqvolt's own folder) if omitted")
 	pkcs11ImportCmd.Flags().StringVar(&pkcs11ImportToken, "token", "", "Token label to import the key onto (required)")
 	pkcs11ImportCmd.Flags().StringVar(&pkcs11ImportLabel, "label", "nvolt", "CKA_LABEL for the imported key")
 	pkcs11ImportCmd.Flags().StringVar(&pkcs11ImportID, "id", "", "CKA_ID for the imported key, hex (e.g. 03); auto-assigned (next free id) if omitted")

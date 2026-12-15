@@ -130,6 +130,45 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     private var syncErrors = [
         "vanlid_broken-token": "GitHub token missing or invalid: authentication required",
     ]
+    /// 25.3 disk space (tests set these): free bytes, the GitHub estimate of an https github.com URL (-1 unknown),
+    /// the clone sizes (a repo without an entry has `defaultRepoSize`) and errors for each call.
+    private var space = (free: Int64(32_000_000_000), estimate: Int64(12_000_000), sizes: [String: Int64](),
+                         freeError: String?.none, estimateError: String?.none, sizeError: String?.none)
+    static let defaultRepoSize: Int64 = 1_500_000
+    var freeBytes: Int64 { get { mu.withLock { space.free } } set { mu.withLock { space.free = newValue } } }
+    var estimateBytes: Int64 { get { mu.withLock { space.estimate } } set { mu.withLock { space.estimate = newValue } } }
+    var freeSpaceError: String? { get { mu.withLock { space.freeError } } set { mu.withLock { space.freeError = newValue } } }
+    var estimateError: String? {
+        get { mu.withLock { space.estimateError } }
+        set { mu.withLock { space.estimateError = newValue } }
+    }
+    var repoSizeError: String? { get { mu.withLock { space.sizeError } } set { mu.withLock { space.sizeError = newValue } } }
+    func setRepoSize(_ repoID: String, _ bytes: Int64) { mu.withLock { space.sizes[repoID] = bytes } }
+
+    func freeSpace() async throws -> Int64 {
+        try await locked {
+            if let e = space.freeError { throw VaultError(e) }
+            return space.free
+        }
+    }
+
+    func repoSize(_ repoID: String) async throws -> Int64 {
+        try await locked {
+            if let e = space.sizeError { throw VaultError(e) }
+            guard repos.contains(where: { $0.id == repoID }) else { throw VaultError("unknown repo \(repoID)") }
+            return space.sizes[repoID] ?? Self.defaultRepoSize
+        }
+    }
+
+    /// Like Go: https github.com URLs and owner/repo get the estimate, every other URL -1.
+    func estimateRepoSize(_ url: String) async throws -> Int64 {
+        try await locked {
+            if let e = space.estimateError { throw VaultError(e) }
+            let github = url.hasPrefix("https://github.com/") || (!url.contains(":") && url.split(separator: "/").count == 2)
+            return github ? space.estimate : -1
+        }
+    }
+
     /// Tests: every Sync / Push of `repoID` fails with `text` (nil: clears it).
     func setSyncError(_ repoID: String, _ text: String?) { mu.withLock { syncErrors[repoID] = text } }
     private var unlocked: Set<EnvKey> = []
@@ -182,6 +221,27 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
                 throw VaultError("invalid token (no spaces or control characters)")
             }
             hostTokenLog.append("\(host)|\(username)|\(token)")
+        }
+    }
+
+    /// SetRepoToken calls ("url|user|token"); `refusedRepoToken` and SSH URLs are refused like Go does.
+    private var repoTokenLog: [String] = []
+    private var refusedRepoTok: String?
+    var repoTokenCalls: [String] { mu.withLock { repoTokenLog } }
+    var refusedRepoToken: String? {
+        get { mu.withLock { refusedRepoTok } }
+        set { mu.withLock { refusedRepoTok = newValue } }
+    }
+
+    func setRepoToken(repo: String, username: String, token: String) throws {
+        try mu.withLock {
+            guard repo.hasPrefix("https://") else {
+                throw VaultError("an SSH repo URL uses its deploy key (SetSSHKey), not a token")
+            }
+            if !token.isEmpty, token == refusedRepoTok {
+                throw VaultError("invalid token (no spaces or control characters)")
+            }
+            repoTokenLog.append("\(repo)|\(username)|\(token)")
         }
     }
 

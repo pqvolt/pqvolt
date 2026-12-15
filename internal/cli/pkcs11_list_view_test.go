@@ -76,6 +76,12 @@ var pkcs11ListCases = []struct {
 		},
 	}},
 	{"no-modules", pkcs11ListView{}},
+	// User ruling 2026-12-15: modules outside the trusted folders are shown with the flag, never opened.
+	{"outside-only", pkcs11ListView{Outside: []string{`C:\OpenSC\pkcs11\opensc-pkcs11.dll`}}},
+	{"tpm-and-outside", pkcs11ListView{
+		Modules: []moduleView{tpmModule(pkcs11.TokenListing{Label: "wolfPKCS11"})},
+		Outside: []string{"/opt/opensc/lib/opensc-pkcs11.so", `C:\Program Data\x\my-hsm.dll`},
+	}},
 	// rc2 items 19-20: key types and "usable by pqvolt".
 	{"tpm-p256-current", pkcs11ListView{
 		Current: &currentPKCS11Key{Module: "embedded", Token: "wolfPKCS11", ID: []byte{1}},

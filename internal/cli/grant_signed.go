@@ -46,9 +46,7 @@ func (tx *signedTx) apply(ch vaultops.Changes) error {
 	if err := vaultops.Apply(ch); err != nil {
 		return err
 	}
-	for _, w := range ch.Writes {
-		tx.written = append(tx.written, w)
-	}
+	tx.written = append(tx.written, ch.Writes...)
 	return nil
 }
 

@@ -241,7 +241,7 @@ Flags (the `--pkcs11` branch of `init`, `join`, `machine init` and `rebind`):
 
 | Flag | Meaning | Default |
 |---|---|---|
-| `--pkcs11-module` | Path to the PKCS#11 module (`.so` / `.dll`) | `$NVOLT_PKCS11_MODULE` (or `$PQVOLT_PKCS11_MODULE`), else autodetected |
+| `--pkcs11-module` | Path to the PKCS#11 module (`.so` / `.dll`) | `$NVOLT_PKCS11_MODULE` (or `$PQVOLT_PKCS11_MODULE`), else autodetected from the trusted folders (system library folders and the pqvolt binary's folder; one found elsewhere is only shown) |
 | `--pkcs11-uri` | RFC 7512 `pkcs11:` URI naming the token + key | — |
 | `--pkcs11-pin-mode` | `prompt` \| `env` \| `none` | `prompt` |
 

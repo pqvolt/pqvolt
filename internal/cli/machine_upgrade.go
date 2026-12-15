@@ -725,7 +725,7 @@ func runMachineUpgradeOpts(sealerFlag string, force, homeOnly bool) error {
 				if err != nil {
 					return fmt.Errorf("%s: %w", wp, err)
 				}
-				grantedBy := mi.ID
+				var grantedBy string
 				if w1 != nil {
 					grantedBy = w1.GrantedBy
 				} else {

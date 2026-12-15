@@ -34,6 +34,9 @@ type pkcs11ListView struct {
 	// key, no machine yet, or no PKCS#11 key source).
 	Current *currentPKCS11Key
 	Modules []moduleView
+	// Outside are modules discovery found outside the trusted folders: shown
+	// with the flag that picks them, never opened.
+	Outside []string
 	// Verbose adds key labels, fingerprints and the discovery source.
 	Verbose bool
 }
@@ -91,8 +94,11 @@ func renderPKCS11List(w io.Writer, v pkcs11ListView) {
 		fmt.Fprintln(w)
 	}
 	if len(v.Modules) == 0 {
-		fmt.Fprintln(w, "No PKCS#11 modules found (looked in common install locations); pass --pkcs11-module <path> or set NVOLT_PKCS11_MODULE")
-		return
+		if len(v.Outside) > 0 {
+			fmt.Fprintln(w, "No PKCS#11 modules found in the trusted folders.")
+		} else {
+			fmt.Fprintln(w, "No PKCS#11 modules found (looked in common install locations); pass --pkcs11-module <path> or set NVOLT_PKCS11_MODULE")
+		}
 	}
 	for i, m := range v.Modules {
 		if i > 0 {
@@ -100,6 +106,12 @@ func renderPKCS11List(w io.Writer, v pkcs11ListView) {
 		}
 		renderModuleHeading(w, m, v.Verbose)
 		renderModuleBody(w, m, v)
+	}
+	if len(v.Outside) > 0 {
+		if len(v.Modules) > 0 {
+			fmt.Fprintln(w)
+		}
+		fmt.Fprintln(w, pkcs11.OutsideModulesNote(v.Outside))
 	}
 }
 

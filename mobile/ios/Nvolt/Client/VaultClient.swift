@@ -600,6 +600,10 @@ protocol VaultClient: Sendable {
     /// `token` "" removes it. In memory only: set again for every new client.
     /// Quick (no network, no repo lock).
     func setHostToken(host: String, username: String, token: String) throws
+    /// The token Go sends for exactly this https repo (`repo` = the URL ListRepos returns), before the
+    /// host token; `username` "" = the host's default, `token` "" removes it. SSH URLs are refused (they use
+    /// their deploy key). In memory only: set again for every new client. Quick (no network).
+    func setRepoToken(repo: String, username: String, token: String) throws
     func listRepos() async throws -> [RepoInfo]
     func listProjects(_ repoID: String) async throws -> [String]
     func listEnvs(_ repoID: String, project: String) async throws -> [String]
@@ -780,6 +784,17 @@ protocol VaultClient: Sendable {
     func listDownloadableIconPacks() async throws -> [DownloadablePack]
     /// User tap only: downloads the listed pack (size, sha256 and version are checked by Go) as a device pack.
     func downloadIconPack(uuid: String) async throws -> IconPackInfo
+
+    // MARK: 25.3 disk space
+
+    /// Free bytes on the volume that holds the app's data (Go FreeSpace).
+    func freeSpace() async throws -> Int64
+    /// Bytes of the repo's clone on this device (Go RepoSize: one walk of the clone).
+    func repoSize(_ repoID: String) async throws -> Int64
+    /// GitHub's size of an https github.com repo (whole history, so the clone is usually smaller); -1 unknown
+    /// (another host, SSH, no access, timeout). Throws only for a URL AddRepo refuses. Go keeps the result,
+    /// so the next add of that URL refuses to start when it would not fit.
+    func estimateRepoSize(_ url: String) async throws -> Int64
 }
 
 /// New SSH deploy keys and the port-443 form of an SSH URL (Go).
@@ -844,6 +859,7 @@ extension VaultClient {
     func listBranches(_ repoID: String) async throws -> RepoBranches { RepoBranches(default: "", branches: [], current: "") }
     func switchBranch(_ repoID: String, branch: String) async throws { throw missing() }
     func setSSHKey(url: String, pem: Data?) throws { throw missing() }
+    func setRepoToken(repo: String, username: String, token: String) throws { throw missing() }
     func sshHostKey(_ url: String) async throws -> SSHHostKeyInfo { throw missing() }
     func acceptSSHHostKey(_ url: String, key: String) async throws { throw missing() }
     func setAppFamily(_ family: String, build: String) throws {}
@@ -852,6 +868,42 @@ extension VaultClient {
     func acceptChangedSSHHostKey(_ url: String, key: String) async throws { throw missing() }
     func listDownloadableIconPacks() async throws -> [DownloadablePack] { [] }
     func downloadIconPack(uuid: String) async throws -> IconPackInfo { throw missing() }
+    func freeSpace() async throws -> Int64 { throw missing() }
+    func repoSize(_ repoID: String) async throws -> Int64 { throw missing() }
+    func estimateRepoSize(_ url: String) async throws -> Int64 { -1 }
+}
+
+/// 25.3 disk space: what the add screen and the repo screen show (Go's MinFreeBytes reserve).
+enum SpaceText {
+    /// Every download leaves this much free (pkg/mobile MinFreeBytes, 500 MiB).
+    static let minFreeBytes: Int64 = MobileMinFreeBytes
+    /// Every low-space error of pkg/mobile starts with this; it is shown as it is.
+    static let lowSpace = "not enough free space on this device"
+    static func isLowSpace(_ text: String) -> Bool { text.contains(lowSpace) }
+
+    /// "1.2 GB" (the units of the iOS storage settings).
+    static func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: max(n, 0), countStyle: .file) }
+
+    /// "About 12 MB (at most), 30 GB free on this device"; an unknown estimate (< 0) gives only the free space.
+    /// nil when there is nothing to say.
+    static func addLine(estimate: Int64, free: Int64?) -> String? {
+        let freeText = free.map { "\(bytes($0)) free on this device" }
+        guard estimate >= 0 else { return freeText }
+        return "About \(bytes(estimate)) (at most)" + (freeText.map { ", " + $0 } ?? "")
+    }
+
+    /// Go refuses the add when the free space would drop below the reserve (plus the estimate, when known).
+    static func addRefused(estimate: Int64, free: Int64?) -> Bool {
+        guard let free else { return false }
+        return free < minFreeBytes + max(estimate, 0)
+    }
+
+    static func refusedWarning() -> String {
+        "Not enough free space: the add will be refused. \(bytes(minFreeBytes)) must stay free on this device; "
+            + "free up space first."
+    }
+
+    static func repoSize(_ n: Int64) -> String { "Size on this device: \(bytes(n))" }
 }
 
 /// Error strings of pkg/mobile the UI reacts to.

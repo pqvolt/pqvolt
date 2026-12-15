@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/iluxav/nvolt/internal/libtrust"
 )
 
 // These tests load libfido2 when it is installed (Homebrew, apt) and
@@ -59,7 +61,7 @@ func TestLibfido2WrongLibrary(t *testing.T) {
 // it), resolves every function, and checks the error-code constants against
 // the library's own fido_strerr. No device is touched.
 func TestLibfido2LoadsAndResolves(t *testing.T) {
-	c, err := libfido2Candidates(runtime.GOOS, os.Getenv(libfido2EnvPath))
+	c, err := libfido2Candidates(runtime.GOOS, os.Getenv(libfido2EnvPath), "")
 	if err != nil {
 		t.Skipf("LIBFIDO2_PATH: %v", err)
 	}
@@ -168,5 +170,29 @@ func TestOpenLibfido2VetRefusal(t *testing.T) {
 	_, err := openLibfido2Vetted([]string{f}, func(string) error { return errors.New("owned by another account") })
 	if err == nil || !strings.Contains(err.Error(), "not loaded: owned by another account") {
 		t.Fatalf("err = %v, want the vet refusal named", err)
+	}
+}
+
+// A searched libfido2 outside the trusted folders is never loaded (it is a
+// dummy file here: loading it would fail differently); the error names it
+// and the LIBFIDO2_PATH that picks it (user ruling 2026-12-15).
+func TestOpenLibfido2OutsideShownNotLoaded(t *testing.T) {
+	trusted, other := t.TempDir(), t.TempDir()
+	f := filepath.Join(other, "libfido2.so.1")
+	if err := os.WriteFile(f, []byte("not a library"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vet := func(p string) error { return libtrust.CheckUnder(p, []string{trusted}) }
+	_, err := openLibfido2Vetted([]string{filepath.Join(trusted, "libfido2.so.1"), f}, vet)
+	if err == nil {
+		t.Fatal("libfido2 outside the trusted folders loaded")
+	}
+	for _, want := range []string{"found libfido2.so.1 at " + f, "outside the trusted folders", "LIBFIDO2_PATH=" + f} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err %q lacks %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "searched ") || strings.Contains(err.Error(), "not a valid") {
+		t.Errorf("err %q: want only the found candidate named, and no load attempted", err)
 	}
 }

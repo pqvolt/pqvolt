@@ -582,7 +582,7 @@ func (*webauthnDevice) Create(rpID, user string) ([]byte, error) {
 	runtime.KeepAlive(hints)
 	runtime.KeepAlive(opts)
 	if att != nil {
-		defer procWebAuthNFreeCredentialAttest.Call(uintptr(unsafe.Pointer(att)))
+		defer func() { _, _, _ = procWebAuthNFreeCredentialAttest.Call(uintptr(unsafe.Pointer(att))) }()
 	}
 	if hr := uint32(r); hr != 0 {
 		return nil, webauthnHRError("WebAuthNAuthenticatorMakeCredential", hr)
@@ -657,7 +657,7 @@ func (d *webauthnDevice) Derive(credID, salt []byte) ([]byte, error) {
 	runtime.KeepAlive(cd)
 	runtime.KeepAlive(opts)
 	if asr != nil {
-		defer procWebAuthNFreeAssertion.Call(uintptr(unsafe.Pointer(asr)))
+		defer func() { _, _, _ = procWebAuthNFreeAssertion.Call(uintptr(unsafe.Pointer(asr))) }()
 	}
 	if hr := uint32(r); hr != 0 {
 		return nil, webauthnHRError("WebAuthNAuthenticatorGetAssertion", hr)

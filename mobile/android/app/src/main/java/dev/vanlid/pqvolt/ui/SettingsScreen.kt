@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,6 +95,18 @@ fun SettingsScreen(state: AppState) {
         )
 
         AppLockSetting(state.appLock)
+        // rc2: per-repo tokens (https repos only: an SSH repo uses its deploy key). Here, not on the repo screen: that
+        // screen does not scroll and its project list needs the room on small phones. Below the other sections: it can be long.
+        val httpsRepos = state.repos.filter { state.isHttpsRepo(it.url) }
+        if (httpsRepos.isNotEmpty()) {
+            Text("Token for one repo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
+            for (r in httpsRepos) RepoTokenRow(state, r.id, r.url)
+            Text(
+                "Safest: a fine-grained token limited to that one repo. It is sent only to that repo over https, before the " +
+                    "host token. Without one, the host token is used.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         Text("About", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
         Text(ABOUT_TEXT, Modifier.padding(vertical = 4.dp))
@@ -108,6 +121,57 @@ fun SettingsScreen(state: AppState) {
 }
 
 const val APP_LOCK_TAG = "appLockSwitch"
+const val REPO_TOKEN_LINE_TAG = "repoTokenLine:"
+
+/**
+ * rc2: the token of ONE https repo: set / not set, never the value. The typed token is dropped on save, cancel and
+ * every stop, like the other token fields.
+ */
+@Composable
+private fun RepoTokenRow(state: AppState, repoId: String, url: String) {
+    var editing by remember(url, state.stops) { mutableStateOf(false) }
+    var user by remember(url, state.stops) { mutableStateOf("") }
+    var token by remember(url, state.stops) { mutableStateOf("") }
+    val stored = state.repoTokenUsers[url]
+    val close = { token = ""; user = ""; editing = false }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            when {
+                stored == null -> "$repoId: not set"
+                stored.isEmpty() -> "$repoId: set"
+                else -> "$repoId: set (user $stored)"
+            },
+            Modifier.weight(1f).testTag(REPO_TOKEN_LINE_TAG + repoId),
+        )
+        if (!editing) {
+            TextButton(onClick = { editing = true }, enabled = !state.busy) { Text(if (stored == null) "Add token" else "Replace token") }
+            if (stored != null) TextButton(onClick = { state.removeRepoToken(url) }, enabled = !state.busy) { Text("Remove") }
+        }
+    }
+    if (!editing) return
+    Text(url, style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(
+        value = user,
+        onValueChange = { user = it },
+        label = { Text("User name") },
+        placeholder = { Text("host default") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    SecretTextField(
+        value = token,
+        onValueChange = { token = it },
+        label = "Repo token",
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    ActionRow {
+        Button(onClick = { state.saveRepoToken(url, user, token); close() }, enabled = token.isNotBlank() && !state.busy) {
+            Text("Save repo token")
+        }
+        TextButton(onClick = close) { Text("Cancel") }
+    }
+}
 
 /** Settings > Lock app with fingerprint (rc1 A11): off by default; turning it on asks once first. */
 @Composable

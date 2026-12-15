@@ -449,22 +449,24 @@ const libfido2EnvPath = "LIBFIDO2_PATH"
 // libfido2Candidates is the libfido2 search order for goos: LIBFIDO2_PATH
 // alone when set (it must be absolute: a relative or bare name would make
 // the dynamic loader search the current directory); else absolute paths in
-// the usual library directories. Only on Linux the bare soname comes last
-// (glibc's loader search: ld.so.cache, LD_LIBRARY_PATH; never the current
-// directory). macOS gets no bare name: dyld would also try the current
-// directory, so a repository could plant a libfido2.1.dylib (review item 29).
-func libfido2Candidates(goos, env string) ([]string, error) {
+// the usual library directories, then in binDir (the running pqvolt
+// binary's folder, libtrust.BinaryDir; "" for none). There is never a bare
+// name: dyld and LoadLibrary would search the current directory, glibc
+// LD_LIBRARY_PATH (review item 29; user ruling 2026-12-15: absolute paths
+// only). loadLibfido2 vets the searched candidates with libtrust.Check: one
+// outside the trusted folders is only named, never loaded.
+func libfido2Candidates(goos, env, binDir string) ([]string, error) {
 	var names, dirs []string
 	switch goos {
 	case "windows":
 		// Only the opt-in direct path (C4) loads libfido2 on Windows, from
-		// LIBFIDO2_PATH alone: no default folder, and never a bare name
-		// (LoadLibrary would search the current directory and PATH, in an
-		// elevated process).
+		// LIBFIDO2_PATH or pqvolt's own folder: no other default folder, and
+		// never a bare name (LoadLibrary would search the current directory
+		// and PATH, in an elevated process).
 		names = []string{"fido2.dll"}
-		if env == "" {
+		if env == "" && binDir == "" {
 			return nil, fmt.Errorf("%s is not set (on Windows %s=1 needs it: the absolute path of fido2.dll, "+
-				"or of its folder; there is no default search)", libfido2EnvPath, fido2DirectEnv)
+				"or of its folder; only pqvolt's own folder is searched)", libfido2EnvPath, fido2DirectEnv)
 		}
 	case "darwin":
 		names = []string{"libfido2.1.dylib", "libfido2.dylib"}
@@ -491,14 +493,14 @@ func libfido2Candidates(goos, env string) ([]string, error) {
 		}
 		return []string{env}, nil
 	}
+	if binDir != "" {
+		dirs = append(dirs, binDir)
+	}
 	var out []string
 	for _, d := range dirs {
 		for _, n := range names {
 			out = append(out, filepath.Join(d, n))
 		}
-	}
-	if goos == "linux" {
-		out = append(out, names[0])
 	}
 	return out, nil
 }

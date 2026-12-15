@@ -13,6 +13,9 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
     // concurrent use (pkg/mobile serializes repo operations itself).
     private let client: MobileClient
     private let queue = DispatchQueue(label: "com.vanlid.nvolt.client", qos: .userInitiated)
+    /// FreeSpace and EstimateRepoSize take no repo lock in Go: they run here, so the up to 10 s GitHub
+    /// request of an estimate never holds up Add or any other call on `queue`.
+    private let spaceQueue = DispatchQueue(label: "com.vanlid.nvolt.space", qos: .utility, attributes: .concurrent)
 
     init(dataDir: URL, token: String) throws {
         guard let c = MobileNewClient(dataDir.path, token) else {
@@ -42,6 +45,11 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
     /// Runs `body` on the client queue; Go errors become `VaultError` (their
     /// message), `HWError` stays typed.
     private func run<T: Sendable>(_ body: @escaping @Sendable (MobileClient) throws -> T) async throws -> T {
+        try await run(on: queue, body)
+    }
+
+    private func run<T: Sendable>(on queue: DispatchQueue,
+                                  _ body: @escaping @Sendable (MobileClient) throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { cont in
             queue.async {
                 do {
@@ -77,6 +85,10 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
 
     func setHostToken(host: String, username: String, token: String) throws {
         try client.setHostToken(host, username: username, token: token)
+    }
+
+    func setRepoToken(repo: String, username: String, token: String) throws {
+        try client.setRepoToken(repo, username: username, token: token)
     }
 
     func listRepos() async throws -> [RepoInfo] {
@@ -584,6 +596,30 @@ final class GoVaultClient: VaultClient, @unchecked Sendable {
 
     func switchBranch(_ repoID: String, branch: String) async throws {
         try await run { c in try c.switchBranch(repoID, branch: branch) }
+    }
+
+    func freeSpace() async throws -> Int64 {
+        try await run(on: spaceQueue) { c in
+            var n: Int64 = 0
+            try c.freeSpace(&n)
+            return n
+        }
+    }
+
+    func repoSize(_ repoID: String) async throws -> Int64 {
+        try await run { c in
+            var n: Int64 = 0
+            try c.repoSize(repoID, ret0_: &n)
+            return n
+        }
+    }
+
+    func estimateRepoSize(_ url: String) async throws -> Int64 {
+        try await run(on: spaceQueue) { c in
+            var n: Int64 = -1
+            try c.estimateRepoSize(url, ret0_: &n)
+            return n
+        }
     }
 }
 

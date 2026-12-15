@@ -379,7 +379,7 @@ func readHostKey(u sshURL, algos []string) (ssh.PublicKey, error) {
 	if err != nil {
 		return nil, sshDialErr(u, err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(sshTimeout))
 	var got ssh.PublicKey
 	cfg := &ssh.ClientConfig{

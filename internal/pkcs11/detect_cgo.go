@@ -14,3 +14,6 @@ func DetectModules() []DiscoveredModule {
 		Source: "builtin",
 	}}
 }
+
+// ModulesOutsideTrusted is empty in this build: nothing is searched for.
+func ModulesOutsideTrusted() []string { return nil }

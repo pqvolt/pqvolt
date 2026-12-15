@@ -30,7 +30,7 @@ func Read(mode string) (string, error) {
 	case "prompt":
 		fd := int(os.Stdin.Fd())
 		if !stdinIsTerminal(fd) {
-			return "", errors.New("a PIN is needed but stdin is not a terminal (set NVOLT_PKCS11_PIN for non-interactive use)")
+			return "", errors.New("a PIN is needed but stdin is not a terminal (for non-interactive use pass --pkcs11-pin-mode env and set NVOLT_PKCS11_PIN)")
 		}
 		fmt.Fprint(os.Stderr, "🔑 Enter PKCS#11 PIN: ")
 		pin, err := term.ReadPassword(fd)
