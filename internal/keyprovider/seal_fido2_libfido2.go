@@ -89,14 +89,16 @@ var (
 // opens no device (only fido_init runs).
 func loadLibfido2() (*libfido2, error) {
 	libfido2Once.Do(func() {
-		c, err := libfido2Candidates(runtime.GOOS, os.Getenv(libfido2EnvPath))
+		c, err := libfido2Candidates(runtime.GOOS, os.Getenv(libfido2EnvPath), libtrust.BinaryDir())
 		if err != nil {
 			libfido2Err = libfido2Missing(err.Error())
 			return
 		}
-		// A library found by searching the usual directories must sit in
-		// locations only root or this user control (review L21). An explicit
-		// LIBFIDO2_PATH is the user's own choice and is not vetted.
+		// A library found by searching must be in the trusted folders (the
+		// system-folder allowlist or pqvolt's own folder) and owned by root
+		// or this user (review L21, user ruling 2026-12-15); one found
+		// elsewhere is only named. An explicit LIBFIDO2_PATH is the user's
+		// own choice and is not vetted.
 		var vet func(string) error
 		if os.Getenv(libfido2EnvPath) == "" {
 			vet = libtrust.Check
@@ -114,7 +116,7 @@ func openLibfido2(candidates []string) (*libfido2, error) {
 // existing absolute candidate before it is loaded; a candidate that fails is
 // skipped and named in the error.
 func openLibfido2Vetted(candidates []string, vet func(string) error) (*libfido2, error) {
-	var tried []string
+	var tried, shown []string // shown: found but refused by vet
 	for _, c := range candidates {
 		if filepath.IsAbs(c) {
 			if _, err := os.Stat(c); err != nil {
@@ -122,8 +124,12 @@ func openLibfido2Vetted(candidates []string, vet func(string) error) (*libfido2,
 				continue
 			}
 			if vet != nil {
-				if err := vet(c); err != nil {
-					tried = append(tried, c+": not loaded: "+err.Error())
+				if err := vet(c); errors.Is(err, libtrust.ErrOutsideTrusted) {
+					shown = append(shown, fmt.Sprintf("found %s at %s, outside the trusted folders; to use it set %s=%s",
+						filepath.Base(c), c, libfido2EnvPath, c))
+					continue
+				} else if err != nil {
+					shown = append(shown, c+": not loaded: "+err.Error())
 					continue
 				}
 			}
@@ -142,8 +148,13 @@ func openLibfido2Vetted(candidates []string, vet func(string) error) (*libfido2,
 		l.init(fidoDisableU2FFallback)
 		return l, nil
 	}
+	// Found but refused candidates come first and alone: they are what the
+	// user can act on; else the whole search.
 	detail := "searched " + strings.Join(candidates, ", ")
-	if len(candidates) == 1 || vet != nil && hasNotLoaded(tried) {
+	switch {
+	case len(shown) > 0:
+		detail = strings.Join(shown, "; ")
+	case len(candidates) == 1:
 		detail = strings.Join(tried, "; ")
 	}
 	return nil, libfido2Missing(detail)
@@ -419,13 +430,4 @@ func newLibfido2Sealer(machineID string, credID []byte) (seal.Sealer, error) {
 		return nil, err
 	}
 	return s, nil
-}
-
-func hasNotLoaded(tried []string) bool {
-	for _, t := range tried {
-		if strings.Contains(t, ": not loaded: ") {
-			return true
-		}
-	}
-	return false
 }

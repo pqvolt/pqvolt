@@ -1,0 +1,11 @@
+Module: built-in TPM (wolfPKCS11)
+  Path:  embedded (compiled into pqvolt; --pkcs11-module embedded)
+  TPM:   Mfg AMD (0), Vendor AMD, Fw 6.32 (0x20006), FIPS 140-2 0, CC-EAL4 0
+  Token: wolfPKCS11
+    Protection: [tpm, sw-pin] TPM-bound key, PIN in software
+    no key yet
+    Create one on the TPM with (EC P-256 by default; --key-type rsa2048|rsa3072|p256|p384):
+      pqvolt pkcs11 generate --pkcs11-module embedded --token wolfPKCS11
+
+found opensc-pkcs11.so at /opt/opensc/lib/opensc-pkcs11.so, outside the trusted folders; to use it pass --pkcs11-module /opt/opensc/lib/opensc-pkcs11.so (or set NVOLT_PKCS11_MODULE)
+found my-hsm.dll at C:\Program Data\x\my-hsm.dll, outside the trusted folders; to use it pass --pkcs11-module "C:\Program Data\x\my-hsm.dll" (or set NVOLT_PKCS11_MODULE)

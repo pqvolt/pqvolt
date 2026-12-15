@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/iluxav/nvolt/internal/libtrust"
 )
 
 // TestResolveModulePathFlagPrecedence asserts an explicit --module flag value
@@ -82,7 +84,8 @@ func TestDefaultModulePathFromFound(t *testing.T) {
 		modulePath,
 	}
 
-	got, err := defaultModulePathFrom(candidates)
+	trustDirs(t, dir)
+	got, err := defaultModulePathFrom(candidates, nil)
 	if err != nil {
 		t.Fatalf("defaultModulePathFrom: %v", err)
 	}
@@ -91,11 +94,71 @@ func TestDefaultModulePathFromFound(t *testing.T) {
 	}
 }
 
+// trustDirs makes moduleTrusted treat dirs as the trusted folders (with the
+// real owner checks) for the rest of the test.
+func trustDirs(t *testing.T, dirs ...string) {
+	t.Helper()
+	old := moduleTrusted
+	t.Cleanup(func() { moduleTrusted = old })
+	moduleTrusted = func(p string) error { return libtrust.CheckUnder(p, dirs) }
+}
+
+// A candidate outside the trusted folders is never returned: the error names
+// it and the exact flag that picks it (user ruling 2026-12-15).
+func TestDefaultModulePathFromOutsideShownNotLoaded(t *testing.T) {
+	trusted, other := t.TempDir(), filepath.Join(t.TempDir(), "OpenSC", "pkcs11")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mod := filepath.Join(other, "opensc-pkcs11.so")
+	if err := os.WriteFile(mod, []byte("not a real module"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trustDirs(t, trusted)
+	got, err := defaultModulePathFrom([]string{filepath.Join(trusted, "missing.so"), mod}, nil)
+	if err == nil {
+		t.Fatalf("module outside the trusted folders returned for loading: %q", got)
+	}
+	for _, want := range []string{"no PKCS#11 module found", "found opensc-pkcs11.so at " + mod, "outside the trusted folders", "--pkcs11-module " + mod, "NVOLT_PKCS11_MODULE"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	// Outside candidates from discovery are named the same way, once.
+	_, err = defaultModulePathFrom(nil, []string{mod, mod})
+	if err == nil || strings.Count(err.Error(), "found opensc-pkcs11.so") != 1 {
+		t.Fatalf("err = %v, want the outside module named once", err)
+	}
+}
+
+func TestOutsideModulesNoteQuotes(t *testing.T) {
+	n := OutsideModulesNote([]string{`C:\Program Data\OpenSC\opensc-pkcs11.dll`})
+	if !strings.Contains(n, `--pkcs11-module "C:\Program Data\OpenSC\opensc-pkcs11.dll"`) {
+		t.Fatalf("note = %q, want the path quoted", n)
+	}
+	if OutsideModulesNote(nil) != "" {
+		t.Fatal("note for nothing found is not empty")
+	}
+}
+
+func TestIsModuleFileName(t *testing.T) {
+	for n, want := range map[string]bool{
+		"opensc-pkcs11.so": true, "libykcs11.so.2": true, "libykcs11.dylib": true, "OpenSC-PKCS11.DLL": true,
+		"my-hsm.dll": true, "pqvolt": false, "pqvolt.exe": false, "README.md": false,
+		"fido2.dll": false, "libfido2.so.1": false, "libfido2.1.dylib": false, "cbor.dll": false,
+		"zlib1.dll": false, "libcrypto-3-x64.dll": false,
+	} {
+		if got := isModuleFileName(n); got != want {
+			t.Errorf("isModuleFileName(%q) = %v, want %v", n, got, want)
+		}
+	}
+}
+
 // TestDefaultModulePathFromNotFound asserts an empty (or all-missing)
 // candidate list returns a deterministic "not found" error listing the
 // candidates that were checked.
 func TestDefaultModulePathFromNotFound(t *testing.T) {
-	_, err := defaultModulePathFrom(nil)
+	_, err := defaultModulePathFrom(nil, nil)
 	if err == nil {
 		t.Fatal("expected an error for an empty candidate list")
 	}

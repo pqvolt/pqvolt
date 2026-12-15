@@ -2,17 +2,6 @@
 
 package pkcs11
 
-import (
-	"os"
-	"path/filepath"
-
-	"github.com/iluxav/nvolt/internal/libtrust"
-)
-
-// moduleTrusted is the ownership check an autodetected module must pass
-// (review L21); tests replace it.
-var moduleTrusted = libtrust.Check
-
 // p11KitProxyCandidates lists the common install paths of the p11-kit proxy
 // module. When present, the proxy transparently exposes every token that any
 // p11-kit-registered provider knows about, so it is the single best default:
@@ -26,64 +15,41 @@ var p11KitProxyCandidates = []string{
 }
 
 // DetectModules discovers PKCS#11 provider libraries on Unix-like systems and
-// returns them deduped by cleaned absolute path. A p11-kit proxy (if any) is
-// listed first as it aggregates every registered token; the common per-OS
-// install paths (OpenSC, YubiKey ykcs11, p11-kit-client) follow, labeled by
-// basename. Any common-path entry whose path resolves to the proxy is skipped.
+// returns them deduped by resolved path. A p11-kit proxy (if any) is listed
+// first as it aggregates every registered token; the common per-OS install
+// paths (OpenSC, YubiKey ykcs11, p11-kit-client) follow, labeled by
+// basename, then any library next to the pqvolt binary. Any entry whose path
+// resolves to the proxy is skipped. Only modules that pass moduleTrusted
+// (the trusted system folders or the binary's folder) are returned; see
+// ModulesOutsideTrusted for the others.
 func DetectModules() []DiscoveredModule {
-	mods := detectModulesUnix(p11KitProxyCandidates, candidatesForOS())
-	return appendEmbeddedOption(mods, embeddedModuleAvailable)
+	return appendEmbeddedOption(scanModules().mods, embeddedModuleAvailable)
+}
+
+// ModulesOutsideTrusted lists the modules discovery found outside the
+// trusted folders. They are never loaded automatically; callers show them
+// with OutsideModulesNote so the user can pick one with --pkcs11-module.
+func ModulesOutsideTrusted() []string { return scanModules().outside }
+
+func scanModules() moduleScan {
+	paths := append(append([]string(nil), candidatesForOS()...), binaryDirModuleCandidates()...)
+	return detectModulesUnix(p11KitProxyCandidates, paths)
 }
 
 // detectModulesUnix is the injectable core of DetectModules: it probes the
 // given proxy and common-path candidate lists so tests can drive it with
 // synthetic temp files instead of the real per-OS globals.
-func detectModulesUnix(proxyCandidates, pathCandidates []string) []DiscoveredModule {
-	var mods []DiscoveredModule
-	seen := make(map[string]bool)
-
+func detectModulesUnix(proxyCandidates, pathCandidates []string) moduleScan {
+	var s moduleScan
 	// A single p11-kit proxy, if installed, comes first.
 	for _, path := range proxyCandidates {
-		if _, err := os.Stat(path); err != nil {
-			continue
+		if s.add(path, DiscoveredModule{Name: "p11-kit", Label: "p11-kit (all registered tokens)", Source: "p11-kit"}) {
+			break
 		}
-		if moduleTrusted(path) != nil {
-			continue // owned or writable by another account: never offered, never loaded
-		}
-		key := cleanModuleKey(path)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		mods = append(mods, DiscoveredModule{
-			Path:   path,
-			Name:   "p11-kit",
-			Label:  "p11-kit (all registered tokens)",
-			Source: "p11-kit",
-		})
-		break
 	}
-
 	// Then each existing common-path provider, deduped against the proxy.
 	for _, path := range pathCandidates {
-		if _, err := os.Stat(path); err != nil {
-			continue
-		}
-		if moduleTrusted(path) != nil {
-			continue // owned or writable by another account: never offered, never loaded
-		}
-		key := cleanModuleKey(path)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		mods = append(mods, DiscoveredModule{
-			Path:   path,
-			Name:   friendlyModuleName(path),
-			Label:  filepath.Base(path),
-			Source: "path",
-		})
+		s.add(path, pathModule(path, "path"))
 	}
-
-	return mods
+	return s
 }

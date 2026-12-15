@@ -611,14 +611,14 @@ jobs:
           sudo apt-get install -y swtpm swtpm-tools tpm2-tools autoconf automake libtool file perl
 
       # Keyed on exactly what determines the module: the pins and the build
-      # script. The shared module and the static archives (for -tags
+      # scripts (build-module.sh and the clone-pinned.sh it sources). The shared module and the static archives (for -tags
       # tpm_static) come out of one build-module.sh run.
       - name: Cache wolfPKCS11 swtpm module
         id: module-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/swtpm-module
-          key: swtpm-module-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/pkcs11/versions.env', 'build/pkcs11/build-module.sh', 'build/pkcs11/patches/**') }}
+          key: swtpm-module-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/pkcs11/versions.env', 'build/pkcs11/build-module.sh', 'build/pkcs11/clone-pinned.sh', 'build/pkcs11/patches/**') }}
 
       # TARGET as in release.yml's build matrix (pkcs11_target): on the arm64
       # runner the release recipe's linux-arm64 path (--host
