@@ -11,6 +11,9 @@ import (
 	"syscall"
 )
 
+// windowsRules selects UnderRoots' Windows rules on this OS.
+const windowsRules = false
+
 // linuxRoots are the folders an autodetected library may load from on Linux
 // (and other Unix systems): ssh-agent's -P default, /usr/lib*/* and
 // /usr/local/lib*/*. They cover the multiarch folders such as
@@ -29,8 +32,9 @@ var darwinRoots = []string{
 	"/Library",
 }
 
-// TrustedRoots is the fixed allowlist of folders an autodetected library may
-// be loaded from on this OS.
+// TrustedRoots is the fixed allowlist of system folders an autodetected
+// library may be loaded from on this OS (the running binary's own folder is
+// allowed besides these, see BinaryDir).
 func TrustedRoots() []string {
 	if runtime.GOOS == "darwin" {
 		return darwinRoots
@@ -38,31 +42,13 @@ func TrustedRoots() []string {
 	return linuxRoots
 }
 
-// Check reports an error when path (a library), after resolving symbolic
-// links, is outside TrustedRoots (the error wraps ErrOutsideTrusted), or when
-// it or any directory above it is owned by an account other than root or the
-// current user, or is writable by every account.
-func Check(path string) error { return CheckUnder(path, TrustedRoots()) }
+// resolvePath is p with every symbolic link resolved.
+func resolvePath(p string) (string, error) { return filepath.EvalSymlinks(p) }
 
-// CheckUnder is Check with the allowlist given (tests use temporary folders).
-func CheckUnder(path string, roots []string) error {
-	if IsUNC(path) {
-		return fmt.Errorf("%s is a network path", path)
-	}
-	if !filepath.IsAbs(path) {
-		return fmt.Errorf("%s is not an absolute path", path)
-	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
-	resolved := make([]string, len(roots))
-	for i, r := range roots {
-		resolved[i] = resolveRoot(r, filepath.EvalSymlinks)
-	}
-	if !UnderRoots(real, resolved, false) {
-		return outsideError(real, roots)
-	}
+// checkOwners refuses real (a resolved library path) when it or a directory
+// above it is owned by an account other than root or the current user, or is
+// writable by every account.
+func checkOwners(real string) error {
 	var entries []Entry
 	for p := real; ; p = filepath.Dir(p) {
 		st, err := os.Stat(p)

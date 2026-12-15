@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -127,9 +128,126 @@ func resolveRoot(r string, eval func(string) (string, error)) string {
 	return filepath.Clean(dir)
 }
 
-// outsideError is the Check error for a library outside the roots.
-func outsideError(real string, roots []string) error {
-	return fmt.Errorf("%s is %w (%s)", real, ErrOutsideTrusted, strings.Join(roots, ", "))
+// executable is os.Executable; tests replace it.
+var executable = os.Executable
+
+// Check reports an error when path (a library found by searching) may not be
+// loaded: a UNC, network or relative path; a final path (links resolved)
+// that is neither below TrustedRoots nor directly in the running binary's
+// folder (BinaryDir), wrapping ErrOutsideTrusted; or an owner check failure
+// on the library or a directory above it.
+func Check(path string) error { return check(path, TrustedRoots(), BinaryDir()) }
+
+// CheckUnder is Check with the allowlist given and no binary folder (tests
+// use temporary folders).
+func CheckUnder(path string, roots []string) error { return check(path, roots, "") }
+
+func check(p string, roots []string, binDir string) error {
+	if IsUNC(p) {
+		return fmt.Errorf("%s is a network path", p)
+	}
+	if !filepath.IsAbs(p) {
+		return fmt.Errorf("%s is not an absolute path", p)
+	}
+	real, err := resolvePath(p)
+	if err != nil {
+		return err
+	}
+	resolved := make([]string, len(roots))
+	for i, r := range roots {
+		resolved[i] = resolveRoot(r, resolvePath)
+	}
+	if !UnderRoots(real, resolved, windowsRules) && !inBinaryDir(real, binDir, dataDirs()) {
+		where := strings.Join(roots, ", ")
+		if binDir != "" {
+			where += ", or the pqvolt binary's folder " + binDir
+		}
+		return fmt.Errorf("%s is %w (%s)", real, ErrOutsideTrusted, where)
+	}
+	return checkOwners(real)
+}
+
+// BinaryDir is the folder of the running pqvolt binary, symbolic links
+// resolved (user ruling 2026-12-15: "any lib in the binary folder", so a
+// module installed next to pqvolt, for example in
+// %LOCALAPPDATA%\Programs\pqvolt or ~/.local/bin, is found). It is "" when
+// the binary cannot be found or its folder is a pqvolt data folder or inside
+// one (~/.nvolt, NVOLT_CONFIG, PQVOLT_CONFIG, any .nvolt folder): files there
+// are written by vault syncs, never installed by the user.
+func BinaryDir() string {
+	exe, err := executable()
+	if err != nil {
+		return ""
+	}
+	real, err := resolvePath(exe)
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Dir(real)
+	if inDataDir(dir, dataDirs()) {
+		return ""
+	}
+	return dir
+}
+
+// inBinaryDir reports whether real sits directly in binDir (not in a
+// subfolder) and not in a data folder.
+func inBinaryDir(real, binDir string, data []string) bool {
+	return binDir != "" && samePath(filepath.Dir(real), binDir) && !inDataDir(real, data)
+}
+
+// dataDirs are pqvolt's data folders (resolved where they exist): ~/.nvolt
+// and the NVOLT_CONFIG / PQVOLT_CONFIG overrides.
+func dataDirs() []string {
+	var out []string
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		out = append(out, filepath.Join(h, ".nvolt"))
+	}
+	for _, env := range []string{"NVOLT_CONFIG", "PQVOLT_CONFIG"} {
+		v := os.Getenv(env)
+		if v == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(v, "~/"); ok {
+			if h, err := os.UserHomeDir(); err == nil {
+				v = filepath.Join(h, rest)
+			}
+		}
+		if abs, err := filepath.Abs(v); err == nil {
+			out = append(out, abs)
+		}
+	}
+	for i, d := range out {
+		if r, err := resolvePath(d); err == nil {
+			out[i] = r
+		}
+	}
+	return out
+}
+
+// inDataDir reports whether p is one of the data folders or inside one, or
+// has a ".nvolt" folder anywhere in it (a project vault).
+func inDataDir(p string, data []string) bool {
+	for _, el := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if strings.EqualFold(el, ".nvolt") {
+			return true
+		}
+	}
+	for _, d := range data {
+		if samePath(p, d) || UnderRoots(p, []string{d}, windowsRules) {
+			return true
+		}
+	}
+	return false
+}
+
+// samePath compares two cleaned paths, ignoring case on Windows.
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if windowsRules {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // checkEntries is the platform-independent ownership policy. trusted reports

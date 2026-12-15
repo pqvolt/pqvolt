@@ -180,3 +180,139 @@ func TestCheckRealFiles(t *testing.T) {
 		t.Fatal("missing file accepted")
 	}
 }
+
+// fakeExe makes executable report exe for the rest of the test.
+func fakeExe(t *testing.T, exe string) {
+	t.Helper()
+	old := executable
+	t.Cleanup(func() { executable = old })
+	executable = func() (string, error) { return exe, nil }
+}
+
+func writeFile(t *testing.T, p string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A library directly in the running binary's folder is accepted (user ruling
+// 2026-12-15), one in a subfolder is not, and the real system allowlist
+// still applies elsewhere.
+func TestCheckBinaryDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits; Windows: TestRL21AllowlistWindows")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("NVOLT_CONFIG", "")
+	t.Setenv("PQVOLT_CONFIG", "")
+	bin := filepath.Join(t.TempDir(), "bin")
+	fakeExe(t, writeFile(t, filepath.Join(bin, "pqvolt")))
+	if got := BinaryDir(); got != bin {
+		t.Fatalf("BinaryDir = %q, want %q", got, bin)
+	}
+	if err := Check(writeFile(t, filepath.Join(bin, "any-module.so"))); err != nil {
+		t.Fatalf("library next to the binary refused: %v", err)
+	}
+	if err := Check(writeFile(t, filepath.Join(bin, "sub", "x.so"))); !errors.Is(err, ErrOutsideTrusted) {
+		t.Fatalf("library in a subfolder of the binary folder: err = %v, want ErrOutsideTrusted", err)
+	}
+	// Owner checks still apply next to the binary.
+	ww := writeFile(t, filepath.Join(bin, "ww.so"))
+	if err := os.Chmod(ww, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(ww); err == nil || errors.Is(err, ErrOutsideTrusted) {
+		t.Fatalf("world-writable library next to the binary: err = %v, want an owner/permission refusal", err)
+	}
+}
+
+// A symbolic link to the binary counts as the folder the binary really is in.
+func TestCheckBinaryDirSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix symlinks")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("NVOLT_CONFIG", "")
+	t.Setenv("PQVOLT_CONFIG", "")
+	realDir := filepath.Join(t.TempDir(), "real")
+	linkDir := filepath.Join(t.TempDir(), "link")
+	exe := writeFile(t, filepath.Join(realDir, "pqvolt"))
+	if err := os.MkdirAll(linkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(exe, filepath.Join(linkDir, "pqvolt")); err != nil {
+		t.Fatal(err)
+	}
+	fakeExe(t, filepath.Join(linkDir, "pqvolt"))
+	if got, want := BinaryDir(), mustEval(t, realDir); got != want {
+		t.Fatalf("BinaryDir = %q, want the resolved %q", got, want)
+	}
+	if err := Check(writeFile(t, filepath.Join(realDir, "m.so"))); err != nil {
+		t.Fatalf("library next to the real binary refused: %v", err)
+	}
+	if err := Check(writeFile(t, filepath.Join(linkDir, "m.so"))); !errors.Is(err, ErrOutsideTrusted) {
+		t.Fatalf("library next to the symlink: err = %v, want ErrOutsideTrusted", err)
+	}
+}
+
+func mustEval(t *testing.T, p string) string {
+	t.Helper()
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// The pqvolt data folders never count as the binary folder: ~/.nvolt and
+// anything below it, NVOLT_CONFIG, any .nvolt folder; a binary in the parent
+// of ~/.nvolt does not open ~/.nvolt either.
+func TestCheckBinaryDirNeverDataDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PQVOLT_CONFIG", "")
+	cfg := filepath.Join(t.TempDir(), "cfg")
+	t.Setenv("NVOLT_CONFIG", cfg)
+	for _, dir := range []string{
+		filepath.Join(home, ".nvolt"),
+		filepath.Join(home, ".nvolt", "orgs", "acme", "repo"),
+		cfg,
+		filepath.Join(cfg, "bin"),
+		filepath.Join(t.TempDir(), "work", ".nvolt", "bin"),
+	} {
+		fakeExe(t, writeFile(t, filepath.Join(dir, "pqvolt")))
+		if got := BinaryDir(); got != "" {
+			t.Errorf("binary in %s: BinaryDir = %q, want \"\"", dir, got)
+		}
+		if err := Check(writeFile(t, filepath.Join(dir, "m.so"))); !errors.Is(err, ErrOutsideTrusted) {
+			t.Errorf("library next to a binary in %s: err = %v, want ErrOutsideTrusted", dir, err)
+		}
+	}
+	// Binary in the home folder, the parent of ~/.nvolt.
+	fakeExe(t, writeFile(t, filepath.Join(home, "pqvolt")))
+	if err := Check(writeFile(t, filepath.Join(home, ".nvolt", "m.so"))); !errors.Is(err, ErrOutsideTrusted) {
+		t.Errorf("~/.nvolt library with the binary in ~: err = %v, want ErrOutsideTrusted", err)
+	}
+	if err := Check(writeFile(t, filepath.Join(home, "m.so"))); err != nil {
+		t.Errorf("library next to a binary in ~: %v", err)
+	}
+	// Pure: a data folder is refused even when it is the binary folder.
+	if inBinaryDir("/h/.nvolt/m.so", "/h/.nvolt", nil) || inBinaryDir("/c/m.so", "/c", []string{"/c"}) {
+		t.Error("inBinaryDir accepted a data folder")
+	}
+	if !inBinaryDir("/h/bin/m.so", "/h/bin", []string{"/h/.nvolt"}) {
+		t.Error("inBinaryDir refused a plain binary folder")
+	}
+}

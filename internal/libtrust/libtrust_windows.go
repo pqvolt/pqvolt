@@ -10,14 +10,19 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// windowsRules selects UnderRoots' Windows rules on this OS.
+const windowsRules = true
+
 // trustedInstaller is the NT SERVICE\TrustedInstaller SID, owner of the
 // Windows system folders.
 const trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
-// TrustedRoots is the fixed allowlist of folders an autodetected library may
-// be loaded from on Windows: Program Files, Program Files (x86) and System32,
-// as the known-folder API reports them (not the environment variables, which
-// any process can set). A folder the API cannot report is left out.
+// TrustedRoots is the fixed allowlist of system folders an autodetected
+// library may be loaded from on Windows: Program Files, Program Files (x86)
+// and System32, as the known-folder API reports them (not the environment
+// variables, which any process can set). A folder the API cannot report is
+// left out. The running binary's own folder is allowed besides these (see
+// BinaryDir).
 func TrustedRoots() []string {
 	var out []string
 	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_ProgramFiles, windows.FOLDERID_ProgramFilesX86, windows.FOLDERID_System} {
@@ -60,41 +65,30 @@ func finalPath(p string) (string, error) {
 	}
 }
 
-// Check reports an error for a UNC path, a path on a network drive, a
-// library whose final path is outside TrustedRoots (the error wraps
-// ErrOutsideTrusted), or a library (or a directory above it) whose owner is
-// not SYSTEM, Administrators, TrustedInstaller or the current user.
-// Directory write permissions (the DACL) are not inspected: the allowlisted
-// folders are writable by administrators only by default.
-func Check(path string) error { return CheckUnder(path, TrustedRoots()) }
-
-// CheckUnder is Check with the allowlist given (tests use temporary folders).
-func CheckUnder(path string, roots []string) error {
-	if IsUNC(path) {
-		return fmt.Errorf("%s is a network path", path)
-	}
-	if !filepath.IsAbs(path) {
-		return fmt.Errorf("%s is not an absolute path", path)
-	}
-	real, err := finalPath(path)
+// resolvePath is finalPath, refusing a network location (UNC or a mapped
+// network drive).
+func resolvePath(p string) (string, error) {
+	real, err := finalPath(p)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if IsUNC(real) {
-		return fmt.Errorf("%s resolves to a network path", real)
+		return "", fmt.Errorf("%s resolves to a network path", real)
 	}
 	if vol := filepath.VolumeName(real); vol != "" {
-		if p, err := windows.UTF16PtrFromString(vol + `\`); err == nil && windows.GetDriveType(p) == windows.DRIVE_REMOTE {
-			return fmt.Errorf("%s is on a network drive", real)
+		if v, err := windows.UTF16PtrFromString(vol + `\`); err == nil && windows.GetDriveType(v) == windows.DRIVE_REMOTE {
+			return "", fmt.Errorf("%s is on a network drive", real)
 		}
 	}
-	resolved := make([]string, len(roots))
-	for i, r := range roots {
-		resolved[i] = resolveRoot(r, finalPath)
-	}
-	if !UnderRoots(real, resolved, true) {
-		return outsideError(real, roots)
-	}
+	return real, nil
+}
+
+// checkOwners refuses real (a resolved library path) when it or a directory
+// above it is owned by anyone but SYSTEM, Administrators, TrustedInstaller or
+// the current user. Directory write permissions (the DACL) are not
+// inspected: the allowlisted system folders are writable by administrators
+// only by default.
+func checkOwners(real string) error {
 	trusted := map[string]bool{trustedInstaller: true}
 	for _, id := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid} {
 		sid, err := windows.CreateWellKnownSid(id)
