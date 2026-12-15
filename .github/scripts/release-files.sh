@@ -69,10 +69,18 @@ The standalone wolfpkcs11-tpm-<os>-<arch>.{so,dll} modules published here are
 self-contained PKCS#11 providers with wolfSSL and wolfTPM statically
 linked into wolfPKCS11 (TPM 2.0 backed; Windows uses the native TBS API).
 
-Components and pinned versions (tag and commit):
-  wolfSSL     ${WOLFSSL_TAG}      https://github.com/wolfSSL/wolfssl      ${WOLFSSL_COMMIT}
-  wolfTPM     ${WOLFTPM_TAG}      https://github.com/wolfSSL/wolfTPM      ${WOLFTPM_COMMIT}
-  wolfPKCS11  ${WOLFPKCS11_TAG}   https://github.com/wolfSSL/wolfPKCS11   ${WOLFPKCS11_COMMIT}
+Components and pinned versions (tag, commit and git tree):
+  wolfSSL     ${WOLFSSL_TAG}      https://github.com/wolfSSL/wolfssl
+              commit ${WOLFSSL_COMMIT}  tree ${WOLFSSL_TREE}
+  wolfTPM     ${WOLFTPM_TAG}      https://github.com/wolfSSL/wolfTPM
+              commit ${WOLFTPM_COMMIT}  tree ${WOLFTPM_TREE}
+  wolfPKCS11  ${WOLFPKCS11_TAG}   https://github.com/wolfSSL/wolfPKCS11
+              commit ${WOLFPKCS11_COMMIT}  tree ${WOLFPKCS11_TREE}
+
+The tree is the exact source content: the build refuses any other tree. The
+commit is the one the tag pointed to when it was pinned; should upstream
+re-point the tag at another commit with the same tree, the build log names
+the commit it built (same sources).
 
 License: GPLv2 (GNU General Public License, version 2). Each component is
 distributed under the terms of the GPLv2; see each upstream repository for
@@ -80,9 +88,9 @@ the full license text and COPYING file. (wolfSSL additionally offers
 commercial licensing.)
 
 Corresponding source / build recipe: these modules are reproducible from
-the pinned tags and commits above with build/pkcs11/build-module.sh in the
+the pinned tags and trees above with build/pkcs11/build-module.sh in the
 pqvolt repository (pqvolt/pqvolt), which fetches each component at its tag and links
-them into the module.
+them into the module after checking its tree.
 EOF
 
 # sha256sum (GNU, the runners) or shasum -a 256 (macOS, local tests): same

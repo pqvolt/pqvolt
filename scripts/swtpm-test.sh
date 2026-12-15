@@ -33,6 +33,8 @@
 #   scripts/swtpm-test.sh --pins /path/to/versions.env <cmd>
 # builds THIS checkout's build-module.sh with that versions.env instead of
 # build/pkcs11/versions.env (both feed the cache key, so the pin sets coexist).
+# The file needs WOLF*_COMMIT and WOLF*_TREE next to each tag (clone-pinned.sh
+# refuses a tag without a pinned tree; git rev-parse <commit>^{tree}).
 # WOLF_BUILD_SCRIPT=/path/to/build-module.sh additionally swaps the build script
 # (e.g. the wolf-bump branch's, if it carries build fixes this one lacks).
 #
@@ -111,7 +113,7 @@ BUILD_SCRIPT=$(cd "$(dirname "$BUILD_SCRIPT")" && pwd -P)/$(basename "$BUILD_SCR
 # build-module.sh reads its C patch fragments from patches/ beside itself (item 24 B).
 PATCHES=$(dirname "$BUILD_SCRIPT")/patches
 mkdir -p "$PATCHES" 2>/dev/null || true
-# ...and sources clone-pinned.sh beside itself (pinned clones by commit, rc1
+# ...and sources clone-pinned.sh beside itself (pinned clones by tree, rc1
 # review M2); an older WOLF_BUILD_SCRIPT without one uses this checkout's.
 CLONE_PINNED=$(dirname "$BUILD_SCRIPT")/clone-pinned.sh
 [ -f "$CLONE_PINNED" ] || CLONE_PINNED=$REPO/build/pkcs11/clone-pinned.sh

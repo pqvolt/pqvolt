@@ -27,22 +27,36 @@ set -euo pipefail
 # These are the fallback defaults used if build/pkcs11/versions.env is
 # missing; when present, versions.env is sourced below and its values win.
 # A version bump is then a one-line change to versions.env instead of here.
-# Each tag is pinned by its commit too (M2 of the rc1 review): a clone whose
-# HEAD is not that commit stops the build (clone-pinned.sh).
+# Each tag is pinned by its git tree (the gate) and its commit (provenance;
+# M2 of the rc1 review, 25.3): a clone whose HEAD^{tree} is not that tree
+# stops the build, a moved tag with the same tree only warns (clone-pinned.sh).
 WOLFSSL_TAG=v5.9.4-stable
 WOLFSSL_COMMIT=3c5eead44904df64e6a5a1f4ebdce377d35a849a
+WOLFSSL_TREE=6ed368fe3b960ae79829b2cd8e18537fdf61bcdd
 WOLFTPM_TAG=v4.2.0
 WOLFTPM_COMMIT=c3c0621333f6bf8795eace065b3903d54289adc8
+WOLFTPM_TREE=c64b3d18f80d9178419f7b7972505d684b103bc0
 WOLFPKCS11_TAG=v2.2.0-stable
-WOLFPKCS11_COMMIT=dbf5bd478d08c6bb783e4b9f93820087a91b6aab
+WOLFPKCS11_COMMIT=6e390720415bcd7e7f29b298039f69db71b7d813
+WOLFPKCS11_TREE=2644746d8048b0bb4eb1d0f47d5ffd152df2093b
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [[ -f "$SCRIPT_DIR/versions.env" ]]; then
+  # A versions.env brings its own commits and trees (a pin set without them,
+  # e.g. an older one for scripts/swtpm-test.sh, is refused by clone_pinned
+  # with a clear message instead of borrowing the fallback pins above).
+  WOLFSSL_COMMIT="" WOLFSSL_TREE="" WOLFTPM_COMMIT="" WOLFTPM_TREE="" WOLFPKCS11_COMMIT="" WOLFPKCS11_TREE=""
   # shellcheck source=build/pkcs11/versions.env
   source "$SCRIPT_DIR/versions.env"
 fi
 # shellcheck source=build/pkcs11/clone-pinned.sh
 source "$SCRIPT_DIR/clone-pinned.sh"
+# The sources actually built (clone_pinned exports them; each tree = the pinned one).
+log_sources() {
+  echo "sources: wolfSSL $WOLFSSL_TAG $WOLFSSL_BUILT_COMMIT tree $WOLFSSL_BUILT_TREE" >&2
+  echo "         wolfTPM $WOLFTPM_TAG $WOLFTPM_BUILT_COMMIT tree $WOLFTPM_BUILT_TREE" >&2
+  echo "         wolfPKCS11 $WOLFPKCS11_TAG $WOLFPKCS11_BUILT_COMMIT tree $WOLFPKCS11_BUILT_TREE" >&2
+}
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUTPUT_PATH=${1:-${OUTPUT_PATH:-"$REPO_ROOT/internal/pkcs11/dist/module.bin"}}
@@ -402,7 +416,7 @@ EOF
   }
 
   log "wolfSSL $WOLFSSL_TAG (static, cmake cross -> $TRIPLE)"
-  clone_pinned wolfSSL https://github.com/wolfSSL/wolfssl.git "$WOLFSSL_TAG" "$WOLFSSL_COMMIT" "$WORK/wolfssl"
+  clone_pinned wolfSSL https://github.com/wolfSSL/wolfssl.git "$WOLFSSL_TAG" "$WOLFSSL_COMMIT" "$WOLFSSL_TREE" "$WORK/wolfssl"
   # -DHAVE_GETPID=OFF pre-seeds the cache entry that wolfSSL >= 5.9.4's
   # check_symbol_exists(getpid "unistd.h") would set (mingw's unistd.h declares
   # it). With it ON, options.h gets HAVE_GETPID and random.c calls getpid() for
@@ -421,7 +435,7 @@ EOF
   cmake --install "$WORK/wolfssl/build" >&2
 
   log "wolfTPM $WOLFTPM_TAG (static, WINAPI/TBS interface)"
-  clone_pinned wolfTPM https://github.com/wolfSSL/wolfTPM.git "$WOLFTPM_TAG" "$WOLFTPM_COMMIT" "$WORK/wolfTPM"
+  clone_pinned wolfTPM https://github.com/wolfSSL/wolfTPM.git "$WOLFTPM_TAG" "$WOLFTPM_COMMIT" "$WOLFTPM_TREE" "$WORK/wolfTPM"
   patch_wolftpm_hmac_nonces   # spec HMAC with a separate encrypt session (rc2 sealer blocker)
   cmake_build "$WORK/wolfTPM" -DBUILD_SHARED_LIBS=OFF \
     -DWOLFTPM_EXAMPLES=OFF -DWOLFTPM_INTERFACE=WINAPI -DWOLFTPM_SINGLE_THREADED=yes \
@@ -436,7 +450,7 @@ EOF
   cp "$WORK/wolfTPM/hal/"*.h "$PREFIX/include/hal/"
 
   log "wolfPKCS11 $WOLFPKCS11_TAG (shared DLL; wolfSSL+wolfTPM baked in, TBS-backed)"
-  clone_pinned wolfPKCS11 https://github.com/wolfSSL/wolfPKCS11.git "$WOLFPKCS11_TAG" "$WOLFPKCS11_COMMIT" "$WORK/wolfPKCS11"
+  clone_pinned wolfPKCS11 https://github.com/wolfSSL/wolfPKCS11.git "$WOLFPKCS11_TAG" "$WOLFPKCS11_COMMIT" "$WOLFPKCS11_TREE" "$WORK/wolfPKCS11"
   patch_tpm_caps_banner   # gate the TPM caps-banner printf behind NVOLT_TPM_CAPS
   patch_require_pbkdf2    # build fails unless PBKDF2 (item 24 A) reaches HashPIN
   patch_tpm_sealed_key    # TPM-sealed token key (item 24 B), enabled by SEALED_DEFS
@@ -497,11 +511,12 @@ EOF
   esac
   echo "DLL deps (want system DLLs only; no libwolf*/libgcc):" >&2
   "$TRIPLE-objdump" -p "$OUTPUT_PATH" 2>/dev/null | awk '/DLL Name/{print "  "$3}' | sort -u >&2 || true
+  log_sources
   exit 0
 fi
 
 log "wolfSSL $WOLFSSL_TAG (single-threaded static; --enable-singlethreaded keeps the static link tests free of pthread symbols)"
-clone_pinned wolfSSL https://github.com/wolfSSL/wolfssl.git "$WOLFSSL_TAG" "$WOLFSSL_COMMIT" "$WORK/wolfssl"
+clone_pinned wolfSSL https://github.com/wolfSSL/wolfssl.git "$WOLFSSL_TAG" "$WOLFSSL_COMMIT" "$WOLFSSL_TREE" "$WORK/wolfssl"
 cd "$WORK/wolfssl"
 ./autogen.sh
 # wolfSSL portability fixes for the hardest cross / musl targets. These go on
@@ -538,7 +553,7 @@ make -j"$JOBS" CFLAGS="$WOLF_CFLAGS"
 make install
 
 log "wolfTPM $WOLFTPM_TAG (interface: $TPM_INTERFACE)"
-clone_pinned wolfTPM https://github.com/wolfSSL/wolfTPM.git "$WOLFTPM_TAG" "$WOLFTPM_COMMIT" "$WORK/wolfTPM"
+clone_pinned wolfTPM https://github.com/wolfSSL/wolfTPM.git "$WOLFTPM_TAG" "$WOLFTPM_COMMIT" "$WOLFTPM_TREE" "$WORK/wolfTPM"
 patch_wolftpm_hmac_nonces   # spec HMAC with a separate encrypt session (rc2 sealer blocker)
 cd "$WORK/wolfTPM"
 ./autogen.sh
@@ -548,7 +563,7 @@ make -j"$JOBS"
 make install
 
 log "wolfPKCS11 $WOLFPKCS11_TAG (shared module; wolfSSL+wolfTPM baked in as static archives)"
-clone_pinned wolfPKCS11 https://github.com/wolfSSL/wolfPKCS11.git "$WOLFPKCS11_TAG" "$WOLFPKCS11_COMMIT" "$WORK/wolfPKCS11"
+clone_pinned wolfPKCS11 https://github.com/wolfSSL/wolfPKCS11.git "$WOLFPKCS11_TAG" "$WOLFPKCS11_COMMIT" "$WOLFPKCS11_TREE" "$WORK/wolfPKCS11"
 patch_tpm_caps_banner   # gate the TPM caps-banner printf behind NVOLT_TPM_CAPS
 patch_require_pbkdf2    # build fails unless PBKDF2 (item 24 A) reaches HashPIN
 patch_tpm_sealed_key    # TPM-sealed token key (item 24 B), enabled by SEALED_DEFS
@@ -598,6 +613,7 @@ echo "target:  ${TARGET:-native ($(uname -s)-$(uname -m))}" >&2
 echo "module:  $OUTPUT_PATH" >&2
 echo "size:    $(ls -lh "$OUTPUT_PATH" | awk '{print $5}')" >&2
 echo "type:    $(file -b "$OUTPUT_PATH" 2>/dev/null | cut -c1-60)" >&2
+log_sources
 # ldd/readelf only meaningful for a native ELF; use readelf -d for cross ELF deps.
 if [ -z "$HOST_TRIPLE" ]; then
   echo "deps (want no libwolfssl/libwolftpm):" >&2

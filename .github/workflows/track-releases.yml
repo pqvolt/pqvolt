@@ -199,9 +199,10 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
 
-          # Tag AND commit together (M2 of the rc1 review): wolf-pins.sh
-          # resolves each new tag's commit with git ls-remote, keeps the
-          # commit of an unchanged tag, and advances FORK_BUILD.
+          # Tag, commit AND tree together (M2 of the rc1 review, 25.3):
+          # wolf-pins.sh resolves each new tag's commit with git ls-remote and
+          # its tree with a shallow no-checkout clone (nothing built), keeps
+          # the commit and tree of an unchanged tag, and advances FORK_BUILD.
           .github/scripts/wolf-pins.sh build/pkcs11/versions.env "$new_wolfssl" "$new_wolftpm" "$new_wolfpkcs11"
 
           git add build/pkcs11/versions.env
@@ -247,11 +248,14 @@ jobs:
             c_ssl=$(sed -n 's/^WOLFSSL_COMMIT=//p' build/pkcs11/versions.env)
             c_tpm=$(sed -n 's/^WOLFTPM_COMMIT=//p' build/pkcs11/versions.env)
             c_p11=$(sed -n 's/^WOLFPKCS11_COMMIT=//p' build/pkcs11/versions.env)
-            echo "| wolfSSL | \`$WOLFSSL_TAG\` | \`$new_wolfssl\` (\`$c_ssl\`) |"
-            echo "| wolfTPM | \`$WOLFTPM_TAG\` | \`$new_wolftpm\` (\`$c_tpm\`) |"
-            echo "| wolfPKCS11 | \`$WOLFPKCS11_TAG\` | \`$new_wolfpkcs11\` (\`$c_p11\`) |"
+            t_ssl=$(sed -n 's/^WOLFSSL_TREE=//p' build/pkcs11/versions.env)
+            t_tpm=$(sed -n 's/^WOLFTPM_TREE=//p' build/pkcs11/versions.env)
+            t_p11=$(sed -n 's/^WOLFPKCS11_TREE=//p' build/pkcs11/versions.env)
+            echo "| wolfSSL | \`$WOLFSSL_TAG\` | \`$new_wolfssl\` (commit \`$c_ssl\`, tree \`$t_ssl\`) |"
+            echo "| wolfTPM | \`$WOLFTPM_TAG\` | \`$new_wolftpm\` (commit \`$c_tpm\`, tree \`$t_tpm\`) |"
+            echo "| wolfPKCS11 | \`$WOLFPKCS11_TAG\` | \`$new_wolfpkcs11\` (commit \`$c_p11\`, tree \`$t_p11\`) |"
             echo
-            echo "New pins are tag + commit (resolved with \`git ls-remote\` when this PR was made; \`build/pkcs11/build-module.sh\` refuses a clone at any other commit). Compare the commits with the upstream release pages before merging."
+            echo "New pins are tag + commit + tree (resolved with \`git ls-remote\` and a shallow clone of the tag when this PR was made; \`build/pkcs11/build-module.sh\` refuses a clone with any other tree and warns when the tag moved to another commit with the same tree). Compare the commits with the upstream release pages before merging."
             echo
             echo "Verify \`build/pkcs11/build-module.sh\` still builds against the new tags before merging — the release matrix (\`release.yml\`) will rebuild and publish \`pqvolt-*\` (pkcs11), \`pqvolt-*-no-pkcs11-static\` and \`pqvolt-*-tpm-static\` once this lands on \`$BASE_BRANCH\` (dev build) and in a release tag."
             if [[ -s "$vulns_file" ]]; then
