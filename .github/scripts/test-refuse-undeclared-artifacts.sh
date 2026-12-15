@@ -53,5 +53,18 @@ if [ "$rc" = 2 ]; then ok "unknown mode exits 2"; else bad "mode exit $rc"; fi
 rc=0; "$BASH" "$script" '42;x' develop >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 1 ]; then ok "run id '42;x' refused"; else bad "run id exit $rc"; fi
 
+# R-M2r (2026-12-15): the self-hosted Mac may run the darwin-arm64 SMOKE of a develop run, nothing else.
+# smoke_mac_runner is used by that one matrix entry only; every other job keeps mac_runner (hosted on develop).
+wf="$here/../workflows/release.yml"
+if [ -f "$wf" ]; then
+  n=$(grep -c 'outputs\.smoke_mac_runner' "$wf" || true)
+  if [ "$n" = 1 ] && grep -B2 'outputs\.smoke_mac_runner' "$wf" | grep -q 'R-M2r exception: smoke only'; then
+    ok "smoke_mac_runner is used once, by the smoke matrix entry"
+  else bad "smoke_mac_runner used $n times in release.yml (want exactly the darwin-arm64 smoke entry)"; fi
+  if grep -A3 'target: darwin-arm64' "$wf" | grep -q 'runs_on: .*outputs\.mac_runner'; then
+    bad "the darwin-arm64 smoke entry still uses mac_runner"
+  else ok "the darwin-arm64 smoke entry does not use mac_runner"; fi
+fi
+
 echo "refuse-undeclared-artifacts tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

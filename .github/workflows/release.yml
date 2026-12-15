@@ -88,6 +88,7 @@ jobs:
       promote: ${{ steps.compute.outputs.promote }}
       source_run: ${{ steps.source.outputs.source_run }}
       mac_runner: ${{ steps.mac.outputs.mac_runner }}
+      smoke_mac_runner: ${{ steps.mac.outputs.smoke_mac_runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -158,8 +159,19 @@ jobs:
       # was never picked up twice ("capacity constraints") and the publish gate
       # refused. darwin-amd64 stays on the hosted Intel runner (the Mac mini is
       # arm64); the CLI binaries stay cross-built on ubuntu.
-      # R-M2r: develop runs never pick it (hosted macos-latest there); only
-      # tags and manual runs on other branches do.
+      # R-M2r: develop runs never pick it for anything that builds or signs
+      # (hosted macos-latest there); only tags and manual runs on other
+      # branches do. One exception (user 2026-12-15, "smoke only on the mac
+      # mini"): the darwin-arm64 SMOKE of a develop run may use vanlid-mac
+      # (output smoke_mac_runner), because hosted macOS never picked it up
+      # ("capacity constraints", develop build 49651107715) and develop had
+      # no fallback. That job builds nothing: it downloads this run's binaries,
+      # runs them, and uploads only its smoke record (smoke-darwin-arm64,
+      # which attest's refuse-undeclared-artifacts.sh still allowlists, and
+      # which is no release file). Trade-off, stated plainly: a compromised
+      # self-hosted runner could in principle upload one more CLI-named
+      # artifact; the Mac mini runner is an on-demand Tart VM and the
+      # allowlist refuses every name that is not a declared one.
       - name: Pick the macOS runner
         id: mac
         env:
@@ -167,18 +179,27 @@ jobs:
           MAC_RUNNER_SEEN: ${{ vars.MAC_RUNNER_SEEN }}
         run: |
           mac=macos-latest
+          smoke=macos-latest
           now=$(date +%s)
           case "${MAC_RUNNER_SEEN:-}" in '' | *[!0-9]*) seen= ;; *) seen=$MAC_RUNNER_SEEN ;; esac
-          # R-M2r: a develop run (the build every tag promotes and attests)
-          # never uses the self-hosted Mac: the darwin-arm64 smoke runs on a
-          # hosted runner there. Tags and manual runs on other branches may.
-          if [ "$GITHUB_REF" != refs/heads/develop ] \
-            && [ "${MAC_RUNNER:-}" = on ] && [ -n "$seen" ] \
+          up=
+          if [ "${MAC_RUNNER:-}" = on ] && [ -n "$seen" ] \
             && [ $((now - seen)) -le 900 ] && [ $((now - seen)) -ge -300 ]; then
+            up=1
+          fi
+          # R-M2r: a develop run (the build every tag promotes and attests)
+          # never uses the self-hosted Mac for builds: those run on hosted
+          # runners there. Tags and manual runs on other branches may.
+          if [ "$GITHUB_REF" != refs/heads/develop ] && [ -n "$up" ]; then
             mac=vanlid-mac
           fi
-          echo "macOS runner: $mac"
+          # The darwin-arm64 smoke only: also on develop (see above).
+          if [ -n "$up" ]; then
+            smoke=vanlid-mac
+          fi
+          echo "macOS runner: $mac, darwin-arm64 smoke runner: $smoke"
           echo "mac_runner=$mac" >> "$GITHUB_OUTPUT"
+          echo "smoke_mac_runner=$smoke" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.output }}
@@ -611,7 +632,8 @@ jobs:
           - target: darwin-amd64
             runs_on: macos-15-intel
           - target: darwin-arm64
-            runs_on: ${{ needs.version.outputs.mac_runner }}
+            # R-M2r exception: smoke only (see "Pick the macOS runner").
+            runs_on: ${{ needs.version.outputs.smoke_mac_runner }}
     defaults:
       run:
         shell: bash
