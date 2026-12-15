@@ -440,8 +440,8 @@ final class AppModel {
 
     /// UI tests (`-uiTestFakeClient`): fake client, nothing persisted.
     /// `scanResult` replaces the camera (`-uiTestScanResult <text>`);
-    /// `rewrittenRepo` has its remote history rewritten (`-uiTestRewrittenRepo <repo ID>`,
-    /// FakeVaultClient.uiTestRewrite);
+    /// `rewrittenRepo` has its remote history rewritten (FakeVaultClient.rewrite, the screen
+    /// tests: NvoltTests RewriteScreenTests);
     /// `token` pre-stores a GitHub token (`-uiTestGitHubToken <text>`);
     /// `confirmCancels` makes every Face ID confirmation cancel
     /// (`-uiTestConfirmCancels YES`).

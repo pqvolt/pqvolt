@@ -105,7 +105,7 @@ final class FakeVaultClient: VaultClient, @unchecked Sendable {
     private(set) var revealCalls = 0
     private var nextPushError: String?
 
-    /// The commits `-uiTestRewrittenRepo` reports as dropped (2 local changes discarded).
+    /// The commits AppModel.fake(rewrittenRepo:) reports as dropped (2 local changes discarded).
     static let uiTestRewriteDropped = ["abc1234 add machine acme-old-phone"]
 
     /// Tests: the repo's remote history was rewritten: Sync refuses and
