@@ -165,7 +165,7 @@ func ParseMachineCode(s string) (string, error) {
 		case 'I', 'L':
 			r = '1'
 		}
-		if r > 0x7f || strings.IndexRune(crockford, r) < 0 {
+		if r > 0x7f || !strings.ContainsRune(crockford, r) {
 			return "", errors.New("invalid machine code: use the 20 characters shown (0-9 and A-Z without U)")
 		}
 		if n > 0 && n%4 == 0 {

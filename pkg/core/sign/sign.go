@@ -83,7 +83,7 @@ type publicKeyJSON struct {
 
 // MarshalJSON encodes both halves as standard base64.
 func (p PublicKey) MarshalJSON() ([]byte, error) {
-	return json.Marshal(publicKeyJSON{p.Ed25519, p.MLDSA65})
+	return json.Marshal(publicKeyJSON(p))
 }
 
 // UnmarshalJSON decodes both halves and checks their lengths.
@@ -92,7 +92,7 @@ func (p *PublicKey) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &j); err != nil {
 		return err
 	}
-	q := PublicKey{Ed25519: j.Ed25519, MLDSA65: j.MLDSA65}
+	q := PublicKey(j)
 	if err := q.check(); err != nil {
 		return err
 	}

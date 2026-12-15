@@ -61,7 +61,7 @@ func IsTokenSealUnsupported(err error) bool {
 // a PKCS#11 key source. It returns a copy: err may be a shared package
 // variable. Any other err is returned unchanged.
 func withKeySourceFallback(err error, src *types.KeySource) error {
-	fe, ok := err.(*fallbackError)
+	fe, ok := err.(*fallbackError) //nolint:errorlint // matched unwrapped on purpose: see above
 	if src == nil || src.Source != sourcePKCS11 || !ok || fe.pkcs11 {
 		return err
 	}

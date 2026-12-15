@@ -82,7 +82,7 @@ func (s *Session) migrateLegacyLogin(pin string) (done bool, err error) {
 		_ = s.logoutRaw()
 		return true, err
 	}
-	newPIN, note := pin, ""
+	var newPIN, note string
 	if newPIN, note, err = chooser(pin); err != nil {
 		_ = s.logoutRaw()
 		return true, err

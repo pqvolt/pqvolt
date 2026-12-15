@@ -60,9 +60,6 @@ the vault's record carries another signing key.`,
 	},
 }
 
-// machineCodeLabel is m's code for listings, or why there is none.
-func machineCodeLabel(m *types.MachineInfo) string { return machineCodeLabelFor(m, false) }
-
 // machineCodeLabelFor is m's approval code in a vault (signed: the v2 code
 // over its signing key too, when m has one).
 func machineCodeLabelFor(m *types.MachineInfo, signed bool) string {

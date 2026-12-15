@@ -423,7 +423,6 @@ func runOTPImport(env, project, file, prefix string, dryRun bool) error {
 		text = in
 	}
 	entries, warns, err := parseImport(text)
-	text = ""
 	if err != nil {
 		return err
 	}

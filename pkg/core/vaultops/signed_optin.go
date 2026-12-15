@@ -191,7 +191,7 @@ func PlanOptIn(in OptInInput) (vaultID string, ch Changes, err error) {
 		// key. Every other machine is pending, pinned by its encryption-key
 		// fingerprints, even if its file already carries a signing block:
 		// nothing proves possession before the vault ID exists.
-		src := m
+		var src *types.MachineInfo
 		if m.ID == in.Self.ID {
 			src = in.Self
 		} else {

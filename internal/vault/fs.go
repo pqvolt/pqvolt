@@ -95,7 +95,7 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	tmpPath := f.Name()
 	fail := func(what string, err error) error {
 		_ = f.Close()
-		SecureDeleteFile(tmpPath)
+		_ = SecureDeleteFile(tmpPath)
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	if _, err := f.Write(data); err != nil {
@@ -110,14 +110,14 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 
 	// Ensure correct permissions on temp file
 	if err := os.Chmod(tmpPath, perm); err != nil {
-		SecureDeleteFile(tmpPath)
+		_ = SecureDeleteFile(tmpPath)
 		return fmt.Errorf("failed to set permissions on temporary file: %w", err)
 	}
 
 	// Rename to final path (atomic on most systems)
 	if err := os.Rename(tmpPath, path); err != nil {
 		// Securely delete temp file on error
-		SecureDeleteFile(tmpPath)
+		_ = SecureDeleteFile(tmpPath)
 		return fmt.Errorf("failed to rename temporary file: %w", err)
 	}
 	atomicfile.SyncDir(dir)
@@ -203,15 +203,15 @@ func SecureDeleteFile(path string) error {
 		// Overwrite with random data
 		randomData := make([]byte, size)
 		if _, err := rand.Read(randomData); err == nil {
-			file.Write(randomData)
-			file.Sync()
+			_, _ = file.Write(randomData) // best effort: the file is removed below either way
+			_ = file.Sync()
 		}
 
 		// Overwrite with zeros
 		zeros := make([]byte, size)
-		file.Seek(0, 0)
-		file.Write(zeros)
-		file.Sync()
+		_, _ = file.Seek(0, 0)
+		_, _ = file.Write(zeros)
+		_ = file.Sync()
 	}
 
 	// Finally delete the file

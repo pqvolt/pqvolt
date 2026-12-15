@@ -216,14 +216,6 @@ func (s *Signed) LogicalPath(abs string) (string, error) {
 	return lp, nil
 }
 
-func (s *Signed) mustLogical(abs string) string {
-	lp, err := s.LogicalPath(abs)
-	if err != nil {
-		return filepath.ToSlash(abs)
-	}
-	return lp
-}
-
 var nameRE = regexp.MustCompile(`^[^/\\\x00-\x1f\x7f]+$`)
 
 // checkName refuses an environment or key name that cannot be a single path

@@ -622,7 +622,7 @@ func (c *Client) publishPendingSigning(repoID, machineID string) error {
 		return err
 	}
 	if err := c.push(repoID, "pqvolt: publish signing key of "+machineID, []string{relPath(dir, machinePath)}); err != nil {
-		writeFileAtomic(machinePath, original, 0o644)
+		_ = writeFileAtomic(machinePath, original, 0o644)
 		return err
 	}
 	return c.writeLocalSeed(repoID, machineID, signed.Signing.WrappedSeed)

@@ -48,7 +48,7 @@ func (m *memSealer) Delete() error { delete(m.store, m.account); m.deleted = tru
 
 // softSE replaces the Secure Enclave with a software P-256 key whose "blob"
 // is the raw private scalar.
-type softSE struct{ keys map[string]*ecdh.PrivateKey }
+type softSE struct{}
 
 func (s *softSE) create(blobPath string) (hybrid.ClassicalKey, []byte, error) {
 	k, err := ecdh.P256().GenerateKey(rand.Reader)

@@ -27,6 +27,7 @@ package dotenv
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -128,7 +129,7 @@ func Parse(r io.Reader) ([]Entry, error) {
 		out = append(out, Entry{Key: k, Value: v})
 	}
 	if err := sc.Err(); err != nil {
-		if err == bufio.ErrTooLong {
+		if errors.Is(err, bufio.ErrTooLong) {
 			return nil, fmt.Errorf("line %d is longer than %d bytes", n+1, maxLine)
 		}
 		return nil, fmt.Errorf("error reading file: %w", err)

@@ -95,7 +95,7 @@ enforced through wrapped key files.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		// Show logo when running without subcommand
 		ui.PrintLogoWithVersion(versionString())
-		cmd.Help()
+		_ = cmd.Help()
 	},
 }
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"github.com/iluxav/nvolt/pkg/core/machineid"
 	"io"
@@ -216,7 +217,8 @@ func runWithSecrets(environment string, projects []string, cmdArgs []string) err
 
 	err = cmd.Run()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
 			// Command exited with non-zero status
 			os.Exit(exitErr.ExitCode())
 		}

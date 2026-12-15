@@ -170,9 +170,6 @@ func runPull(environment string, projects []string, write bool, key, outFile str
 		for _, secretFile := range secretFiles {
 			// Extract key name from filename (remove .enc.json)
 			filename := filepath.Base(secretFile)
-			if !filepath.IsAbs(secretFile) {
-				secretFile = filepath.Join(secretsDir, filename)
-			}
 
 			// Get key name
 			key := filename
