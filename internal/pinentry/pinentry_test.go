@@ -44,7 +44,7 @@ func TestReadPromptWithoutTerminal(t *testing.T) {
 	t.Cleanup(func() { stdinIsTerminal = old })
 	stdinIsTerminal = func(int) bool { return false }
 	_, err := Read("prompt")
-	if err == nil || err.Error() != "a PIN is needed but stdin is not a terminal (set NVOLT_PKCS11_PIN for non-interactive use)" {
+	if err == nil || err.Error() != "a PIN is needed but stdin is not a terminal (for non-interactive use pass --pkcs11-pin-mode env and set NVOLT_PKCS11_PIN)" {
 		t.Fatalf("got %v", err)
 	}
 }
