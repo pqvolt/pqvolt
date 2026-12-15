@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import dev.vanlid.pqvolt.AppState
 import dev.vanlid.pqvolt.JoinStatus
 import dev.vanlid.pqvolt.Screen
+import dev.vanlid.pqvolt.vault.humanBytes
 
 /**
  * The repo's screen: this phone's join status (with half-join recovery),
@@ -41,7 +42,19 @@ fun ProjectsScreen(state: AppState, s: Screen.Repo) {
     var switchBranch by remember(s) { mutableStateOf(false) }
     Column {
         // The vault line (25.4) shares the subtitle row: no extra height on small screens.
-        Header(state, s.repoId) { VaultLine(state, s.repoId, repo?.let { "${it.kind} vault" }) }
+        // 25.3: the clone's size shares that row too (read after open, sync and push; nothing when unreadable).
+        Header(state, s.repoId) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                VaultLine(state, s.repoId, repo?.let { "${it.kind} vault" })
+                state.repoSize?.takeIf { it.first == s.repoId }?.let { (_, bytes) ->
+                    Text(
+                        " · ${humanBytes(bytes)} on this device",
+                        Modifier.testTag(REPO_SIZE_TAG),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
         when (state.joinStatus) {
             JoinStatus.JOINED -> Text("Joined as $id", Modifier.padding(vertical = 4.dp))
             JoinStatus.NOT_JOINED -> {
@@ -126,6 +139,7 @@ fun ProjectsScreen(state: AppState, s: Screen.Repo) {
 }
 
 const val BRANCH_LINE_TAG = "branchLine"
+const val REPO_SIZE_TAG = "repoSize"
 const val SWITCH_BRANCH_TAG = "switchBranch"
 const val SWITCH_OPTION_TAG = "switchTo:"
 

@@ -653,6 +653,26 @@ class FakeVaultClient : VaultClient {
         branchList = org.json.JSONObject(branchList).put("current", branch).toString()
     }
 
+    // --- 25.3 disk space ---
+
+    /** FreeSpace result, or [freeSpaceError] thrown. */
+    var freeBytes = 8L shl 30
+    var freeSpaceError: String? = null
+    override fun freeSpace(): Long = freeSpaceError?.let { throw Exception(it) } ?: freeBytes
+    /** RepoSize per repo ID (default [defaultRepoSize]), or [repoSizeError] thrown. */
+    val repoSizes = mutableMapOf<String, Long>()
+    var defaultRepoSize = 3L shl 20
+    var repoSizeError: String? = null
+    override fun repoSize(repoId: String): Long = repoSizeError?.let { throw Exception(it) } ?: (repoSizes[repoId] ?: defaultRepoSize)
+    /** EstimateRepoSize per URL (default -1 = unknown, like Go for anything GitHub does not answer), or [estimateError] thrown. */
+    val estimates = mutableMapOf<String, Long>()
+    var estimateError: String? = null
+    override fun estimateRepoSize(url: String): Long {
+        typedCalls += "estimateRepoSize:$url"
+        estimateError?.let { throw Exception(it) }
+        return estimates[url] ?: -1
+    }
+
     override fun push(repoId: String, message: String) { calls += "push"; pushError?.let { throw Exception(it) } }
     override fun discardLocal(repoId: String) { calls += "discardLocal"; syncError = null }
     /** RewriteStatus seam: what the remote rewrite dropped / how many local changes it would discard. */

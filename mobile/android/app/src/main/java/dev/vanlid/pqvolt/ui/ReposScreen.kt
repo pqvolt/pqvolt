@@ -10,6 +10,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,8 @@ import androidx.compose.ui.semantics.Role
 import dev.vanlid.pqvolt.AppState
 import dev.vanlid.pqvolt.Screen
 import dev.vanlid.pqvolt.vault.RepoUrlInfo
+import dev.vanlid.pqvolt.vault.humanBytes
+import kotlinx.coroutines.delay
 
 /**
  * Vault repos (org vault or project repo, detected from the clone); add by
@@ -67,6 +70,15 @@ fun ReposScreen(state: AppState) {
             enabled = url.isNotBlank() && !state.busy,
             modifier = Modifier.padding(vertical = 4.dp),
         ) { Text("Add repo") }
+        LaunchedEffect(url) {
+            // A short pause in typing, then the estimate (off the main thread; Add never waits for it).
+            state.clearAddSpace()
+            if (url.isNotBlank()) {
+                delay(ADD_ESTIMATE_PAUSE_MS)
+                state.estimateAdd(url)
+            }
+        }
+        state.addSpace?.let { AddSpaceLine(it) }
         Text(
             "GitHub: https://github.com/owner/repo. Other git hosts (GitLab, Gitea, Bitbucket, self-hosted): their https URL. " +
                 "Or an SSH URL (git@host:owner/repo.git): pqvolt makes a deploy key for it.",
@@ -79,6 +91,28 @@ fun ReposScreen(state: AppState) {
         ) { state.open(Screen.Repo(it.id)) }
     }
     state.pendingBranch?.let { BranchPickerDialog(it, onPick = { b -> state.confirmBranch(b) }, onCancel = { state.cancelBranch() }) }
+}
+
+const val ADD_SPACE_TAG = "addSpace"
+const val ADD_SPACE_WARNING_TAG = "addSpaceWarning"
+const val ADD_ESTIMATE_PAUSE_MS = 600L
+
+/** "About X (at most), Y free on this device", and a warning when Go will refuse the add for lack of space. */
+@Composable
+private fun AddSpaceLine(space: AppState.AddSpace) {
+    val parts = listOfNotNull(
+        space.estimate.takeIf { it >= 0 }?.let { "About ${humanBytes(it)} (at most)" },
+        space.free?.let { "${humanBytes(it)} free on this device" },
+    )
+    Text(parts.joinToString(", "), Modifier.padding(vertical = 2.dp).testTag(ADD_SPACE_TAG), style = MaterialTheme.typography.bodySmall)
+    if (space.tooLittle) {
+        Text(
+            "Not enough free space: the add will be refused (pqvolt keeps ${humanBytes(space.minFree)} free). Free up space first.",
+            Modifier.padding(vertical = 2.dp).testTag(ADD_SPACE_WARNING_TAG),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 const val SSH_PUBLIC_KEY_TAG = "sshPublicKey"
