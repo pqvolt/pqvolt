@@ -174,7 +174,7 @@ checkonly() {
 }
 NOGO="run_checks=false run_unit=false run_softhsm=false run_build_tags=false run_native=false run_swtpm=false run_tpm2=false run_probe=false"
 NOMOB="run_android=false run_ios=false run_emulator=false run_ios_ui=false"
-ALLON='run_checks=true run_unit=true run_softhsm=true run_build_tags=true run_native=true run_swtpm=true run_tpm2=true run_probe=true run_android=true run_ios=true run_emulator=true run_ios_ui=true test_variants=["software","pkcs11"] native_os=["windows-latest","windows-11-arm","ubuntu-24.04-arm","macos-latest"] probe_os=["windows-latest","windows-11-arm"] swtpm_runners=["ubuntu-latest","ubuntu-24.04-arm"]'
+ALLON='run_checks=true run_unit=true run_softhsm=true run_build_tags=true run_native=true run_swtpm=true run_tpm2=true run_probe=true run_android=true run_ios=false run_emulator=true run_ios_ui=true test_variants=["software","pkcs11"] native_os=["windows-latest","windows-11-arm","ubuntu-24.04-arm","macos-latest"] probe_os=["windows-latest","windows-11-arm"] swtpm_runners=["ubuntu-latest","ubuntu-24.04-arm"]'
 D="EVENT=workflow_dispatch GO=true MOBILE=true HEAVY=true"
 checkonly dispatch-default "$D" "$ALLON"
 checkonly dispatch-all "$D ONLY=all" "$ALLON"
@@ -197,7 +197,7 @@ checkonly android-emulator "$D ONLY=android-emulator" "run_android=false run_ios
 checkonly ios "$D ONLY=ios" "run_android=false run_ios=true run_emulator=false run_ios_ui=false"
 checkonly ios-ui "$D ONLY=ios-ui" "run_android=false run_ios=false run_emulator=false run_ios_ui=true"
 checkonly go "$D ONLY=go" "run_checks=true run_unit=true run_softhsm=true run_build_tags=true run_native=true run_swtpm=true run_tpm2=true run_probe=true $NOMOB"
-checkonly mobile "$D ONLY=mobile" "$NOGO run_android=true run_ios=true run_emulator=true run_ios_ui=true"
+checkonly mobile "$D ONLY=mobile" "$NOGO run_android=true run_ios=false run_emulator=true run_ios_ui=true"
 checkonly checks "$D ONLY=checks" "run_checks=true run_unit=false run_softhsm=false run_build_tags=false"
 checkonly unit "$D ONLY=unit" 'run_checks=false run_unit=true run_softhsm=false run_build_tags=false run_native=false run_swtpm=false run_tpm2=false run_probe=false run_android=false run_ios=false run_emulator=false run_ios_ui=false test_variants=["software"]'
 checkonly softhsm "$D ONLY=softhsm" 'run_checks=false run_unit=false run_softhsm=true run_build_tags=false run_native=false run_swtpm=false run_tpm2=false run_probe=false run_android=false run_ios=false run_emulator=false run_ios_ui=false test_variants=["pkcs11"]'
@@ -279,5 +279,46 @@ checkonly mt-pkg-mobile-test "EVENT=pull_request GO=true MOBILE=false HEAVY=true
 checkonly mt-pkg-mobile-test-runs "EVENT=pull_request GO=true MOBILE=false HEAVY=true MOBILE_TEST=forgejo,gitlab" "run_forgejo=true run_gitlab=true"
 checkonly mt-none "$M" "run_checks=false run_unit=false run_softhsm=false run_build_tags=false run_native=false run_swtpm=false run_tpm2=false run_probe=false run_android=false run_ios=false run_emulator=false run_ios_ui=false"
 checkonly mt-garbage "$M MOBILE_TEST=bogus,ios-uix" "run_android=false run_ios=false run_emulator=false run_ios_ui=false"
+# macOS work per run (2026-12-15): test-native on macOS is one job, part
+# darwin (scripts/go-darwin-pkgs.sh); every other OS runs rest + 1/3..3/3.
+# The whole macOS suite only on workflow_dispatch with macos_full=true.
+NR='{"os":"windows-latest","part":"rest"},{"os":"windows-latest","part":"1/3"},{"os":"windows-latest","part":"2/3"},{"os":"windows-latest","part":"3/3"},{"os":"windows-11-arm","part":"rest"},{"os":"windows-11-arm","part":"1/3"},{"os":"windows-11-arm","part":"2/3"},{"os":"windows-11-arm","part":"3/3"},{"os":"ubuntu-24.04-arm","part":"rest"},{"os":"ubuntu-24.04-arm","part":"1/3"},{"os":"ubuntu-24.04-arm","part":"2/3"},{"os":"ubuntu-24.04-arm","part":"3/3"}'
+checkonly native-matrix-pr "$P" "native_matrix=[$NR,{\"os\":\"macos-latest\",\"part\":\"darwin\"}]"
+checkonly native-matrix-pr-mac "$P $MACON HEAD_REPO=pqvolt/pqvolt" "native_matrix=[$NR,{\"os\":\"vanlid-mac\",\"part\":\"darwin\"}]"
+checkonly native-matrix-tag "EVENT=push REF_TYPE=tag GO=true MOBILE=true HEAVY=true" "native_matrix=[$NR,{\"os\":\"macos-latest\",\"part\":\"darwin\"}]"
+checkonly native-matrix-dispatch "$D" "native_matrix=[$NR,{\"os\":\"macos-latest\",\"part\":\"darwin\"}]"
+checkonly native-matrix-dispatch-full "$D MACOS_FULL=true" "native_matrix=[$NR,{\"os\":\"macos-latest\",\"part\":\"rest\"},{\"os\":\"macos-latest\",\"part\":\"1/3\"},{\"os\":\"macos-latest\",\"part\":\"2/3\"},{\"os\":\"macos-latest\",\"part\":\"3/3\"}]"
+checkonly native-matrix-dispatch-full-mac "$D MACOS_FULL=true NOW=1000000 REPO=pqvolt/pqvolt $MACON" "{\"os\":\"vanlid-mac\",\"part\":\"rest\"},{\"os\":\"vanlid-mac\",\"part\":\"1/3\"},{\"os\":\"vanlid-mac\",\"part\":\"2/3\"},{\"os\":\"vanlid-mac\",\"part\":\"3/3\"}]"
+checkonly native-matrix-full-ignored-on-pr "$P MACOS_FULL=true" "native_matrix=[$NR,{\"os\":\"macos-latest\",\"part\":\"darwin\"}]"
+checkonly native-matrix-macos-only "$D ONLY=native-macos" 'native_matrix=[{"os":"macos-latest","part":"darwin"}]'
+checkonly native-matrix-macos-only-full "$D ONLY=native-macos MACOS_FULL=true" 'native_matrix=[{"os":"macos-latest","part":"rest"},{"os":"macos-latest","part":"1/3"},{"os":"macos-latest","part":"2/3"},{"os":"macos-latest","part":"3/3"}]'
+checkonly native-matrix-windows-only "$D ONLY=native-windows" 'native_matrix=[{"os":"windows-latest","part":"rest"},{"os":"windows-latest","part":"1/3"},{"os":"windows-latest","part":"2/3"},{"os":"windows-latest","part":"3/3"},{"os":"windows-11-arm","part":"rest"},{"os":"windows-11-arm","part":"1/3"},{"os":"windows-11-arm","part":"2/3"},{"os":"windows-11-arm","part":"3/3"}]'
+checkonly native-matrix-pc "$P $PCON HEAD_REPO=pqvolt/pqvolt" '{"os":"vanlid-pc-windows","part":"rest"}'
+# The shard parts of every non-darwin OS are rest + 1/N..N/N (what
+# go-test-shard.sh check-matrix proves for the static `part:` lists).
+parts=$(env -i PATH="$PATH" EVENT=workflow_dispatch GO=true MOBILE=true HEAVY=true sh "$only" | sed -n 's/^native_matrix=//p' |
+	tr '{' '\n' | sed -n 's/.*"os":"windows-latest","part":"\([^"]*\)".*/\1/p' | tr '\n' ',')
+if [ "$parts" = "rest,1/3,2/3,3/3," ]; then echo "ok   only-native-parts"; else echo "FAIL only-native-parts: $parts"; fail=1; fi
+# iOS UI matrix: iPad only for tags and workflow_dispatch; when ios is
+# selected too, the iPhone leg runs the unit tests (unit=true) and the ios
+# job is off (the Mac runs one job at a time).
+PH='{"sim":"iPhone 17","unit":true}'
+PHNU='{"sim":"iPhone 17","unit":false}'
+PAD='{"sim":"iPad Air 11-inch (M3)","unit":false}'
+for a in opened synchronize reopened ready_for_review; do
+	checkonly "ipad-pr-$a" "$P ACTION=$a" "ios_ui_matrix=[$PH]"
+done
+checkonly merged-pr-no-ios-job "$P" "run_ios=false run_emulator=true run_ios_ui=true"
+checkonly ipad-tag "EVENT=push REF_TYPE=tag GO=true MOBILE=true HEAVY=true" "ios_ui_matrix=[$PH,$PAD]"
+checkonly ipad-push-branch "EVENT=push REF_TYPE=branch GO=true MOBILE=true HEAVY=false" "ios_ui_matrix=[$PHNU]"
+checkonly light-push-ios-job "EVENT=push REF_TYPE=branch GO=true MOBILE=true HEAVY=false" "run_ios=true run_emulator=false run_ios_ui=false"
+checkonly ipad-dispatch "$D" "ios_ui_matrix=[$PH,$PAD]"
+checkonly ipad-dispatch-ios-ui "$D ONLY=ios-ui" "ios_ui_matrix=[$PHNU,$PAD]"
+checkonly dispatch-ios-only "$D ONLY=ios" "run_ios=true run_emulator=false run_ios_ui=false"
+checkonly dispatch-ios-and-ui "$D ONLY=ios,ios-ui" "run_ios=false run_emulator=false run_ios_ui=true"
+checkonly dispatch-ios-and-ui-matrix "$D ONLY=ios,ios-ui" "ios_ui_matrix=[$PH,$PAD]"
+checkonly mt-ios-ui-matrix "$M MOBILE_TEST=ios-ui" "ios_ui_matrix=[$PHNU]"
+checkonly mt-ios-and-ui "$M MOBILE_TEST=ios,ios-ui" "run_ios=false run_emulator=false run_ios_ui=true"
+checkonly mt-ios-and-ui-matrix "$M MOBILE_TEST=ios,ios-ui" "ios_ui_matrix=[$PH]"
 
 exit $fail
