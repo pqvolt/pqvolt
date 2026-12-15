@@ -214,6 +214,10 @@ func TestCheckBinaryDir(t *testing.T) {
 	t.Setenv("PQVOLT_CONFIG", "")
 	bin := filepath.Join(t.TempDir(), "bin")
 	fakeExe(t, writeFile(t, filepath.Join(bin, "pqvolt")))
+	// BinaryDir resolves symlinks; macOS temp dirs sit behind /var -> /private/var.
+	if r, err := filepath.EvalSymlinks(bin); err == nil {
+		bin = r
+	}
 	if got := BinaryDir(); got != bin {
 		t.Fatalf("BinaryDir = %q, want %q", got, bin)
 	}
