@@ -38,6 +38,8 @@ name: CI
 # Heavy jobs gate, Checks and Build tags on the PR head, and a skipped job
 # counts as passed, so a docs-only push on top of failing code must still run
 # the code's jobs. Docs-only push events start no run.
+# Test-only changes (user 2026-12-15: *_test.go, the iOS/Android test
+# folders) select only the jobs that run them (ci-changed.sh, mobile_test).
 # To gate a job the same way:
 #     needs: gate
 #     if: needs.gate.outputs.go == 'true'      # or mobile; plus heavy for
@@ -141,6 +143,7 @@ jobs:
       mobile: ${{ steps.changed.outputs.mobile }}
       ci: ${{ steps.changed.outputs.ci }}
       install: ${{ steps.changed.outputs.install }}
+      mobile_test: ${{ steps.changed.outputs.mobile_test }}
       run_installers: ${{ steps.pick.outputs.run_installers }}
       install_os: ${{ steps.pick.outputs.install_os }}
       run_checks: ${{ steps.pick.outputs.run_checks }}
@@ -219,6 +222,7 @@ jobs:
           MOBILE: ${{ steps.changed.outputs.mobile }}
           CI: ${{ steps.changed.outputs.ci }}
           INSTALL: ${{ steps.changed.outputs.install }}
+          MOBILE_TEST: ${{ steps.changed.outputs.mobile_test }}
           HEAVY: ${{ steps.decide.outputs.heavy }}
           PC_RUNNER: ${{ vars.PC_RUNNER }}
           PC_RUNNER_SEEN: ${{ vars.PC_RUNNER_SEEN }}

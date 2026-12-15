@@ -1,7 +1,8 @@
 #!/bin/sh
 # Job picker of ci.yml's `gate` job (rc2 item 27 I; absorbs the former
 # mobile-changed.sh): prints go=, mobile=, ci=, install= (true|false) and
-# appends them to $GITHUB_OUTPUT when set.
+# appends them to $GITHUB_OUTPUT when set, plus mobile_test= (a comma list
+# of mobile jobs, below).
 #
 #   go      Go jobs (test/SoftHSM, Go tests matrix, swtpm, tpm2-pkcs11, TPM probe):
 #           **/*.go, go.mod, go.sum, build/pkcs11/** (wolf build scripts and
@@ -25,6 +26,40 @@
 #           scripts/test-ci-changed.sh proves that no CHECKS-ONLY file is
 #             named by a non-checks job of ci.yml, by .github/actions/** or by
 #             a fail-open script.
+#   mobile_test  test-only changes (user 2026-12-15: "since changed tests dont
+#           change released code"): a comma list of the ONE mobile job that
+#           runs the changed test, without the rest of the mobile family
+#           (`mobile` stays false for them):
+#             mobile/ios/NvoltUITests/**                    ios-ui
+#             mobile/ios/NvoltTests/**                      ios (unit tests)
+#             mobile/android/app/src/androidTest/**         android-emulator
+#             mobile/android/app/src/{test,testDev}/**      android (unit tests)
+#             mobile/android/app/src/sharedTest/**          android + android-emulator
+#                                                          (build.gradle.kts adds it
+#                                                          to both source sets)
+#             pkg/mobile/*_test.go and pkg/mobile's TEST-ONLY deps   forgejo, gitlab
+#                                                          (they run pkg/mobile's tests)
+#           Go test code: a *_test.go file sets go (every Go job, all OS/arch
+#           legs: a test file can be OS-specific through its suffix or build
+#           tags) but never mobile, even inside a package pkg/mobile imports:
+#           test files are not compiled into the apps (gomobile bind) or the
+#           CLI. pkg/mobile's own *_test.go also sets mobile_test=forgejo,gitlab;
+#           go-test (`rest`) runs the rest of them. testdata/** keeps the rules
+#           above (a fixture can be read by the apps' tests too).
+#           Test helper packages (non-_test.go files): internal/hsmtest,
+#           internal/sshtest and internal/testhome are imported by _test.go
+#           files only (`go list -f '{{.Imports}}' ./...` with the tag sets
+#           pkcs11, "pkcs11 tpm", tpm_static, integration and GOOS
+#           linux/windows/darwin/android/ios, checked 2026-12-15), so they are
+#           not in `go list -deps ./pkg/mobile` and set go only; the ones in
+#           pkg/mobile's TEST binary (`go list -test -deps` minus `go list
+#           -deps`: internal/testhome, internal/testguard; fallback when go
+#           is missing: that pair) also set mobile_test=forgejo,gitlab.
+#           internal/mobiletest is NOT test-only: pkg/mobile and
+#           internal/tools/iosfixture import it from non-test code, so it is a
+#           mobile dependency like any other (same for internal/testguard, which
+#           internal/keyprovider imports: go). Anything else under mobile/
+#           (NvoltDeviceTests, project.yml, the app sources) stays mobile.
 # docs/** and *.md alone set nothing (ci.yml's paths-ignore skips those runs).
 #
 # Everything is true (fail open) for tags and workflow_dispatch, for a
@@ -99,7 +134,21 @@ classify() {
 		return 0
 		;;
 	esac
+	# Test-only files (header, mobile_test). testdata keeps the rules below.
+	case "$f" in
+	mobile/ios/NvoltUITests/*) echo t:ios-ui; return 0 ;;
+	mobile/ios/NvoltTests/*) echo t:ios; return 0 ;;
+	mobile/android/app/src/androidTest/*) echo t:android-emulator; return 0 ;;
+	mobile/android/app/src/test/* | mobile/android/app/src/testDev/*) echo t:android; return 0 ;;
+	mobile/android/app/src/sharedTest/*) echo t:android t:android-emulator; return 0 ;;
+	testdata/* | */testdata/* | mobile/*) ;;
+	pkg/mobile/*_test.go) echo go t:forgejo t:gitlab; return 0 ;;
+	*_test.go) echo go; return 0 ;;
+	esac
 	known=false
+	for d in $testdeps; do
+		case "$f" in "$d"*) out="$out t:forgejo t:gitlab" ;; esac
+	done
 	case "$f" in
 	mobile/* | pkg/mobile/* | internal/tools/iosfixture/* | go.mod | go.sum)
 		out="$out mobile" known=true ;;
@@ -126,6 +175,23 @@ fi
 pkg/types/
 internal/crypto/
 internal/vault/'
+# Repo directories only pkg/mobile's TEST binary adds (test helpers).
+testdeps=
+if [ -n "$root" ] && [ -f "$root/go.mod" ] && command -v go >/dev/null 2>&1; then
+	tall=$(cd "$root" && go list -test -deps -f '{{if not .Standard}}{{.Dir}}{{end}}' ./pkg/mobile 2>/dev/null |
+		sed -n "s|^$root/||p" | sed 's|$|/|' | sort -u)
+	if [ -n "$tall" ]; then
+		testdeps=$(printf '%s\n' "$tall" | while IFS= read -r d; do
+			case "
+$deps
+" in *"
+$d
+"*) ;; *) echo "$d" ;; esac
+		done)
+	fi
+fi
+[ -n "$testdeps" ] || testdeps='internal/testhome/
+internal/testguard/'
 
 if [ "${CI_CHANGED_CLASSIFY:-}" = 1 ]; then
 	for f in "$@"; do
@@ -134,7 +200,7 @@ if [ "${CI_CHANGED_CLASSIFY:-}" = 1 ]; then
 	exit 0
 fi
 
-go=true mobile=true ci=true install=true
+go=true mobile=true ci=true install=true mobile_test=
 if [ -n "$range" ] && [ "$range" != "...HEAD" ] &&
 	files=$(git diff --name-only "$range" 2>/dev/null); then
 	go=false mobile=false ci=false install=false all=false
@@ -150,6 +216,9 @@ if [ -n "$range" ] && [ "$range" != "...HEAD" ] &&
 			ci) ci=true ;;
 			install) install=true ;;
 			all) all=true ;;
+			t:*)
+				case ",$mobile_test," in *",${flag#t:},"*) ;; *) mobile_test="$mobile_test${mobile_test:+,}${flag#t:}" ;; esac
+				;;
 			esac
 		done
 		IFS='
@@ -159,7 +228,7 @@ if [ -n "$range" ] && [ "$range" != "...HEAD" ] &&
 	if [ "$all" = true ]; then go=true mobile=true install=true; fi
 fi
 
-for kv in go=$go mobile=$mobile ci=$ci install=$install; do
+for kv in go=$go mobile=$mobile ci=$ci install=$install mobile_test=$mobile_test; do
 	echo "$kv"
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$kv" >>"$GITHUB_OUTPUT"; fi
 done

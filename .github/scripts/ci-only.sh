@@ -5,7 +5,10 @@
 #
 # Env: EVENT (github.event_name), ONLY (github.event.inputs.only, comma list),
 #      GO, MOBILE, CI, INSTALL, HEAVY (true|false, from ci-changed.sh and the
-#      decide step; CI and INSTALL default to GO when unset).
+#      decide step; CI and INSTALL default to GO when unset), MOBILE_TEST
+#      (ci-changed.sh's comma list of mobile jobs a test-only change selects:
+#      android, android-emulator, ios, ios-ui, forgejo, gitlab; each turns on
+#      that one job, the heavy ones only with HEAVY; unknown names are ignored).
 #
 # On any event except workflow_dispatch, or with ONLY empty/all, the result is
 # the light/heavy behaviour: checks = go || ci || install; installers = install;
@@ -97,6 +100,16 @@ if [ "$mode" = default ]; then
 	android=$mobile ios=$mobile forgejo=$mobile gitlab=$mobile
 	[ "$mobile" = true ] && [ "$heavy" = true ] && emu=true || emu=false
 	ios_ui=$emu
+	# Test-only changes (MOBILE_TEST): that job alone.
+	mt=",$(printf '%s' "${MOBILE_TEST:-}" | tr -d ' \t\r\n'),"
+	case "$mt" in *,android,*) android=true ;; esac
+	case "$mt" in *,ios,*) ios=true ;; esac
+	case "$mt" in *,forgejo,*) forgejo=true ;; esac
+	case "$mt" in *,gitlab,*) gitlab=true ;; esac
+	if [ "$heavy" = true ]; then
+		case "$mt" in *,android-emulator,*) emu=true ;; esac
+		case "$mt" in *,ios-ui,*) ios_ui=true ;; esac
+	fi
 	nwin=$native nmac=$native narm=$native
 	swtpm_runners='["ubuntu-latest"]'
 	[ "$heavy" = true ] && swtpm_runners='["ubuntu-latest","ubuntu-24.04-arm"]'

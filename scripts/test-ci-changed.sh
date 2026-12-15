@@ -36,7 +36,8 @@ check() {
 	git add -A && git commit -qm "$name" --allow-empty
 	b=${baseov:-$base}
 	[ "$b" != EMPTY ] || b=
-	got=$(EVENT=$event REF_TYPE=$reftype HEAVY=$heavy BASE=$b BEFORE=$b GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
+	case "$expect" in *mobile_test=*) ;; *) expect="$expect mobile_test=" ;; esac
+	got=$(EVENT=$event REF_TYPE=$reftype HEAVY=$heavy BASE=$b BEFORE=$b GITHUB_OUTPUT= sh "$script" 2>/dev/null | tr '\n' ' ')
 	if [ "$got" = "$expect " ]; then echo "ok   $name"; else echo "FAIL $name: got '$got' want '$expect'"; fail=1; fi
 }
 
@@ -75,12 +76,40 @@ check gate-script ".github/scripts/ci-only.sh" pull_request "$T"
 check smoke-script "scripts/test-smoke.sh" pull_request "$T"
 check install-plus-ci-yml "install.ps1 .github/workflows/ci.yml" pull_request "$T"
 
+# Test-only changes (user 2026-12-15, "since changed tests dont change
+# released code"): only the jobs that run the test. go is not available in
+# this temp repo (its go.mod is not a module), so the fallback dependency
+# lists apply: pkg/core/ is a pkg/mobile dependency, internal/testhome/ a
+# test-only dependency of pkg/mobile's tests.
+G="go=true mobile=false ci=false install=false"
+check test-go-windows "internal/pkcs11/discover_allowlist_windows_test.go" pull_request "$G" true
+check test-go-in-mobile-dep "pkg/core/a_test.go" pull_request "$G" true
+check code-go-in-mobile-dep "pkg/core/a.go" pull_request "go=true mobile=true ci=false install=false" true
+check test-go-plus-code "pkg/core/a_test.go cmd/main.go" pull_request "$G"
+check test-go-plus-dep-code "pkg/core/a_test.go pkg/core/a.go" pull_request "go=true mobile=true ci=false install=false"
+check test-pkg-mobile "pkg/mobile/m_test.go" pull_request "$G mobile_test=forgejo,gitlab" true
+check test-helper-mobile "internal/testhome/home.go" pull_request "$G mobile_test=forgejo,gitlab" true
+check test-helper-go "internal/hsmtest/hsm.go internal/sshtest/agent.go" pull_request "$G" true
+check test-ios-ui "mobile/ios/NvoltUITests/RealCoreUITests.swift" pull_request "go=false mobile=false ci=false install=false mobile_test=ios-ui" true
+check test-ios-unit "mobile/ios/NvoltTests/AppLockTests.swift" pull_request "go=false mobile=false ci=false install=false mobile_test=ios" true
+check test-ios-both "mobile/ios/NvoltTests/A.swift mobile/ios/NvoltUITests/B.swift mobile/ios/NvoltUITests/C.swift" pull_request "go=false mobile=false ci=false install=false mobile_test=ios,ios-ui" true
+check test-android-instrumented "mobile/android/app/src/androidTest/java/A.kt" pull_request "go=false mobile=false ci=false install=false mobile_test=android-emulator" true
+check test-android-unit "mobile/android/app/src/test/java/A.kt mobile/android/app/src/testDev/java/B.kt" pull_request "go=false mobile=false ci=false install=false mobile_test=android" true
+check test-android-shared "mobile/android/app/src/sharedTest/java/A.kt" pull_request "go=false mobile=false ci=false install=false mobile_test=android,android-emulator" true
+check test-ios-ui-plus-app "mobile/ios/NvoltUITests/A.swift mobile/ios/Nvolt/App.swift" pull_request "go=false mobile=true ci=false install=false mobile_test=ios-ui" true
+check test-device-tests-stay-mobile "mobile/ios/NvoltDeviceTests/A.swift" pull_request "go=false mobile=true ci=false install=false" true
+check test-project-yml-stays-mobile "mobile/ios/project.yml" pull_request "go=false mobile=true ci=false install=false" true
+check testdata-go-keeps-rules "pkg/mobile/testdata/x_test.go" pull_request "go=true mobile=true ci=false install=false" true
+check test-go-tag "internal/pkcs11/a_test.go" push "$T" true tag
+check test-go-dispatch "internal/pkcs11/a_test.go" workflow_dispatch "$T"
+
 # pull_request: every push compares the WHOLE PR (BASE...AFTER), so a docs-only
 # push on top of code still runs the code's jobs (develop's required checks;
 # a skipped job counts as passed). PR = base -> code commit -> docs commit.
 sync() {
 	name=$1 action=$2 after=$3 expect=$4
-	got=$(EVENT=pull_request ACTION=$action REF_TYPE=branch HEAVY=true BASE=$base BEFORE=$code AFTER=$after GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
+	case "$expect" in *mobile_test=*) ;; *) expect="$expect mobile_test=" ;; esac
+	got=$(EVENT=pull_request ACTION=$action REF_TYPE=branch HEAVY=true BASE=$base BEFORE=$code AFTER=$after GITHUB_OUTPUT= sh "$script" 2>/dev/null | tr '\n' ' ')
 	if [ "$got" = "$expect " ]; then echo "ok   $name"; else echo "FAIL $name: got '$got' want '$expect'"; fail=1; fi
 }
 git checkout -q -B pr "$base"
@@ -92,14 +121,14 @@ sync ready-for-review ready_for_review "$doc" "go=true mobile=false ci=false ins
 # HEAD is GitHub's merge commit: a base-branch change in it must not count.
 echo merged >>mobile/android/App.kt && git add -A && git commit -qm fake-merge
 sync sync-ignores-merge-head synchronize "$doc" "go=true mobile=false ci=false install=false"
-got=$(EVENT=pull_request ACTION=synchronize HEAVY=true BASE= AFTER=$doc GITHUB_OUTPUT= sh "$script" | tr '\n' ' ')
-if [ "$got" = "$T " ]; then echo "ok   no-base-fails-open"; else echo "FAIL no-base-fails-open: got '$got'"; fail=1; fi
+got=$(EVENT=pull_request ACTION=synchronize HEAVY=true BASE= AFTER=$doc GITHUB_OUTPUT= sh "$script" 2>/dev/null | tr '\n' ' ')
+if [ "$got" = "$T mobile_test= " ]; then echo "ok   no-base-fails-open"; else echo "FAIL no-base-fails-open: got '$got'"; fail=1; fi
 
 # GITHUB_OUTPUT is appended to when set.
 git checkout -q -B t "$base"
 echo x >>cmd/main.go && git add -A && git commit -qm out
-EVENT=pull_request BASE=$base HEAVY=false GITHUB_OUTPUT="$tmp/out" sh "$script" >/dev/null
-if [ "$(tr '\n' ' ' <"$tmp/out")" = "go=true mobile=false ci=false install=false " ]; then echo "ok   github-output"; else echo "FAIL github-output"; fail=1; fi
+EVENT=pull_request BASE=$base HEAVY=false GITHUB_OUTPUT="$tmp/out" sh "$script" >/dev/null 2>&1
+if [ "$(tr '\n' ' ' <"$tmp/out")" = "go=true mobile=false ci=false install=false mobile_test= " ]; then echo "ok   github-output"; else echo "FAIL github-output"; fail=1; fi
 
 # Drift guard on the real tree (user ruling 2026-12-13, "option 3"): a file
 # ci-changed.sh treats as CHECKS-ONLY must not be named by any job of ci.yml
@@ -238,5 +267,17 @@ checkonly install-pc "$P $PCON HEAD_REPO=pqvolt/pqvolt INSTALL=true" 'install_os
 checkonly unknown "$D ONLY=fast,bogus" "unknown group 'bogus'"
 checkonly injection "$D ONLY=fast;id" "invalid group name"
 checkonly empty-item "$D ONLY=fast,,ios" "invalid group name"
+# Test-only changes (MOBILE_TEST from ci-changed.sh): that one mobile job.
+M="EVENT=pull_request GO=false MOBILE=false CI=false INSTALL=false HEAVY=true"
+checkonly mt-ios-ui "$M MOBILE_TEST=ios-ui" "run_android=false run_ios=false run_emulator=false run_ios_ui=true"
+checkonly mt-ios-ui-no-forgejo "$M MOBILE_TEST=ios-ui" "run_forgejo=false run_gitlab=false"
+checkonly mt-ios-ui-light "EVENT=pull_request GO=false MOBILE=false HEAVY=false MOBILE_TEST=ios-ui" "run_ios_ui=false"
+checkonly mt-ios "$M MOBILE_TEST=ios" "run_android=false run_ios=true run_emulator=false run_ios_ui=false"
+checkonly mt-android "$M MOBILE_TEST=android" "run_android=true run_ios=false run_emulator=false run_ios_ui=false"
+checkonly mt-android-shared "$M MOBILE_TEST=android,android-emulator" "run_android=true run_ios=false run_emulator=true run_ios_ui=false"
+checkonly mt-pkg-mobile-test "EVENT=pull_request GO=true MOBILE=false HEAVY=true MOBILE_TEST=forgejo,gitlab" "run_android=false run_ios=false run_emulator=false run_ios_ui=false"
+checkonly mt-pkg-mobile-test-runs "EVENT=pull_request GO=true MOBILE=false HEAVY=true MOBILE_TEST=forgejo,gitlab" "run_forgejo=true run_gitlab=true"
+checkonly mt-none "$M" "run_checks=false run_unit=false run_softhsm=false run_build_tags=false run_native=false run_swtpm=false run_tpm2=false run_probe=false run_android=false run_ios=false run_emulator=false run_ios_ui=false"
+checkonly mt-garbage "$M MOBILE_TEST=bogus,ios-uix" "run_android=false run_ios=false run_emulator=false run_ios_ui=false"
 
 exit $fail
