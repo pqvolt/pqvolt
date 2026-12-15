@@ -7,65 +7,66 @@ import (
 	"path/filepath"
 
 	"golang.org/x/sys/windows/registry"
-
-	"github.com/iluxav/nvolt/internal/libtrust"
 )
 
 // DetectModules discovers PKCS#11 provider libraries on Windows. There is no
 // universal standard location, so this is best-effort: it first reads known
 // vendor registry keys (OpenSC, Yubico) to derive install directories, then
-// falls back to well-known paths under %ProgramFiles% / %ProgramFiles(x86)%.
-// Results are deduped by cleaned absolute path; only paths that exist on disk
-// are returned.
+// well-known paths under Program Files, then any library next to the pqvolt
+// binary. Results are deduped by resolved path; only modules that exist and
+// pass moduleTrusted (Program Files, Program Files (x86), System32 or the
+// binary's folder, plus the owner and UNC checks) are returned. A registry
+// install folder elsewhere (C:\OpenSC, say) is never loaded automatically:
+// see ModulesOutsideTrusted.
 func DetectModules() []DiscoveredModule {
-	var mods []DiscoveredModule
-	seen := make(map[string]bool)
+	return appendEmbeddedOption(scanModules().mods, embeddedModuleAvailable)
+}
 
-	add := func(path, source string) {
-		if path == "" {
-			return
-		}
-		if _, err := os.Stat(path); err != nil {
-			return
-		}
-		if libtrust.Check(path) != nil {
-			return // network path, or owned by another account (review L21)
-		}
-		key := cleanModuleKey(path)
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		mods = append(mods, DiscoveredModule{
-			Path:   path,
-			Name:   friendlyModuleName(path),
-			Label:  filepath.Base(path),
-			Source: source,
-		})
-	}
+// ModulesOutsideTrusted lists the modules discovery found outside the
+// trusted folders. They are never loaded automatically; callers show them
+// with OutsideModulesNote so the user can pick one with --pkcs11-module.
+func ModulesOutsideTrusted() []string { return scanModules().outside }
 
-	for _, path := range registryModuleCandidates() {
-		add(path, "registry")
-	}
-	for _, path := range envModuleCandidates() {
-		add(path, "path")
-	}
+func scanModules() moduleScan {
+	return detectModulesWindows(registryModuleCandidates(), envModuleCandidates(), binaryDirModuleCandidates())
+}
 
-	return appendEmbeddedOption(mods, embeddedModuleAvailable)
+// detectModulesWindows is the injectable core of DetectModules (tests pass
+// temp files, and the paths the registry would give, without touching the
+// registry).
+func detectModulesWindows(registryCands, envCands, binCands []string) moduleScan {
+	var s moduleScan
+	for _, path := range registryCands {
+		s.add(path, pathModule(path, "registry"))
+	}
+	for _, path := range envCands {
+		s.add(path, pathModule(path, "path"))
+	}
+	for _, path := range binCands {
+		s.add(path, pathModule(path, "path"))
+	}
+	return s
 }
 
 // registryModuleCandidates reads known vendor registry keys and derives the
-// PKCS#11 DLL path from each install directory it finds. Every read is
+// PKCS#11 DLL path from each install directory it finds (registryCandidatesFrom).
+// The candidates are vetted like every other one: an install folder outside
+// the trusted folders is only shown. Every read is
 // best-effort and defensive: missing keys and unknown value names are
 // tolerated (never panics). The exact value names below are guesses at the
 // common installers' layout; when they are absent, readRegistryInstallDir
 // enumerates the key's string values and picks one that looks like a path.
-func registryModuleCandidates() []string {
+func registryModuleCandidates() []string { return registryCandidatesFrom(readRegistryInstallDir) }
+
+// registryCandidatesFrom derives the module paths from the install folders
+// readDir reports per registry key (tests pass a fake instead of the
+// registry).
+func registryCandidatesFrom(readDir func(key string) (string, bool)) []string {
 	var out []string
 
 	// OpenSC installer records its install directory; the module lives under
 	// <dir>\pkcs11\opensc-pkcs11.dll.
-	if dir, ok := readRegistryInstallDir(`SOFTWARE\OpenSC Project\OpenSC`); ok {
+	if dir, ok := readDir(`SOFTWARE\OpenSC Project\OpenSC`); ok {
 		out = append(out, filepath.Join(dir, "pkcs11", "opensc-pkcs11.dll"))
 	}
 
@@ -77,7 +78,7 @@ func registryModuleCandidates() []string {
 		`SOFTWARE\Yubico\Yubico PIV Tool`,
 		`SOFTWARE\Yubico`,
 	} {
-		dir, ok := readRegistryInstallDir(key)
+		dir, ok := readDir(key)
 		if !ok {
 			continue
 		}

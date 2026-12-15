@@ -33,7 +33,7 @@ func TestDetectModulesUnixProxyFirst(t *testing.T) {
 	proxy := writeTempModule(t, dir, "p11-kit-proxy.so")
 	opensc := writeTempModule(t, dir, "opensc-pkcs11.so")
 
-	mods := detectModulesUnix(
+	mods := detectTrusted(t, dir,
 		[]string{filepath.Join(dir, "missing-proxy.so"), proxy},
 		[]string{filepath.Join(dir, "missing.so"), opensc},
 	)
@@ -58,7 +58,7 @@ func TestDetectModulesUnixDedup(t *testing.T) {
 	// Same file reached via a non-cleaned path must be deduped.
 	dupe := filepath.Join(dir, ".", "p11-kit-proxy.so")
 
-	mods := detectModulesUnix([]string{proxy}, []string{dupe})
+	mods := detectTrusted(t, dir, []string{proxy}, []string{dupe})
 	if len(mods) != 1 {
 		t.Fatalf("got %d modules, want 1 (dedup): %+v", len(mods), mods)
 	}
@@ -81,7 +81,7 @@ func TestDetectModulesUnixDedupSymlink(t *testing.T) {
 		t.Fatalf("Symlink: %v", err)
 	}
 
-	mods := detectModulesUnix(
+	mods := detectTrusted(t, dir,
 		[]string{filepath.Join(dir, "missing-proxy.so")},
 		[]string{link, target},
 	)
@@ -99,7 +99,7 @@ func TestDetectModulesUnixNoProxy(t *testing.T) {
 	dir := t.TempDir()
 	ykcs11 := writeTempModule(t, dir, "libykcs11.so")
 
-	mods := detectModulesUnix(
+	mods := detectTrusted(t, dir,
 		[]string{filepath.Join(dir, "missing-proxy.so")},
 		[]string{ykcs11},
 	)
@@ -115,7 +115,7 @@ func TestDetectModulesUnixNoProxy(t *testing.T) {
 // exists on disk.
 func TestDetectModulesUnixEmpty(t *testing.T) {
 	dir := t.TempDir()
-	mods := detectModulesUnix(
+	mods := detectTrusted(t, dir,
 		[]string{filepath.Join(dir, "nope-proxy.so")},
 		[]string{filepath.Join(dir, "nope.so")},
 	)
@@ -142,7 +142,7 @@ func TestDetectModulesUnixSkipsUntrusted(t *testing.T) {
 		}
 		return nil
 	}
-	mods := detectModulesUnix([]string{bad}, []string{bad, good})
+	mods := detectModulesUnix([]string{bad}, []string{bad, good}).mods
 	if len(mods) != 1 || mods[0].Path != good {
 		t.Fatalf("mods = %+v, want only %s", mods, good)
 	}
